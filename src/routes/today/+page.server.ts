@@ -1,5 +1,6 @@
 import { configuredZoneNow } from '#lib/db/queries.js';
 import type { PageServerLoad } from './$types';
+import { recentIntentions } from '#lib/server/today.js';
 import { trpcLoad } from '#lib/trpc/middleware/trpc-load.js';
 
 export const load = (async (event) => {
@@ -7,11 +8,7 @@ export const load = (async (event) => {
 	const startOfZoneDay = new Date(
 		Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate())
 	);
-	const historyEnd = new Date(startOfZoneDay);
-	historyEnd.setUTCDate(historyEnd.getUTCDate() - 1);
-	const historyStart = new Date(historyEnd);
-	historyStart.setUTCDate(historyStart.getUTCDate() - 2);
-	const [goals, intentions, intentionsOnLatestDate, priorities, inactiveGoals, recentIntentions] =
+	const [goals, intentions, intentionsOnLatestDate, priorities, inactiveGoals, recent] =
 		await Promise.all([
 			trpcLoad(event, (t) => t.goals.list(1)),
 			trpcLoad(event, (t) => t.intentions.list({ startDate: now, endDate: now })),
@@ -23,7 +20,7 @@ export const load = (async (event) => {
 			// day list silently hides pending rows. listGoalsSortedByDate recovers
 			// the orderNumber an archived goal had (archive resets it to 0).
 			trpcLoad(event, (t) => t.goals.listGoalsSortedByDate(0)),
-			trpcLoad(event, (t) => t.intentions.list({ startDate: historyStart, endDate: historyEnd }))
+			recentIntentions(event, startOfZoneDay)
 		]);
 	let hasOutstandingOutcome = false;
 	if (intentionsOnLatestDate.length > 0) {
@@ -40,7 +37,7 @@ export const load = (async (event) => {
 		intentionsOnLatestDate,
 		priorities,
 		inactiveGoals,
-		recentIntentions,
+		recentIntentions: recent,
 		hasOutstandingOutcome
 	};
 }) satisfies PageServerLoad;

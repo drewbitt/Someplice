@@ -232,3 +232,28 @@ test('Focus can add a next action and bring forward an unfinished intention', as
 		check.close();
 	}
 });
+
+test('the legacy Focus link renders only Focus and preserves the Plan draft on return', async ({
+	page,
+	request
+}) => {
+	const initial = await request.get('/today?view=focus');
+	expect(initial.ok()).toBe(true);
+	const html = await initial.text();
+	expect(html).toContain('Someplice - Focus');
+	expect(html).not.toContain('intentions for today');
+
+	await page.goto('/today');
+	await page.getByRole('button', { name: /^Add more/ }).click();
+	const editor = page.getByRole('textbox', { name: 'Daily intentions' });
+	await editor.fill('1) Keep this Plan draft');
+	await page.getByRole('link', { name: 'Focus', exact: true }).click();
+	await expect(page).toHaveURL('/today?view=focus');
+	await expect(page.getByRole('heading', { name: 'What will you focus on?' })).toBeVisible();
+	await expect(editor).toHaveCount(0);
+	await page.getByRole('combobox', { name: 'Work on' }).selectOption('1');
+	await page.getByRole('link', { name: 'Plan', exact: true }).click();
+	await expect(editor).toHaveValue('1) Keep this Plan draft');
+	await page.getByRole('link', { name: 'Focus', exact: true }).click();
+	await expect(page.getByRole('heading', { name: 'Read a chapter' })).toBeVisible();
+});

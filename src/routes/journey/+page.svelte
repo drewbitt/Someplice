@@ -12,6 +12,7 @@
 	} from '#lib/components/journey/windows.js';
 	import { journeyPageErrorStore } from '#lib/stores/errors.svelte.js';
 	import { untrack } from 'svelte';
+	import type { OutcomeVerdict, Priority } from '#lib/trpc/types.js';
 
 	let { data }: { data: PageServerData } = $props();
 	let activePriorities = $derived(data.priorities);
@@ -41,6 +42,27 @@
 	// Outcome rows belong to the day set too: a reviewed day whose intentions
 	// were later deleted must still render.
 	let dates = $derived(journeyDates(journey).sort((a, b) => b.localeCompare(a)));
+	const outcomesByDate = $derived(new Map(outcomes.map((outcome) => [outcome.date, outcome])));
+	const verdictsByOutcome = $derived.by(() => {
+		const grouped = new Map<number, OutcomeVerdict[]>();
+		for (const verdict of verdicts) {
+			const group = grouped.get(verdict.outcomeId);
+			if (group) group.push(verdict);
+			else grouped.set(verdict.outcomeId, [verdict]);
+		}
+		return grouped;
+	});
+	const milestonesByDate = $derived.by(() => {
+		const grouped = new Map<string, Priority[]>();
+		for (const priority of completedPriorities) {
+			if (!priority.completedAt) continue;
+			const date = priority.completedAt.slice(0, 10);
+			const group = grouped.get(date);
+			if (group) group.push(priority);
+			else grouped.set(date, [priority]);
+		}
+		return grouped;
+	});
 	let noJourneyDays = $derived(dates.length === 0);
 
 	let olderCursor = $state<string | null>();
@@ -109,16 +131,17 @@
 		<div role="list" aria-label="Journey days" class="grid gap-3 py-4">
 			{#each dates as date, i (date)}
 				{@const gap = daysWithoutEntries(date, dates[i + 1])}
+				{@const outcome = outcomesByDate.get(date)}
 				<JourneyDayBox
 					goals={goalsByDate[date] ?? data.goals}
 					{date}
 					intentions={intentionsByDate[date] ?? []}
-					{outcomes}
-					{verdicts}
+					reviewed={outcome?.reviewed === 1}
+					verdicts={outcome?.id != null ? verdictsByOutcome.get(outcome.id) : undefined}
 					priorities={activePriorities}
 					onPrioritiesChanged={(priorities: typeof activePriorities) =>
 						(activePriorities = priorities)}
-					{completedPriorities}
+					completedPriorities={milestonesByDate.get(date)}
 					focusSessions={focusByDate[date] ?? []}
 					onDayChanged={() => refreshDay(date)}
 				/>

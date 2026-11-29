@@ -5,7 +5,7 @@
 	import { goalPageErrorStore } from '#lib/stores/errors.svelte.js';
 	import { trpc } from '#lib/trpc/client.js';
 	import { TRPCClientError } from '@trpc/client';
-	import { dndzone, type DndEvent } from 'svelte-dnd-action';
+	import { dndzone, SOURCES, TRIGGERS, type DndEvent } from 'svelte-dnd-action';
 	import { untrack } from 'svelte';
 	import type { PageServerData } from './$types';
 
@@ -95,27 +95,55 @@
 	function handleRenumberButtonClick() {
 		dragDisabled = !dragDisabled;
 	}
-	const handleDndConsider = (event: CustomEvent<DndEvent<Goals>>) => {
-		goals = event.detail.items;
-	};
-	const handleDndFinalize = async (event: CustomEvent<DndEvent<Goals>>) => {
-		const items: Goals[] = event.detail.items.map((item, index) => {
-			return { ...item, orderNumber: index + 1 };
-		});
-		goals = items;
+	let reorderPreview = $state.raw<Goals[]>();
+	let displayedGoals = $derived(reorderPreview ?? goals);
 
-		try {
-			await trpc().goals.updateGoals.mutate({ goals: items });
-			await refreshAll();
-		} catch (error) {
-			if (error instanceof Error) {
-				goalPageErrorStore.setError(error.message);
-				if (error instanceof TRPCClientError && error.data?.code === 'CONFLICT') {
-					await refreshAll();
-				}
-			}
+	function previewOrder(items: Goals[]) {
+		reorderPreview = items.map((goal, index) => ({ ...goal, orderNumber: index + 1 }));
+	}
+
+	const handleDndConsider = (event: CustomEvent<DndEvent<Goals>>) => {
+		if (saving) return;
+		const { info, items } = event.detail;
+		if (info.trigger === TRIGGERS.DRAG_STOPPED) {
+			void saveOrder(items);
+		} else {
+			reorderPreview = items;
 		}
 	};
+
+	const handleDndFinalize = (event: CustomEvent<DndEvent<Goals>>) => {
+		if (saving) return;
+		const { info, items } = event.detail;
+		// Keyboard movement emits finalize for every arrow press. Save at the
+		// end of the drag so locking the list cannot swallow the drop key.
+		if (info.source === SOURCES.KEYBOARD) previewOrder(items);
+		else void saveOrder(items);
+	};
+
+	async function saveOrder(items: Goals[]) {
+		const ids = items.map(({ id }) => id!);
+		if (ids.length === goals.length && ids.every((id, index) => id === goals[index]?.id)) {
+			reorderPreview = undefined;
+			return;
+		}
+		previewOrder(items);
+		saving = true;
+		try {
+			goals = await trpc().goals.reorder.mutate(ids);
+			await refreshAll();
+		} catch (error) {
+			goalPageErrorStore.setError(
+				error instanceof Error ? error.message : 'Could not reorder goals.'
+			);
+			if (error instanceof TRPCClientError && error.data?.code === 'CONFLICT') {
+				await refreshAll().catch(() => {});
+			}
+		} finally {
+			reorderPreview = undefined;
+			saving = false;
+		}
+	}
 </script>
 
 <svelte:head>
@@ -159,13 +187,13 @@
 		role="list"
 		id="goals-list-container"
 		class="mt-2.5 grid gap-2.5 overflow-hidden"
-		use:dndzone={{ items: goals, dragDisabled }}
+		use:dndzone={{ items: displayedGoals, dragDisabled: dragDisabled || saving }}
 		onconsider={handleDndConsider}
 		onfinalize={handleDndFinalize}
 	>
-		{#each goals as goal, i (goal.id)}
+		{#each displayedGoals as goal, i (goal.id)}
 			<GoalBoxComponent
-				bind:goal={goals[i]}
+				bind:goal={displayedGoals[i]}
 				currentlyEditing={editButtonActive}
 				priority={data.priorities.find((p) => p.goalId === goal.id)}
 			/>

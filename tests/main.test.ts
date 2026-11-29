@@ -345,6 +345,48 @@ test('failed goal saves preserve the draft for retry or cancellation', async ({ 
 	await expect(page.locator('.goal-box-description').last()).toHaveText('Retry description');
 });
 
+test.describe('Goals reordering', () => {
+	// Routing failures must reach Playwright, including on WebKit after PWA installation.
+	test.use({ serviceWorkers: 'block' });
+
+	test('reordering goals preserves a rename from another tab and rolls back a failed drop', async ({
+		page,
+		context
+	}) => {
+		await createGoal(page, 'Read');
+		await createGoal(page, 'Write');
+		const other = await context.newPage();
+		await other.goto('/goals');
+		await other.getByRole('button', { name: 'Edit', exact: true }).click();
+		await other.getByRole('textbox', { name: 'Goal title' }).first().fill('Read fiction');
+		await other.getByRole('button', { name: 'Save', exact: true }).click();
+		await expect(other.locator('.goal-box-title').first()).toHaveText('Read fiction');
+
+		const cards = page.locator('#goals-list-container > [role=listitem]');
+		const titles = cards.locator('.goal-box-title');
+		await expect(titles).toHaveText(['Read', 'Write']);
+		await page.getByRole('button', { name: 'Enable renumber goals' }).click();
+		const moveFirstGoal = async () => {
+			await cards.first().focus();
+			await page.keyboard.press('Space');
+			await page.keyboard.press('ArrowDown');
+			await page.keyboard.press('Space');
+		};
+
+		await page.route('**/api/trpc/goals.reorder*', (route) => route.abort('failed'));
+		await moveFirstGoal();
+		await expect(page.locator('.alert-error')).toBeVisible();
+		await expect(titles).toHaveText(['Read', 'Write']);
+		await page.unroute('**/api/trpc/goals.reorder*');
+
+		await moveFirstGoal();
+		await expect(titles).toHaveText(['Write', 'Read fiction']);
+		await other.reload();
+		await expect(other.locator('.goal-box-title')).toHaveText(['Write', 'Read fiction']);
+		await other.close();
+	});
+});
+
 test('Journey refreshes server and paginated days without duplicating milestones', async ({
 	page
 }) => {

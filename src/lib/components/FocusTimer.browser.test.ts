@@ -2,11 +2,12 @@ import { afterEach, beforeEach, expect, test, vi } from 'vite-plus/test';
 import { render } from 'vitest-browser-svelte';
 import { userEvent } from 'vite-plus/test/browser';
 import type { RouterOutputs } from '#lib/trpc/router.js';
-import FocusTimer from './FocusTimer.svelte';
+import FocusTimer from './FocusTimerHarness.svelte';
 import '../../app.css';
 
 const api = vi.hoisted(() => ({
 	state: { query: vi.fn() },
+	activity: { query: vi.fn() },
 	start: { mutate: vi.fn() },
 	control: { mutate: vi.fn() }
 }));
@@ -56,6 +57,10 @@ const snapshot = (active: Session | null = null): Snapshot => ({
 beforeEach(() => {
 	vi.resetAllMocks();
 	api.state.query.mockResolvedValue(snapshot());
+	api.activity.query.mockImplementation(() => {
+		const read = api.state.query.getMockImplementation();
+		return read?.();
+	});
 });
 afterEach(() => {
 	vi.useRealTimers();
@@ -258,4 +263,16 @@ test('syncs untouched timer settings while keeping a local edit', async () => {
 	await expect.element(pomodoro).toHaveValue(17);
 	await screen.getByRole('dialog').getByRole('button', { name: 'Cancel' }).click();
 	await expect.element(screen.getByRole('button', { name: 'Start Pomodoro · 35m' })).toBeVisible();
+});
+
+test('uses lightweight polls off Today and loads details when opening Plan', async () => {
+	const current = session();
+	api.activity.query.mockResolvedValue({ now: Date.now(), active: current, latest: current });
+	const screen = await render(FocusTimer, { today: false });
+	await expect.element(screen.getByRole('timer')).toBeVisible();
+	expect(api.activity.query).toHaveBeenCalledTimes(1);
+	expect(api.state.query).not.toHaveBeenCalled();
+	await screen.rerender({ today: true });
+	await expect.element(screen.getByRole('button', { name: 'Start Pomodoro · 25m' })).toBeVisible();
+	expect(api.state.query).toHaveBeenCalledTimes(1);
 });

@@ -8,14 +8,18 @@
 	import { onMount, setContext } from 'svelte';
 	import { page } from '$app/state';
 	import FocusTimer from '#lib/components/FocusTimer.svelte';
-	import type { FocusPlan } from '#lib/components/today/FocusIntentionForm.svelte';
-	import { focusCreditsContext, type FocusCredits } from '#lib/focus.js';
+	import { createFocusTimer, focusTimerContext } from '#lib/stores/focus-timer.svelte.js';
+	import { focusCreditsContext } from '#lib/focus.js';
 
 	let { children, data } = $props();
-	const today = $derived(page.url.pathname === '/today');
-	const focusView = $derived(today && page.url.searchParams.get('view') === 'focus');
-	let focusCredits = $state<FocusCredits>();
-	setContext(focusCreditsContext, () => focusCredits);
+	const focusView = $derived(page.route.id === '/today/focus');
+	const today = $derived(page.route.id === '/today' || focusView);
+	const timer = createFocusTimer(
+		() => today,
+		() => page.data
+	);
+	setContext(focusTimerContext, timer);
+	setContext(focusCreditsContext, () => timer.details?.credits);
 
 	// One zone for every day boundary, server and client: the layout load
 	// resolves the stored setting and first visits persist the browser's zone.
@@ -23,6 +27,7 @@
 		if (data.timeZone) appTimeZone.set(data.timeZone);
 	});
 	onMount(() => {
+		if (!data.needsBrowserTimeZone) return;
 		trpc()
 			.settings.ensureTimeZone.mutate({
 				timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone
@@ -89,13 +94,10 @@
 					</a>
 				</nav>
 			{/if}
-			<FocusTimer
-				{today}
-				{focusView}
-				focusPlan={focusView ? (page.data as FocusPlan) : undefined}
-				refreshKey={page.data}
-				bind:credits={focusCredits}
-			/>
+			<p role="status" class="sr-only">{timer.announcement}</p>
+			{#if !focusView && (today || timer.active)}
+				<FocusTimer {timer} {today} />
+			{/if}
 			{@render children()}
 		</div>
 	</main>

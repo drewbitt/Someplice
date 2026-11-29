@@ -105,18 +105,23 @@ export const setSettingIfAbsent = async (
  * operators, then UTC. `TZ` is deliberately NOT read — it is exactly the
  * server-vs-browser mismatch this setting replaces.
  */
-export const getConfiguredTimeZone = async (db: Kysely<DB> = getDb()): Promise<string> => {
+export async function resolveTimeZone(db: Kysely<DB> = getDb()) {
 	const stored = await getSetting(db, 'timezone');
 	if (stored !== null) {
-		if (isValidTimeZone(stored)) return stored;
+		if (isValidTimeZone(stored)) return { timeZone: stored, needsBrowserTimeZone: false };
 		dbLogger.error(`settings.timezone holds an invalid IANA zone: ${stored}; using UTC`);
-		return 'UTC';
+		return { timeZone: 'UTC', needsBrowserTimeZone: false };
 	}
 	const envZone = process.env.SOMEPLICE_TIMEZONE;
-	if (envZone && isValidTimeZone(envZone)) return envZone;
+	if (envZone && isValidTimeZone(envZone)) {
+		return { timeZone: envZone, needsBrowserTimeZone: false };
+	}
 	if (envZone) dbLogger.error(`SOMEPLICE_TIMEZONE is not a valid IANA zone: ${envZone}; using UTC`);
-	return 'UTC';
-};
+	return { timeZone: 'UTC', needsBrowserTimeZone: true };
+}
+
+export const getConfiguredTimeZone = async (db: Kysely<DB> = getDb()): Promise<string> =>
+	(await resolveTimeZone(db)).timeZone;
 
 /** node:sqlite throws plain Errors for constraint violations — detect the unique kind. */
 export const isUniqueViolation = (error: unknown): boolean =>

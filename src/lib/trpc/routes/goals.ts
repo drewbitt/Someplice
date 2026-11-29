@@ -118,6 +118,26 @@ export async function getGoalsOnDate(date: Date): Promise<[Goal[], Goal[]]> {
 	return [active, archived];
 }
 
+// A partial unique index enforces active order numbers. Park the rows outside
+// the live range while applying a permutation in the same transaction.
+async function stageGoalOrder(trx: Transaction<DB>, ids: number[]) {
+	if (ids.length === 0) return;
+	await trx
+		.updateTable('goals')
+		.set({
+			orderNumber: sql`"orderNumber" + ((SELECT COALESCE(MAX("orderNumber"), 0) FROM "goals") + 1)`
+		})
+		.where('id', 'in', ids)
+		.execute();
+}
+
+function goalListChanged() {
+	return new TRPCError({
+		code: 'CONFLICT',
+		message: 'The goal list changed. Refresh and try again.'
+	});
+}
+
 export const goals = t.router({
 	/**
 	 * Return a list of goals either active or inactive.
@@ -276,10 +296,7 @@ export const goals = t.router({
 					for (const goal of updates) {
 						const existing = existingById.get(goal.id as number);
 						if (!existing || existing.active !== 1) {
-							throw new TRPCError({
-								code: 'CONFLICT',
-								message: 'The goal list changed. Refresh and try again.'
-							});
+							throw goalListChanged();
 						}
 					}
 					const finalActiveOrderNumbers = [
@@ -297,23 +314,10 @@ export const goals = t.router({
 						});
 					}
 
-					// The partial unique index on goals.orderNumber can't be deferred, so a
-					// permutation update (e.g. swapping two goals' positions) would collide
-					// mid-way. Move the affected rows to a scratch range first, then apply
-					// the final values.
-					if (updates.length > 0) {
-						await trx
-							.updateTable('goals')
-							.set({
-								orderNumber: sql`"orderNumber" + ((SELECT COALESCE(MAX("orderNumber"), 0) FROM "goals") + 1)`
-							})
-							.where(
-								'id',
-								'in',
-								updates.map((goal) => goal.id as number)
-							)
-							.execute();
-					}
+					await stageGoalOrder(
+						trx,
+						updates.map((goal) => goal.id as number)
+					);
 
 					const results = [];
 
@@ -360,12 +364,46 @@ export const goals = t.router({
 					return results;
 				})
 				.catch((error: unknown) => {
-					throw isUniqueViolation(error)
-						? new TRPCError({
-								code: 'CONFLICT',
-								message: 'The goal list changed. Refresh and try again.'
-							})
-						: error;
+					throw isUniqueViolation(error) ? goalListChanged() : error;
+				});
+		}),
+	reorder: procedure
+		.use(logger)
+		.input(z.array(z.number().int().positive()).max(MAX_GOALS))
+		.mutation(async ({ input }) => {
+			const now = (await configuredZoneNow()).toISOString();
+			return getDb()
+				.transaction()
+				.execute(async (trx) => {
+					const active = await trx
+						.selectFrom('goals')
+						.selectAll()
+						.where('active', '=', 1)
+						.execute();
+					const byId = new Map(active.map((goal) => [goal.id, goal]));
+					if (
+						input.length !== active.length ||
+						new Set(input).size !== input.length ||
+						input.some((id) => !byId.has(id))
+					)
+						throw goalListChanged();
+
+					const ordered = input.map((id, index) => {
+						const existing = byId.get(id)!;
+						return { id, existing, orderNumber: index + 1 };
+					});
+					const moved = ordered.filter(
+						({ existing, orderNumber }) => existing.orderNumber !== orderNumber
+					);
+					await stageGoalOrder(
+						trx,
+						moved.map(({ id }) => id)
+					);
+					for (const { id, existing, orderNumber } of moved) {
+						await trx.updateTable('goals').set({ orderNumber }).where('id', '=', id).execute();
+						await insertReorderLog(trx, id, existing, orderNumber, now);
+					}
+					return ordered.map(({ existing, orderNumber }) => ({ ...existing, orderNumber }));
 				});
 		}),
 	/**
