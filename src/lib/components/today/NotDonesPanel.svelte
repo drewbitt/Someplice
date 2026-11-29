@@ -1,9 +1,14 @@
+<script module lang="ts">
+	import type { Intention } from '#lib/trpc/types.js';
+	export type IntentionDraft = Pick<Intention, 'goalId' | 'text' | 'subIntentionQualifier'>;
+</script>
+
 <script lang="ts">
-	import type { Goal, Intention } from '#lib/trpc/types.js';
+	import type { Goal } from '#lib/trpc/types.js';
 	import { goalColorForIntention, goalOrderNumberForId } from '#lib/utils/index.js';
 	import { groupNotDones, intentionMatchKey, type NotDoneGroup } from '#lib/utils/notDones.js';
 	import { notDoneSkips } from '#lib/stores/notDoneSkips.svelte.js';
-	import { tick } from 'svelte';
+	import { tick, untrack } from 'svelte';
 	import { IsMounted } from 'runed';
 	import Plus from 'virtual:icons/lucide/plus';
 	import ChevronDown from 'virtual:icons/lucide/chevron-down';
@@ -13,6 +18,7 @@
 		today,
 		recentIntentions,
 		plannedIntentions,
+		initiallyCollapsed = false,
 		onImport
 	}: {
 		goals: Goal[];
@@ -20,7 +26,8 @@
 		recentIntentions: Intention[];
 		/** Items already on today's list (saved or drafted) — skipped items matching one are not re-offered. */
 		plannedIntentions: Intention[];
-		onImport: (line: string) => void;
+		initiallyCollapsed?: boolean;
+		onImport: (line: string, intention: IntentionDraft) => void;
 	} = $props();
 
 	const panelId = $props.id();
@@ -28,7 +35,7 @@
 	let toggle = $state<HTMLButtonElement>();
 	let feedback = $state('');
 	let lastSkipped = $state<Intention | null>(null);
-	let hidden = $state(false);
+	let hidden = $state(untrack(() => initiallyCollapsed));
 	let confirmGroup = $state<NotDoneGroup | null>(null);
 	let strategy = $state('');
 	let dialog = $state<HTMLDialogElement>();
@@ -87,9 +94,12 @@
 		// suffix onto the previous one.
 		const base = group.representative.text.replace(/ ⟶ .*$/, '').trim();
 		const text = strategyText ? `${base} ⟶ ${strategyText}` : base;
-		onImport(
-			`${goalOrderNumberForId(group.representative.goalId, goals)}${group.representative.subIntentionQualifier ?? ''}) ${text}`
-		);
+		const { goalId, subIntentionQualifier } = group.representative;
+		onImport(`${goalOrderNumberForId(goalId, goals)}${subIntentionQualifier ?? ''}) ${text}`, {
+			goalId,
+			subIntentionQualifier,
+			text
+		});
 		feedback = `Added to your draft: ${base}`;
 		lastSkipped = null;
 		focusToggle();
