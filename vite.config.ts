@@ -1,7 +1,4 @@
-import nodeAdapter from '@sveltejs/adapter-node';
-import { sveltekit } from '@sveltejs/kit/vite';
-import tailwindcss from '@tailwindcss/vite';
-import Icons from 'unplugin-icons/vite';
+import { resolve } from 'node:path';
 import { playwright } from 'vite-plus/test/browser-playwright';
 import { defineConfig, lazyPlugins } from 'vite-plus';
 
@@ -25,17 +22,24 @@ export default defineConfig({
 		svelte: true,
 		ignorePatterns: ['*.md', 'pnpm-lock.yaml', 'src/lib/types/data.d.ts']
 	},
-	plugins: lazyPlugins(() => [
-		tailwindcss(),
-		sveltekit({
-			adapter: nodeAdapter(),
-			output: { linkHeaderPreload: true }
-		}),
+	plugins: lazyPlugins(async () => {
+		const [{ default: tailwindcss }, { sveltekit }, { default: nodeAdapter }, { default: Icons }] =
+			await Promise.all([
+				import('@tailwindcss/vite'),
+				import('@sveltejs/kit/vite'),
+				import('@sveltejs/adapter-node'),
+				import('unplugin-icons/vite')
+			]);
 
-		Icons({
-			compiler: 'svelte'
-		})
-	]),
+		return [
+			tailwindcss(),
+			sveltekit({
+				adapter: nodeAdapter(),
+				output: { linkHeaderPreload: true }
+			}),
+			Icons({ compiler: 'svelte' })
+		];
+	}),
 	test: {
 		projects: [
 			{
@@ -56,7 +60,9 @@ export default defineConfig({
 						trace: { mode: 'retain-on-failure', tracesDir: 'test-results/vitest' },
 						instances: (['chromium', 'firefox', 'webkit'] as const).map((browser) => ({
 							browser,
-							name: `browser-${browser}`
+							name: `browser-${browser}`,
+							// Vitest 5.1.1 can overwrite failure screenshots across instances.
+							attachmentsDir: resolve(import.meta.dirname, 'test-results/vitest', browser)
 						}))
 					}
 				}

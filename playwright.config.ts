@@ -29,7 +29,7 @@ export default defineConfig({
 		{ name: 'webkit', use: devices['Desktop Safari'], testIgnore: '**/api.test.ts' }
 	],
 	webServer: {
-		command: 'pnpm run db:migrate && pnpm run build && node build/index.js',
+		command: 'node --run db:migrate && node --run build && node build/index.js',
 		env: {
 			DATABASE_PATH: process.env.DATABASE_PATH,
 			SOMEPLICE_TIMEZONE: 'UTC',
