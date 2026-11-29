@@ -24,27 +24,9 @@
 	} = $props();
 
 	let showDeletionPrompt = $state(false);
-	let deletionConfirmed = $state(false);
 	let showArchivePrompt = $state(false);
-	let archiveConfirmed = $state(false);
 	let showRestorePrompt = $state(false);
-	let restoreConfirmed = $state(false);
 	let showPriorityModal = $state(false);
-	$effect(() => {
-		if (deletionConfirmed) {
-			deleteGoal();
-		}
-	});
-	$effect(() => {
-		if (archiveConfirmed) {
-			archiveGoal();
-		}
-	});
-	$effect(() => {
-		if (restoreConfirmed) {
-			restoreGoal();
-		}
-	});
 
 	const handleDeleteGoal = async () => {
 		if (goal.id) {
@@ -118,7 +100,7 @@
 		{#if showDeletionPrompt}
 			<GenericModal
 				bind:showModal={showDeletionPrompt}
-				bind:actionConfirmed={deletionConfirmed}
+				onconfirm={deleteGoal}
 				title="Delete Goal"
 				message="Are you sure you want to delete this goal? This action is irreversible and will delete all associated history with this goal."
 				action="Delete"
@@ -128,7 +110,7 @@
 		{#if showArchivePrompt}
 			<GenericModal
 				bind:showModal={showArchivePrompt}
-				bind:actionConfirmed={archiveConfirmed}
+				onconfirm={archiveGoal}
 				title="Archive Goal"
 				message="Are you sure you want to archive this goal?"
 				action="Archive"
@@ -138,7 +120,7 @@
 		{#if showRestorePrompt}
 			<GenericModal
 				bind:showModal={showRestorePrompt}
-				bind:actionConfirmed={restoreConfirmed}
+				onconfirm={restoreGoal}
 				title="Restore Goal"
 				message="Are you sure you want to restore this goal?"
 				action="Restore"

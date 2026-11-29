@@ -368,6 +368,7 @@
 			{:else if today && timerState}
 				<span
 					class="shrink-0 text-2xl font-semibold text-base-content/75 tabular-nums"
+					role="group"
 					aria-label={breakSuggested ? 'Suggested break duration' : 'Focus duration'}
 				>
 					{Number.isFinite(previewMinutes) ? formatClock(previewMinutes * 60) : '–:–'}
