@@ -3,6 +3,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { defineConfig, devices } from '@playwright/test';
 
+const port = '4173';
+const baseURL = `http://localhost:${port}`;
 const databaseDirectory =
 	process.env.SOMEPLICE_E2E_DIRECTORY ?? mkdtempSync(join(tmpdir(), 'someplice-e2e-'));
 process.env.SOMEPLICE_E2E_DIRECTORY = databaseDirectory;
@@ -20,7 +22,7 @@ export default defineConfig({
 	retries: process.env.CI ? 1 : 0,
 	reporter: 'list',
 	use: {
-		baseURL: 'http://localhost:4173',
+		baseURL,
 		trace: 'retain-on-failure'
 	},
 	projects: [
@@ -36,9 +38,9 @@ export default defineConfig({
 			TZ: 'Pacific/Kiritimati',
 			NODE_ENV: 'production',
 			HOST: '127.0.0.1',
-			PORT: '4173'
+			PORT: port
 		},
-		port: 4173,
+		url: `${baseURL}/healthz`,
 		reuseExistingServer: false
 	}
 });
