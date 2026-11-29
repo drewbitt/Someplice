@@ -1,9 +1,7 @@
 <script lang="ts">
 	import JourneyDayBox from '#lib/components/journey/JourneyDayBox.svelte';
 	import GoalBadges from '#lib/components/today/GoalBadges.svelte';
-	import CircleX from 'virtual:icons/lucide/x-circle';
 	import type { PageServerData } from './$types';
-	import EmptyDayBoxWrapper from '#lib/components/journey/EmptyDayBoxWrapper.svelte';
 	import { trpc } from '#lib/trpc/client.js';
 	import {
 		journeyDates,
@@ -13,7 +11,7 @@
 		type JourneyWindow
 	} from '#lib/components/journey/windows.js';
 	import { journeyPageErrorStore } from '#lib/stores/errors.svelte.js';
-	import { onMount, untrack } from 'svelte';
+	import { untrack } from 'svelte';
 
 	let { data }: { data: PageServerData } = $props();
 	let activePriorities = $derived(data.priorities);
@@ -23,10 +21,11 @@
 		verdicts: [],
 		intentionsByDate: {},
 		goalsByDate: {},
-		completedPriorities: []
+		completedPriorities: [],
+		focusByDate: {}
 	});
 	let journey = $derived(mergeWindows(data, extraWindow));
-	let { outcomes, verdicts, intentionsByDate, goalsByDate, completedPriorities } =
+	let { outcomes, verdicts, intentionsByDate, goalsByDate, completedPriorities, focusByDate } =
 		$derived(journey);
 
 	$effect(() => {
@@ -44,29 +43,11 @@
 	let dates = $derived(journeyDates(journey).sort((a, b) => b.localeCompare(a)));
 	let noJourneyDays = $derived(dates.length === 0);
 
-	let oldestLoadedDate = $state<string>();
-	$effect(() => {
-		oldestLoadedDate ??= data.oldestLoadedDate;
-	});
-	let hasMore = $state(true);
+	let olderCursor = $state<string | null>();
+	let before = $derived(
+		olderCursor === undefined ? (data.hasMore ? data.oldestLoadedDate : null) : olderCursor
+	);
 	let isLoadingMore = $state(false);
-	let invisibleFooter = $state<HTMLDivElement>();
-
-	onMount(() => {
-		const handleIntersect = (entries: IntersectionObserverEntry[]) => {
-			entries.forEach((entry) => {
-				if (entry.isIntersecting && hasMore && !isLoadingMore) {
-					loadMore();
-				}
-			});
-		};
-
-		const observer = new IntersectionObserver(handleIntersect, { threshold: 0.1 });
-		if (invisibleFooter) {
-			observer.observe(invisibleFooter);
-		}
-		return () => observer.disconnect();
-	});
 
 	function mergeWindow(window: JourneyWindow) {
 		extraWindow = mergeWindows(extraWindow, window);
@@ -76,15 +57,12 @@
 	// when days are added, and a day's data spans several tables that must be
 	// fetched over one shared window instead of paged independently.
 	async function loadMore() {
-		if (isLoadingMore || !hasMore || !oldestLoadedDate) return;
+		if (isLoadingMore || !before) return;
 		isLoadingMore = true;
 		try {
-			const page = await trpc().journey.page.query({ before: oldestLoadedDate });
-			hasMore = page.hasMore;
-			if (hasMore) {
-				mergeWindow(page.window);
-				oldestLoadedDate = page.oldestLoadedDate;
-			}
+			const page = await trpc().journey.page.query({ before });
+			mergeWindow(page.window);
+			olderCursor = page.hasMore ? page.oldestLoadedDate : null;
 		} catch (error) {
 			journeyPageErrorStore.setError(
 				error instanceof Error ? error.message : 'Failed to load more days'
@@ -106,28 +84,31 @@
 			);
 		}
 	}
+
+	function daysWithoutEntries(date: string, followingDate: string | undefined) {
+		return followingDate ? (Date.parse(date) - Date.parse(followingDate)) / 86_400_000 - 1 : 0;
+	}
 </script>
 
 <svelte:head>
 	<title>Someplice - Journey</title>
 </svelte:head>
 
-<div class="w-full pb-3 shadow-md">
-	<div class="mx-4 grid gap-4 sm:mx-12">
+<div class="mx-auto max-w-6xl">
+	<header class="border-base-300 grid gap-3 border-b pb-4">
 		<h1 class="text-3xl font-bold text-balance">My daily progress</h1>
 		<GoalBadges goals={data.goals} />
-	</div>
-</div>
+	</header>
 
-{#if noJourneyDays}
-	<div role="alert" class="alert alert-error border-error">
-		<CircleX class="size-6 shrink-0 stroke-current" />
-		<span>Begin your Journey by adding goals and intentions.</span>
-	</div>
-{:else}
-	<section class="bg-base-200">
-		<div class="mx-4 grid gap-4 py-6 sm:mx-12 xl:mx-36">
+	{#if noJourneyDays}
+		<div class="mt-6 grid justify-items-start gap-3">
+			<p>Begin your Journey by adding goals and intentions.</p>
+			<a href="/today" class="btn btn-primary">Go to Today</a>
+		</div>
+	{:else}
+		<div role="list" aria-label="Journey days" class="grid gap-3 py-4">
 			{#each dates as date, i (date)}
+				{@const gap = daysWithoutEntries(date, dates[i + 1])}
 				<JourneyDayBox
 					goals={goalsByDate[date] ?? data.goals}
 					{date}
@@ -137,26 +118,23 @@
 					priorities={activePriorities}
 					onPrioritiesChanged={(priorities) => (activePriorities = priorities)}
 					{completedPriorities}
+					focusSessions={focusByDate[date] ?? []}
 					onDayChanged={() => refreshDay(date)}
 				/>
-				{#if i < dates.length - 1}
-					<EmptyDayBoxWrapper {date} nextDate={dates[i + 1]} />
+				{#if gap > 0}
+					<div role="listitem" class="text-base-content/70 py-1 text-center text-sm tabular-nums">
+						{gap}
+						{gap === 1 ? 'day' : 'days'} without entries
+					</div>
 				{/if}
 			{/each}
 		</div>
-		{#if isLoadingMore}
+		{#if before}
 			<div class="mb-3 flex justify-center">
-				<span class="loading loading-bars loading-lg motion-reduce:[animation-duration:2s]"></span>
+				<button type="button" class="btn" disabled={isLoadingMore} onclick={loadMore}>
+					{isLoadingMore ? 'Loading…' : 'Load older days'}
+				</button>
 			</div>
 		{/if}
-		<div bind:this={invisibleFooter} class="pagination-trigger"></div>
-	</section>
-{/if}
-
-<style>
-	.pagination-trigger {
-		height: 4px;
-		opacity: 0;
-		pointer-events: none;
-	}
-</style>
+	{/if}
+</div>

@@ -21,6 +21,7 @@ const goal: Goal = {
 
 function dayWindow(date = day, id = 1): JourneyWindow {
 	return {
+		focusByDate: {},
 		intentionsByDate: {
 			[date]: [
 				{
@@ -76,6 +77,7 @@ describe('Journey window reconciliation', () => {
 	it('removes deleted rows, verdicts, and snapshots even when the refreshed day is empty', () => {
 		const base = mergeWindows(dayWindow(), dayWindow(olderDay, 2));
 		const empty: JourneyWindow = {
+			focusByDate: {},
 			intentionsByDate: { [day]: [] },
 			goalsByDate: { [day]: [] },
 			outcomes: [],
@@ -126,6 +128,7 @@ describe('Journey window reconciliation', () => {
 
 	it('clears a deleted day using only its intention marker', () => {
 		const empty: JourneyWindow = {
+			focusByDate: {},
 			intentionsByDate: { [day]: [] },
 			goalsByDate: {},
 			outcomes: [],

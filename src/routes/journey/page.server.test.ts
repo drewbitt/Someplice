@@ -124,6 +124,53 @@ describe('Journey server load', () => {
 		expect(exhausted.window.outcomes).toEqual([]);
 	});
 
+	it('pages completed focus work by its starting day even without intentions or outcomes', async () => {
+		vi.setSystemTime(new Date('2026-10-20T12:00:00.000Z'));
+		await db.insertInto('settings').values({ key: 'timezone', value: 'UTC' }).execute();
+		await db
+			.insertInto('outcomes')
+			.values(
+				Array.from({ length: 15 }, (_, index) => ({
+					date: `2026-10-${String(index + 5).padStart(2, '0')}`,
+					reviewed: 1
+				}))
+			)
+			.execute();
+		const work = {
+			id: 'saved',
+			day: '2026-10-03',
+			kind: 'hourglass',
+			status: 'completed',
+			plannedSeconds: 1200,
+			elapsedSeconds: 360,
+			startedAt: 1_000,
+			endedAt: 361_000,
+			intentionText: 'Former intention'
+		} as const;
+		await db
+			.insertInto('focus_sessions')
+			.values([
+				work,
+				{ ...work, id: 'rest', kind: 'break', day: '2026-10-20' },
+				{ ...work, id: 'interrupted', status: 'cancelled', day: '2026-10-04' }
+			])
+			.execute();
+
+		const first = await load(event);
+		expect(first.hasMore).toBe(true);
+		expect(first.focusByDate).toEqual({});
+		const older = await createCallerFactory(router)({}).journey.page({
+			before: first.oldestLoadedDate
+		});
+		expect(older.hasMore).toBe(false);
+		expect(older.oldestLoadedDate).toBe('2026-10-03');
+		expect(older.window.focusByDate).toEqual({
+			'2026-10-03': [
+				{ id: 'saved', kind: 'hourglass', intentionText: 'Former intention', elapsedSeconds: 360 }
+			]
+		});
+	});
+
 	it('includes archived goals referenced only by verdicts or completed priorities', async () => {
 		vi.setSystemTime(new Date('2026-10-20T12:00:00.000Z'));
 		await db.insertInto('settings').values({ key: 'timezone', value: 'UTC' }).execute();

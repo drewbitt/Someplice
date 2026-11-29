@@ -34,6 +34,8 @@ test.each([0, 1])(
 			verdicts: [],
 			priorities: [] as Priority[],
 			completedPriorities: [],
+			focusByDate: {},
+			hasMore: false,
 			oldestLoadedDate: dates[1]
 		};
 		const priority: Priority = {
@@ -105,10 +107,18 @@ test('Journey shows archived history even without any active goals', async () =>
 			verdicts: [],
 			priorities: [],
 			completedPriorities: [],
+			focusByDate: {
+				[date]: [
+					{ id: 'work', kind: 'hourglass', intentionText: 'Former intention', elapsedSeconds: 360 }
+				]
+			},
+			hasMore: false,
 			oldestLoadedDate: date
 		}
 	});
 	await expect.element(screen.getByText(intention.text, { exact: true })).toBeVisible();
+	await screen.getByText('06:00 focus time', { exact: true }).click();
+	await expect.element(screen.getByText('Hourglass · Former intention')).toBeVisible();
 	await expect
 		.element(screen.getByText('Begin your Journey by adding goals and intentions.'))
 		.not.toBeInTheDocument();

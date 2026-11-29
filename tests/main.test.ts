@@ -391,9 +391,8 @@ test('Journey refreshes server and paginated days without duplicating milestones
 	await expect(
 		page.getByText('★ 1 completed top priority: Server milestone', { exact: true })
 	).toHaveCount(1);
-	await page.locator('.pagination-trigger').scrollIntoViewIfNeeded();
+	await page.getByRole('button', { name: 'Load older days' }).click();
 	await expect(page.locator(`#journey-outcomes-box-${dates[15]}`)).toBeVisible();
-	await page.locator('.pagination-trigger').scrollIntoViewIfNeeded();
 	await expect(page.locator(`#journey-outcomes-box-${olderDay}`)).toBeVisible();
 
 	for (const [date, text] of [
