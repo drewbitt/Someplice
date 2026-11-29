@@ -57,7 +57,7 @@
 		},
 		{
 			// Review TypeScript and Svelte diagnostics together when their peers change.
-			matchPackageNames: ['typescript', '@typescript/typescript6', 'svelte-check'],
+			matchPackageNames: ['typescript', 'svelte-check'],
 			matchUpdateTypes: ['minor', 'patch', 'pin', 'digest'],
 			groupName: 'TypeScript tooling',
 			groupSlug: 'typescript-tooling',
