@@ -3,9 +3,9 @@
 	import { lightenHSL } from '#lib/utils/index.js';
 	import { appLogger } from '#lib/utils/app-logger.js';
 	import { onMount } from 'svelte';
-	import type { PageServerData } from '../../../routes/goals/$types';
+	import type { Goal } from '#lib/trpc/types.js';
 
-	let { goal }: { goal: PageServerData['goals'][0] } = $props();
+	let { goal }: { goal: Goal } = $props();
 	let startDate = $state('');
 	let endDate = $state('');
 

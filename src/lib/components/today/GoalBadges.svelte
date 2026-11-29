@@ -1,8 +1,8 @@
 <script lang="ts">
-	import type { PageServerData } from '../../../routes/today/$types';
+	import type { Goal } from '#lib/trpc/types.js';
 	import { readableTextColor } from '#lib/utils/index.js';
 
-	let { goals }: { goals: PageServerData['goals'] } = $props();
+	let { goals }: { goals: Goal[] } = $props();
 </script>
 
 <div class="flex flex-wrap items-center gap-2">

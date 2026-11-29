@@ -1,13 +1,12 @@
 <script lang="ts">
 	import { refreshAll } from '$app/navigation';
 	import { trpc } from '#lib/trpc/client.js';
-	import type { PageServerData } from '../../../routes/goals/$types';
 	import GenericModal from '../shared/GenericModal.svelte';
 	import GoalDateDisplay from './GoalDateDisplay.svelte';
 	import GoalDescription from './GoalDescription.svelte';
 	import GoalTitleRow from './GoalTitleRow.svelte';
 	import PriorityModal from '../shared/PriorityModal.svelte';
-	import type { Priority } from '#lib/trpc/types.js';
+	import type { Goal, Priority } from '#lib/trpc/types.js';
 	import { goalPageErrorStore } from '#lib/stores/errors.svelte.js';
 	import { readableTextColor } from '#lib/utils/index.js';
 
@@ -17,7 +16,7 @@
 		priority,
 		isInactiveGoal = false
 	}: {
-		goal: PageServerData['goals'][0];
+		goal: Goal;
 		currentlyEditing: boolean;
 		priority?: Priority | null;
 		isInactiveGoal?: boolean;

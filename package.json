@@ -9,7 +9,7 @@
 		"test:e2e": "playwright test",
 		"test:unit": "vp test --project unit",
 		"test:browser": "vp test --project 'browser*'",
-		"check": "svelte-kit sync && svelte-check && tsc --noEmit -p src/service-worker/tsconfig.json",
+		"check": "svelte-kit sync && svelte-check && tsc -p src/service-worker/tsconfig.json",
 		"check:watch": "svelte-kit sync && svelte-check --watch",
 		"lint": "vp check",
 		"format": "vp fmt",
