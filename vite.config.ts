@@ -22,7 +22,7 @@ export default defineConfig({
 		sortPackageJson: false,
 		sortTailwindcss: { stylesheet: './src/app.css' },
 		svelte: true,
-		ignorePatterns: ['*.md', 'pnpm-lock.yaml']
+		ignorePatterns: ['*.md', 'pnpm-lock.yaml', 'src/lib/types/data.d.ts']
 	},
 	plugins: lazyPlugins(() => [
 		tailwindcss(),
