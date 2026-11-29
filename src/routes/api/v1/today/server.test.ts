@@ -1,0 +1,95 @@
+import { createDb, setDb } from '#lib/db/db.js';
+import { runMigrations } from '#lib/db/migrate-to-latest.js';
+import { createCallerFactory, router } from '#lib/trpc/router.js';
+import { expect, it, vi } from 'vitest';
+import { GET } from './+server.js';
+
+function getToday(authorization?: string) {
+	const request = new Request('http://localhost/api/v1/today', {
+		headers: authorization ? { authorization } : undefined
+	});
+	return GET({ request } as Parameters<typeof GET>[0]);
+}
+
+it('serves opt-in JSON for the configured day and running timer', async () => {
+	const db = createDb(':memory:');
+	setDb(db);
+	vi.stubEnv('SOMEPLICE_API_TOKEN', undefined);
+	vi.useFakeTimers({ toFake: ['Date'] });
+	vi.setSystemTime(new Date('2026-10-20T00:10:00.000Z'));
+	try {
+		expect((await getToday()).status).toBe(404);
+		vi.stubEnv('SOMEPLICE_API_TOKEN', 'someplice-test-token');
+		const unauthorized = await getToday('Bearer wrong-token');
+		expect(unauthorized.status).toBe(401);
+		expect(unauthorized.headers.get('www-authenticate')).toBe('Bearer');
+
+		await runMigrations(db);
+		await db
+			.insertInto('settings')
+			.values({ key: 'timezone', value: 'America/Los_Angeles' })
+			.execute();
+		await db
+			.insertInto('goals')
+			.values({ id: 1, active: 1, orderNumber: 1, title: 'Read', color: 'navy' })
+			.execute();
+		await db
+			.insertInto('intentions')
+			.values({
+				id: 1,
+				goalId: 1,
+				status: 'pending',
+				text: 'Read a chapter',
+				date: '2026-10-19T12:00:00.000Z',
+				orderNumber: 1
+			})
+			.execute();
+		const caller = createCallerFactory(router)({});
+		await caller.focus.start({
+			id: '11111111-1111-4111-8111-111111111111',
+			kind: 'pomodoro',
+			intentionId: 1,
+			minutes: 25,
+			preferences: {}
+		});
+
+		const response = await getToday('Bearer someplice-test-token');
+		expect(response.status).toBe(200);
+		expect(response.headers.get('cache-control')).toBe('no-store');
+		expect(await response.json()).toEqual({
+			day: '2026-10-19',
+			goals: [{ id: 1, orderNumber: 1, title: 'Read', color: 'navy' }],
+			intentions: [
+				{
+					id: 1,
+					goalId: 1,
+					orderNumber: 1,
+					text: 'Read a chapter',
+					status: 'pending',
+					subIntentionQualifier: null
+				}
+			],
+			timer: {
+				kind: 'pomodoro',
+				status: 'running',
+				startedOn: '2026-10-19',
+				intentionId: 1,
+				intentionText: 'Read a chapter',
+				remainingSeconds: 1500,
+				endsAt: '2026-10-20T00:35:00.000Z'
+			}
+		});
+
+		vi.setSystemTime(new Date('2026-10-20T00:35:00.000Z'));
+		expect(await (await getToday('Bearer someplice-test-token')).json()).toMatchObject({
+			timer: null
+		});
+		expect(
+			await db.selectFrom('focus_sessions').select('status').executeTakeFirstOrThrow()
+		).toEqual({ status: 'running' });
+	} finally {
+		vi.unstubAllEnvs();
+		vi.useRealTimers();
+		await db.destroy();
+	}
+});

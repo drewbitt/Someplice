@@ -32,6 +32,18 @@ Pass environment variables with Docker's `-e`, or set them before starting the N
 
 The database initializes automatically. Older development databases aren't migrated to the current schema.
 
+## Integration API
+
+Set `SOMEPLICE_API_TOKEN` to a randomly generated secret to enable `GET /api/v1/today`. The token grants read access to this installation's active goals, today's intentions, and the current timer. Send it in the `Authorization` header.
+
+```bash
+curl -H "Authorization: Bearer $SOMEPLICE_API_TOKEN" http://localhost:3000/api/v1/today
+```
+
+The JSON response includes the installation's current `day`, `goals`, `intentions`, and `timer`. `timer` is `null` when idle or expired. A running timer includes an ISO UTC `endsAt` timestamp. A paused timer has `endsAt: null` and retains its `remainingSeconds`. The API returns `404` while disabled and `401` for missing or invalid credentials.
+
+Use HTTPS when calling the API over a network. When using an authenticated reverse proxy, make sure it forwards the bearer header for this route. Continue to use the proxy to protect the app and `/api/trpc`.
+
 ## Development
 
 From a checkout with pnpm installed:
