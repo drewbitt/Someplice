@@ -13,3 +13,5 @@ Sessions are stored in SQLite, with one running or paused timer per installation
 History retains the original starting day and intention text, including after an intention is deleted. Today shows recent sessions and totals; interrupted Pomodoros and breaks do not contribute recorded work time.
 
 The clock recovers after all tabs have been closed. Completion feedback appears in the app.
+
+In **Today → Focus**, choose a pending intention from **Work on**. Start a timer, mark the intention done, or defer it for today. Completing or deferring an intention clears the picker. An active timer continues to record time for the intention it started with.

@@ -1,5 +1,6 @@
 <script lang="ts">
-	import { onMount, untrack } from 'svelte';
+	import { refreshAll } from '$app/navigation';
+	import { onMount, tick, untrack } from 'svelte';
 	import { trpc } from '#lib/trpc/client.js';
 	import type { RouterOutputs, RouterInputs } from '#lib/trpc/router.js';
 	import {
@@ -15,9 +16,15 @@
 
 	let {
 		today = false,
+		focusView = false,
 		refreshKey = null,
 		credits = $bindable()
-	}: { today?: boolean; refreshKey?: unknown; credits?: FocusCredits } = $props();
+	}: {
+		today?: boolean;
+		focusView?: boolean;
+		refreshKey?: unknown;
+		credits?: FocusCredits;
+	} = $props();
 	type Snapshot = RouterOutputs['focus']['state'];
 	type StartInput = RouterInputs['focus']['start'];
 	type Session = NonNullable<Snapshot['active']>;
@@ -32,6 +39,8 @@
 	let preferences = $state({ ...FOCUS_DEFAULTS });
 	let mode = $state<'pomodoro' | 'hourglass'>('pomodoro');
 	let selection = $state<string | null>(null);
+	let focusSelection = $state('');
+	let focusHeading = $state<HTMLHeadingElement>();
 	let pending = $state(false);
 	let loadError = $state('');
 	let error = $state('');
@@ -54,7 +63,10 @@
 		active ? active.plannedSeconds - elapsedSeconds(active, clock + offset) : 0
 	);
 	let selectedId = $derived(
-		selection === null ? String(timerState?.intentions[0]?.id ?? '') : selection
+		focusView ? focusSelection : (selection ?? String(timerState?.intentions[0]?.id ?? ''))
+	);
+	let chosenIntention = $derived(
+		timerState?.intentions.find(({ id }) => String(id) === focusSelection)
 	);
 	let last = $derived(timerState?.latest);
 	let justFinished = $derived(
@@ -94,13 +106,9 @@
 		}
 		timerState = next;
 		credits = next.credits;
-		if (
-			selection &&
-			!next.active &&
-			!next.intentions.some((item) => String(item.id) === selection)
-		) {
-			selection = null;
-		}
+		const available = (id: string) => next.intentions.some((item) => String(item.id) === id);
+		if (selection && !next.active && !available(selection)) selection = null;
+		if (focusSelection && !available(focusSelection)) focusSelection = '';
 		clock = Date.now();
 		offset = next.now - clock;
 		loadError = '';
@@ -147,7 +155,7 @@
 	});
 
 	async function start(kind: StartInput['kind'], minutes: number) {
-		if (pending || active) return;
+		if (pending || active || (focusView && kind !== 'break' && !chosenIntention)) return;
 		const invalid = settings.find(({ key, max }) => {
 			const value = preferences[key];
 			return !Number.isInteger(value) || value < 1 || value > max;
@@ -196,6 +204,30 @@
 			if (action === 'resume') announcement = 'Hourglass resumed.';
 		} catch (cause) {
 			error = cause instanceof Error ? cause.message : 'Could not update timer.';
+		} finally {
+			pending = false;
+			void refresh();
+		}
+	}
+
+	async function finishFocus(status: 'done' | 'not_today') {
+		const id = chosenIntention?.id;
+		if (id == null || pending) return;
+		pending = true;
+		error = '';
+		generation++;
+		try {
+			if (status === 'done') await trpc().intentions.setCompletion.mutate({ id, completed: true });
+			else await trpc().intentions.setStatus.mutate({ ids: [id], status });
+			focusSelection = '';
+			announcement = status === 'done' ? 'Intention completed.' : 'Intention deferred for today.';
+			await tick();
+			if (document.activeElement === document.body) focusHeading?.focus();
+			void refreshAll().catch(() => {
+				error = 'Intention saved. Could not refresh Today.';
+			});
+		} catch (cause) {
+			error = cause instanceof Error ? cause.message : 'Could not update the intention.';
 		} finally {
 			pending = false;
 			void refresh();
@@ -276,7 +308,7 @@
 							>
 								Started {active.day}
 							</p>{/if}
-					{:else if timerState}
+					{:else if timerState && timerState.totals.seconds > 0}
 						<p class="text-base-content/75 text-sm">
 							{timerState.totals.pomodoros}
 							{timerState.totals.pomodoros === 1 ? 'Pomodoro' : 'Pomodoros'} · {Math.floor(
@@ -400,11 +432,12 @@
 						class="border-base-300 bg-base-100 min-h-10 w-full min-w-0 rounded-lg border px-2"
 						value={selectedId}
 						onchange={(event) => {
-							selection = event.currentTarget.value;
+							if (focusView) focusSelection = event.currentTarget.value;
+							else selection = event.currentTarget.value;
 						}}
 						disabled={pending}
 					>
-						<option value="">Unassigned</option>
+						<option value="">{focusView ? 'Choose an intention' : 'Unassigned'}</option>
 						{#each timerState.intentions as intention (intention.id)}<option
 								value={String(intention.id)}
 							>
@@ -412,15 +445,17 @@
 							</option>{/each}
 					</select>
 				</label>
-				{#if breakSuggested}{@render takeBreak(true)}{/if}
-				<button
-					type="submit"
-					class="btn min-h-10 {breakSuggested ? '' : 'btn-primary'}"
-					disabled={pending}
-				>
-					Start {mode === 'pomodoro' ? 'Pomodoro' : 'hourglass'} · {workMinutes}m
-				</button>
-				{#if !breakSuggested}{@render takeBreak(false)}{/if}
+				<div class="flex flex-wrap gap-2">
+					{#if breakSuggested}{@render takeBreak(true)}{/if}
+					<button
+						type="submit"
+						class="btn min-h-10 px-3 {breakSuggested ? '' : 'btn-primary'}"
+						disabled={pending || (focusView && !chosenIntention)}
+					>
+						Start {mode === 'pomodoro' ? 'Pomodoro' : 'hourglass'} · {workMinutes}m
+					</button>
+					{#if !breakSuggested}{@render takeBreak(false)}{/if}
+				</div>
 			</form>
 			<details class="mt-2 text-sm">
 				<summary class="w-fit rounded-sm py-1">Timer settings</summary>
@@ -500,10 +535,50 @@
 			</p>{/if}
 	</section>
 {/if}
+{#if today && focusView}
+	<section
+		aria-labelledby="{headingId}-intention"
+		class="border-base-300 rounded-xl border px-4 py-5 sm:px-6"
+	>
+		<h2
+			id="{headingId}-intention"
+			bind:this={focusHeading}
+			tabindex="-1"
+			class="text-xl font-semibold wrap-anywhere"
+		>
+			{chosenIntention?.text ?? 'What will you focus on?'}
+		</h2>
+		{#if chosenIntention}
+			<p class="text-base-content/80 mt-1 flex items-center gap-2 text-sm">
+				<span
+					class="size-2.5 shrink-0 rounded-full"
+					style:background-color={chosenIntention.goalColor}
+					aria-hidden="true"
+				></span>
+				{chosenIntention.goalTitle}
+			</p>
+			<div class="mt-4 flex flex-wrap gap-2">
+				<button type="button" class="btn" onclick={() => finishFocus('done')} disabled={pending}>
+					Mark done
+				</button>
+				<button
+					type="button"
+					class="btn btn-ghost"
+					onclick={() => finishFocus('not_today')}
+					disabled={pending}
+				>
+					Not today
+				</button>
+			</div>
+		{:else if timerState?.intentions.length === 0}
+			<p class="text-base-content/75 mt-1 text-sm">Return to Plan to add an intention.</p>
+		{/if}
+	</section>
+{/if}
 {#snippet takeBreak(primary: boolean)}
 	<button
 		type="button"
-		class="btn min-h-10 {primary ? 'btn-primary' : 'btn-ghost'}"
+		class="btn min-h-10 px-3 {primary ? 'btn-primary' : 'btn-ghost'}"
 		disabled={pending}
 		onclick={() => start('break', breakMinutes)}
 	>

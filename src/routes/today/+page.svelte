@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { refreshAll } from '$app/navigation';
+	import { page } from '$app/state';
 	import ActionsTextInput from '#lib/components/today/ActionsTextInput.svelte';
 	import ActionsDisplay from '#lib/components/today/ActionsDisplay.svelte';
 	import GoalBadges from '#lib/components/today/GoalBadges.svelte';
@@ -124,9 +125,8 @@
 	<title>Someplice - Today's Intentions</title>
 </svelte:head>
 
-<div class="flex flex-col gap-4">
-	<h1 class="sr-only">Today</h1>
-	<GoalBadges goals={data.goals} />
+<h1 class="sr-only">Today</h1>
+<div class="flex flex-col gap-4" hidden={page.url.searchParams.get('view') === 'focus'}>
 	{#if !noGoals && !hasOutstandingOutcome}
 		<PriorityCards goals={data.goals} priorities={data.priorities} />
 	{/if}
@@ -148,6 +148,7 @@
 			goals={goalsForJourneyDay(data.goals, data.inactiveGoals, intentions)}
 		/>
 		{#if showAdditionalIntentionsTextArea}
+			<GoalBadges goals={data.goals} />
 			<div class="flex items-center">
 				<button class="btn mr-2" onclick={handleHideAdditionalIntentionsTextArea}>Hide</button>
 				<h3 class="text-lg font-bold">What else are you doing towards your goals today?</h3>
@@ -182,6 +183,7 @@
 			</div>
 		{/if}
 	{:else}
+		<GoalBadges goals={data.goals} />
 		{#if showValidIntentionsNotification}
 			<div role="alert" class="alert alert-error border-error">
 				<CircleX class="size-6 shrink-0 stroke-current" />

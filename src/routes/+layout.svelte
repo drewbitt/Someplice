@@ -11,6 +11,8 @@
 	import { focusCreditsContext, type FocusCredits } from '#lib/focus.js';
 
 	let { children, data } = $props();
+	const today = $derived(page.url.pathname === '/today');
+	const focusView = $derived(today && page.url.searchParams.get('view') === 'focus');
 	let focusCredits = $state<FocusCredits>();
 	setContext(focusCreditsContext, () => focusCredits);
 
@@ -67,11 +69,27 @@
 		<HeaderContent {toggleTheme} />
 	</header>
 	<main id="main" class="mx-auto max-w-screen-2xl p-4">
-		<FocusTimer
-			today={page.url.pathname === '/today'}
-			refreshKey={page.data}
-			bind:credits={focusCredits}
-		/>
-		{@render children()}
+		<div class={today ? 'mx-auto max-w-4xl' : ''}>
+			{#if today}
+				<nav aria-label="Today views" class="border-base-300 mb-3 flex gap-3 border-b">
+					<a
+						href="/today"
+						aria-current={!focusView ? 'page' : undefined}
+						class="aria-[current=page]:border-primary border-b-2 border-transparent px-3 py-2 text-sm font-semibold"
+					>
+						Plan
+					</a>
+					<a
+						href="/today?view=focus"
+						aria-current={focusView ? 'page' : undefined}
+						class="aria-[current=page]:border-primary border-b-2 border-transparent px-3 py-2 text-sm font-semibold"
+					>
+						Focus
+					</a>
+				</nav>
+			{/if}
+			<FocusTimer {today} {focusView} refreshKey={page.data} bind:credits={focusCredits} />
+			{@render children()}
+		</div>
 	</main>
 </div>
