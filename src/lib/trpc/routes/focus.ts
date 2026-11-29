@@ -42,37 +42,41 @@ async function reconcile(db: Kysely<DB>, now: number) {
 	const active = await db
 		.selectFrom('focus_sessions')
 		.selectAll()
-		.where('status', 'in', ['running', 'paused'])
+		// Match the partial index predicate so SQLite can use it for an idle lookup.
+		.where(sql<boolean>`status IN ('running', 'paused')`)
 		.executeTakeFirst();
-	if (active?.status === 'running' && elapsedSeconds(active, now) >= active.plannedSeconds) {
-		await db
-			.updateTable('focus_sessions')
-			.set({
-				status: 'completed',
-				elapsedSeconds: active.plannedSeconds,
-				endedAt: active.lastStartedAt! + (active.plannedSeconds - active.elapsedSeconds) * 1000,
-				lastStartedAt: null,
-				revision: active.revision + 1
-			})
-			.where('id', '=', active.id)
-			.where('revision', '=', active.revision)
-			.execute();
+	if (active?.status !== 'running' || elapsedSeconds(active, now) < active.plannedSeconds) {
+		return active ?? null;
 	}
+	await db
+		.updateTable('focus_sessions')
+		.set({
+			status: 'completed',
+			elapsedSeconds: active.plannedSeconds,
+			endedAt: active.lastStartedAt! + (active.plannedSeconds - active.elapsedSeconds) * 1000,
+			lastStartedAt: null,
+			revision: active.revision + 1
+		})
+		.where('id', '=', active.id)
+		.where('revision', '=', active.revision)
+		.execute();
+	return null;
 }
 
-async function snapshot(db: Kysely<DB>, now: number) {
-	const day = dateKeyInZone(await getConfiguredTimeZone(db), new Date(now));
-	const active = await db
-		.selectFrom('focus_sessions')
-		.selectAll()
-		.where('status', 'in', ['running', 'paused'])
-		.executeTakeFirst();
+async function timerActivity(db: Kysely<DB>, now: number) {
+	const active = await reconcile(db, now);
 	const latest = await db
 		.selectFrom('focus_sessions')
 		.selectAll()
 		.orderBy('startedAt', 'desc')
 		.orderBy(sql`rowid`, 'desc')
 		.executeTakeFirst();
+	return { now, active, latest: latest ?? null };
+}
+
+async function snapshot(db: Kysely<DB>, now: number) {
+	const activity = await timerActivity(db, now);
+	const day = dateKeyInZone(await getConfiguredTimeZone(db), new Date(now));
 	const recent = await db
 		.selectFrom('focus_sessions')
 		.selectAll()
@@ -106,6 +110,7 @@ async function snapshot(db: Kysely<DB>, now: number) {
 		.innerJoin('goals', 'goals.id', 'intentions.goalId')
 		.select([
 			'intentions.id',
+			'intentions.goalId',
 			'intentions.text',
 			'intentions.status',
 			'goals.title as goalTitle',
@@ -125,16 +130,20 @@ async function snapshot(db: Kysely<DB>, now: number) {
 		}
 	}
 	return {
-		now,
+		...activity,
 		day,
-		active: active ?? null,
-		latest: latest ?? null,
 		recent,
 		totals,
 		credits,
 		intentions: dayIntentions
 			.filter(({ active, status }) => active === 1 && status === 'pending')
-			.map(({ id, text, goalTitle, goalColor }) => ({ id, text, goalTitle, goalColor })),
+			.map(({ id, goalId, text, goalTitle, goalColor }) => ({
+				id,
+				goalId,
+				text,
+				goalTitle,
+				goalColor
+			})),
 		creditIntentions: dayIntentions.map(({ id, text, goalTitle }) => ({ id, text, goalTitle })),
 		preferences
 	};
@@ -147,14 +156,15 @@ const conflict = () =>
 	});
 
 export const focus = t.router({
+	activity: procedure.query(() =>
+		getDb()
+			.transaction()
+			.execute((db) => timerActivity(db, Date.now()))
+	),
 	state: procedure.query(() =>
 		getDb()
 			.transaction()
-			.execute(async (db) => {
-				const now = Date.now();
-				await reconcile(db, now);
-				return snapshot(db, now);
-			})
+			.execute((db) => snapshot(db, Date.now()))
 	),
 	start: procedure.input(StartTimer).mutation(async ({ input }) => {
 		try {
@@ -162,18 +172,13 @@ export const focus = t.router({
 				.transaction()
 				.execute(async (db) => {
 					const now = Date.now();
-					await reconcile(db, now);
+					const active = await reconcile(db, now);
 					const existing = await db
 						.selectFrom('focus_sessions')
 						.select('id')
 						.where('id', '=', input.id)
 						.executeTakeFirst();
 					if (existing) return snapshot(db, now); // retry after a lost response
-					const active = await db
-						.selectFrom('focus_sessions')
-						.select('id')
-						.where('status', 'in', ['running', 'paused'])
-						.executeTakeFirst();
 					if (active) throw conflict();
 					const day = dateKeyInZone(await getConfiguredTimeZone(db), new Date(now));
 					let intentionText: string | null = null;

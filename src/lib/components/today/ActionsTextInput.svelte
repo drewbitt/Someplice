@@ -1,6 +1,4 @@
 <script lang="ts">
-	import { wallClockInZone } from '#lib/utils/index.js';
-	import { appTimeZone } from '#lib/stores/timezone.svelte.js';
 	import type { Goal, Intention } from '#lib/trpc/types.js';
 	import Editor from './actions-input/Editor.svelte';
 	import NotDonesPanel from './NotDonesPanel.svelte';
@@ -10,81 +8,19 @@
 		goals,
 		today,
 		recentIntentions,
-		existingIntentions,
-		intentionsString = $bindable(),
-		valid = $bindable(),
-		intentions = $bindable([])
+		plannedIntentions,
+		intentionsString = $bindable()
 	}: {
 		goals: Goal[];
 		today: string;
 		recentIntentions: Intention[];
-		existingIntentions?: Intention[];
+		plannedIntentions: Intention[];
 		intentionsString: string;
-		valid: boolean;
-		intentions?: Intention[];
 	} = $props();
 
 	$effect(() => {
 		todaysIntentions.current = intentionsString;
 	});
-
-	$effect(() => {
-		intentions = intentionsString.split('\n').reduce((acc: Intention[], line, index) => {
-			const parsedData = parseLine(line);
-			if (parsedData) {
-				const intention = buildIntention(parsedData, index);
-				if (intention) {
-					acc.push(intention);
-					return acc;
-				}
-			}
-			return acc;
-		}, []);
-	});
-
-	$effect(() => {
-		if (intentions.length === intentionsString.split('\n').filter((line) => line.trim()).length) {
-			valid = true;
-		} else {
-			valid = false;
-		}
-	});
-
-	function parseLine(line: string): [number, string | null, string] | null {
-		const regex = /^([1-9])([a-z]{0,3})?\)\s*(\S.*)$/;
-		const match = line.match(regex);
-		if (match) {
-			const [_, orderNumber, subIntention, text] = match;
-			return [parseInt(orderNumber), subIntention || null, text];
-		}
-		return null;
-	}
-
-	let maxOrderNumber = $derived(
-		existingIntentions
-			? Math.max(...existingIntentions.map((intention) => intention.orderNumber), 0)
-			: 0
-	);
-
-	function buildIntention(
-		parsedData: [number, string | null, string],
-		index: number
-	): Intention | null {
-		const [orderNumber, subIntention, text] = parsedData;
-		const goal = goals.find((goal: Goal) => goal.orderNumber === orderNumber);
-		if (goal && goal.id) {
-			return {
-				id: null,
-				goalId: goal.id,
-				orderNumber: index + maxOrderNumber + 1,
-				status: 'pending',
-				subIntentionQualifier: subIntention,
-				text: text,
-				date: wallClockInZone(appTimeZone.current).toISOString()
-			};
-		}
-		return null;
-	}
 
 	// Everything interpolated below lands in an innerHTML write, so escape
 	// text content and only allow injection-proof CSS color forms inline.
@@ -129,7 +65,7 @@
 			{goals}
 			{today}
 			{recentIntentions}
-			plannedIntentions={[...(existingIntentions ?? []), ...intentions]}
+			{plannedIntentions}
 			onImport={appendIntentionLine}
 		/>
 	{/key}

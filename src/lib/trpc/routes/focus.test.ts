@@ -74,7 +74,8 @@ describe('focus sessions', () => {
 		const id = await addIntention();
 		const { active } = await start('pomodoro', id);
 		advance(3600 * 12);
-		const result = await caller.focus.state();
+		const result = await caller.focus.activity();
+		expect(result).not.toHaveProperty('intentions');
 		expect(result.active).toBeNull();
 		expect(result.latest).toMatchObject({
 			status: 'completed',

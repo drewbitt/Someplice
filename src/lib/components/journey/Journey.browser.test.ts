@@ -67,6 +67,7 @@ test.each([0, 1])(
 			await expect.element(day.getByText('1 : Read a book', { exact: true })).toBeVisible();
 		}
 		expect(api.refresh).not.toHaveBeenCalled();
+		expect(api.invalidate).not.toHaveBeenCalled();
 		await expect.element(editedDay.getByRole('checkbox', { name: intention.text })).toBeChecked();
 		await expect
 			.element(editedDay.getByRole('button', { name: 'yes', exact: true }))
@@ -86,11 +87,13 @@ test.each([0, 1])(
 			.element(editedDay.getByPlaceholder('What did you do?'))
 			.toHaveValue('Unsaved outcome');
 		await editedDay.getByRole('button', { name: 'Save', exact: true }).click();
+		await expect.poll(() => api.invalidate.mock.calls).toEqual([['app:journey']]);
+		expect(api.journeyDay).not.toHaveBeenCalled();
 		expect(api.saveReview).toHaveBeenCalledWith(
 			expect.objectContaining({
 				statuses: [{ intentionId: 1, status: 'done' }],
 				newIntentions: [expect.objectContaining({ text: 'Unsaved outcome' })],
-				verdicts: [{ goalId: 1, verdict: 'enough', note: null }]
+				verdictEdits: [{ goalId: 1, verdict: 'enough', note: null }]
 			})
 		);
 	}

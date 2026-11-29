@@ -4,7 +4,6 @@
 		Goal,
 		Intention,
 		IntentionStatus,
-		Outcome,
 		Priority,
 		VerdictValue
 	} from '#lib/trpc/types.js';
@@ -13,9 +12,17 @@
 	import PriorityModal from '../../shared/PriorityModal.svelte';
 	import { wallClockInZone, goalsForJourneyDay } from '#lib/utils/index.js';
 	import { appTimeZone } from '#lib/stores/timezone.svelte.js';
-	import { refreshAll, beforeNavigate } from '$app/navigation';
+	import { refreshAll } from '$app/navigation';
 	import { todayPageErrorStore } from '#lib/stores/errors.svelte.js';
 	import { SvelteMap } from 'svelte/reactivity';
+
+	import {
+		guardReviewDraft,
+		reviewPayload,
+		stageReviewStatus,
+		updateOutcomeDraft,
+		type VerdictEdit
+	} from '../../shared/review-draft.js';
 
 	let {
 		intentionsOnLatestDate,
@@ -35,10 +42,12 @@
 	let intentionsOnDate = $state<Intention[]>([]);
 	let prioritiesOnDate = $state<Priority[]>([]);
 	let newIntentionsToInsert = $state<Omit<Intention, 'id'>[]>([]);
-	let maxOrderNumber = $state<number>(0);
+	let maxOrderNumber = $derived(
+		Math.max(0, ...intentionsOnDate.map(({ orderNumber }) => orderNumber))
+	);
 	let saveRevision = $state(0);
 	let saving = $state(false);
-	let verdicts = new SvelteMap<number, { verdict: VerdictValue | null; note: string | null }>();
+	let verdicts = new SvelteMap<number, VerdictEdit>();
 	let statusOverrides = new SvelteMap<number, IntentionStatus>();
 	let displayIntentions = $derived(
 		intentionsOnDate.map((intention) =>
@@ -51,16 +60,9 @@
 	let showPriorityModal = $state(false);
 	let priorityModalGoal = $state<Goal | null>(null);
 
-	beforeNavigate((navigation) => {
-		if (navigation.shallow) return;
-		if (!newIntentionsToInsert.length && verdicts.size === 0 && statusOverrides.size === 0) return;
-
-		if (navigation.willUnload) {
-			navigation.cancel();
-		} else if (!confirm('Discard unsaved review changes?')) {
-			navigation.cancel();
-		}
-	});
+	guardReviewDraft(
+		() => newIntentionsToInsert.length > 0 || verdicts.size > 0 || statusOverrides.size > 0
+	);
 
 	$effect(() => {
 		if (!intentionsOnLatestDate || intentionsOnLatestDate.length === 0) {
@@ -119,11 +121,6 @@
 			cancelled = true;
 		};
 	});
-	$effect(() => {
-		if (intentionsOnDate) {
-			maxOrderNumber = Math.max(...intentionsOnDate.map((intention) => intention.orderNumber), 0);
-		}
-	});
 
 	const listGoalsOnDate = async (date: Date) => {
 		const goals = await trpc().goals.listGoalsOnDate.query({ active: 1, date });
@@ -139,30 +136,24 @@
 	};
 
 	const handleCheckboxClicked = ({ intentionId }: { intentionId: number | null }) => {
-		const intention = displayIntentions.find((row) => row.id === intentionId);
-		if (intentionId === null || !intention) return;
-		statusOverrides.set(intentionId, intention.status === 'done' ? 'pending' : 'done');
+		const saved = intentionsOnDate.find((row) => row.id === intentionId);
+		if (saved?.id == null) return;
+		const current = statusOverrides.get(saved.id) ?? saved.status;
+		stageReviewStatus(statusOverrides, saved, current === 'done' ? 'pending' : 'done');
 	};
 
 	const handleSaveReview = async () => {
 		if (saving || !loaded) return;
 		saving = true;
-		const statuses = [...statusOverrides].map(([intentionId, status]) => ({ intentionId, status }));
-
-		const outcomeToInsert: Omit<Outcome, 'id'> = {
-			date: intentionDate.toISOString().split('T')[0],
-			reviewed: 1
-		};
-
 		try {
-			await trpc().outcomes.saveReview.mutate({
-				outcome: outcomeToInsert,
-				newIntentions: newIntentionsToInsert,
-				statuses,
-				verdicts: [...verdicts.entries()].flatMap(([goalId, verdict]) =>
-					verdict.verdict === null ? [] : [{ goalId, verdict: verdict.verdict, note: verdict.note }]
+			await trpc().outcomes.saveReview.mutate(
+				reviewPayload(
+					intentionDate.toISOString().slice(0, 10),
+					newIntentionsToInsert,
+					statusOverrides,
+					verdicts
 				)
-			});
+			);
 			saveRevision += 1;
 			setHasOutstandingOutcome(false);
 			newIntentionsToInsert = [];
@@ -186,30 +177,12 @@
 	}
 
 	function handleNewOutcomeTextChanged(detail: { goalId: number | null; texts: string[] }) {
-		const { goalId, texts } = detail;
-		if (goalId === null) return;
-
-		// Rebuild this goal's pending rows from its latest texts, then renumber
-		// across all pending rows — (DATE(date), orderNumber) must stay unique
-		// across goals, so numbering per goal would collide.
-		newIntentionsToInsert = newIntentionsToInsert.filter(
-			(intention) => intention.goalId !== goalId
+		newIntentionsToInsert = updateOutcomeDraft(
+			newIntentionsToInsert,
+			detail,
+			intentionDate.toISOString(),
+			maxOrderNumber
 		);
-		for (const text of texts) {
-			if (text) {
-				newIntentionsToInsert.push({
-					goalId,
-					text,
-					date: intentionDate.toISOString(),
-					status: 'done',
-					subIntentionQualifier: null,
-					orderNumber: 0
-				});
-			}
-		}
-		newIntentionsToInsert.forEach((intention, index) => {
-			intention.orderNumber = maxOrderNumber + 1 + index;
-		});
 	}
 
 	function handleVerdictChanged(detail: {
@@ -232,12 +205,11 @@
 		const { intention } = detail;
 		if (intention.id === null) return;
 		const next = intention.status === 'not_today' ? 'pending' : 'not_today';
-		const stored = intentionsOnDate.find((i) => i.id === intention.id);
-		if (stored && stored.status === next) {
-			statusOverrides.delete(intention.id);
-		} else {
-			statusOverrides.set(intention.id, next);
-		}
+		stageReviewStatus(
+			statusOverrides,
+			intentionsOnDate.find((row) => row.id === intention.id),
+			next
+		);
 	};
 
 	let darkMode = $derived(theme.current === 'dark');

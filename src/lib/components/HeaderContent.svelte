@@ -42,10 +42,13 @@
 			<li>
 				<a
 					href="/today"
-					aria-current={page.url.pathname === '/today' ? 'page' : undefined}
+					aria-current={page.route.id === '/today' || page.route.id === '/today/focus'
+						? 'page'
+						: undefined}
 					class="rounded-md focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary focus-visible:outline-solid"
-					class:bg-primary={page.url.pathname === '/today'}
-					class:text-primary-content={page.url.pathname === '/today'}
+					class:bg-primary={page.route.id === '/today' || page.route.id === '/today/focus'}
+					class:text-primary-content={page.route.id === '/today' ||
+						page.route.id === '/today/focus'}
 				>
 					Today
 				</a>

@@ -12,7 +12,6 @@ export const FOCUS_DEFAULTS = {
 	longBreakEvery: 4
 };
 
-export const focusCreditsContext = Symbol('focus credits');
 export interface FocusCredits {
 	day: string;
 	byIntention: Record<number, { pomodoros: number; seconds: number }>;

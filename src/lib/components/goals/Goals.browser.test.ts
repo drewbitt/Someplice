@@ -33,7 +33,7 @@ test('New Goal focuses an empty draft and Cancel or Escape never creates a goal'
 	await userEvent.keyboard('{Escape}');
 	await expect.element(trigger).toHaveFocus();
 	expect(api.addGoal).not.toHaveBeenCalled();
-	expect(api.updateGoals).not.toHaveBeenCalled();
+	expect(api.editGoals).not.toHaveBeenCalled();
 });
 
 test('goal creation preserves a failed draft, supports Enter and prevents duplicate submits', async () => {
@@ -67,7 +67,7 @@ test('goal creation preserves a failed draft, supports Enter and prevents duplic
 	finish({ id: 2 });
 	await expect.element(screen.getByRole('button', { name: 'New Goal', exact: true })).toHaveFocus();
 	expect(api.refresh).toHaveBeenCalledOnce();
-	expect(api.updateGoals).not.toHaveBeenCalled();
+	expect(api.editGoals).not.toHaveBeenCalled();
 });
 
 test('creating a goal exits renumber mode and keeps page editing separate', async () => {
@@ -140,7 +140,7 @@ test('saving goals disables all editor controls until the request settles', asyn
 	const title = screen.getByRole('textbox', { name: 'Goal title' });
 	await title.fill('Submitted draft');
 	let reject!: (reason: Error) => void;
-	api.updateGoals.mockImplementationOnce(() => new Promise((_, fail) => (reject = fail)));
+	api.editGoals.mockImplementationOnce(() => new Promise((_, fail) => (reject = fail)));
 	await screen.getByRole('button', { name: 'Save', exact: true }).click();
 	for (const control of [
 		title,
@@ -199,16 +199,14 @@ test('legacy whitespace-only titles can be edited and repaired', async () => {
 	await screen.getByRole('textbox').first().fill('Read');
 	await expect.element(save).toBeEnabled();
 	await save.click();
-	expect(api.updateGoals).toHaveBeenCalledWith({
-		goals: [expect.objectContaining({ title: 'Read' })]
-	});
+	expect(api.editGoals).toHaveBeenCalledWith([{ id: goal.id, title: 'Read' }]);
 });
 
 test('goal conflicts resync using the error code, not message text', async () => {
 	const screen = await render(GoalsPage, {
 		data: { goals: [goal], inactiveGoals: [], priorities: [] }
 	});
-	api.updateGoals.mockRejectedValueOnce(
+	api.editGoals.mockRejectedValueOnce(
 		TRPCClientError.from({
 			error: {
 				code: -32009,
@@ -218,6 +216,7 @@ test('goal conflicts resync using the error code, not message text', async () =>
 		})
 	);
 	await screen.getByRole('button', { name: 'Edit', exact: true }).click();
+	await screen.getByRole('textbox', { name: 'Goal title' }).fill('Changed title');
 	await screen.getByRole('button', { name: 'Save', exact: true }).click();
 	await expect.element(screen.getByRole('button', { name: 'Edit', exact: true })).toBeVisible();
 	expect(api.refresh).toHaveBeenCalledOnce();

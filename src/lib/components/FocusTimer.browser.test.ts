@@ -2,15 +2,18 @@ import { afterEach, beforeEach, expect, test, vi } from 'vite-plus/test';
 import { render } from 'vitest-browser-svelte';
 import { userEvent } from 'vite-plus/test/browser';
 import type { RouterOutputs } from '#lib/trpc/router.js';
-import FocusTimer from './FocusTimer.svelte';
+import FocusTimer from './FocusTimerHarness.svelte';
 import '../../app.css';
 
 const api = vi.hoisted(() => ({
 	state: { query: vi.fn() },
+	activity: { query: vi.fn() },
 	start: { mutate: vi.fn() },
 	control: { mutate: vi.fn() }
 }));
 vi.mock('#lib/trpc/client.js', () => ({ trpc: () => ({ focus: api }) }));
+const invalidate = vi.hoisted(() => vi.fn());
+vi.mock('$app/navigation', () => ({ invalidate }));
 type Snapshot = RouterOutputs['focus']['state'];
 type Session = NonNullable<Snapshot['active']>;
 const defaults = {
@@ -48,14 +51,18 @@ const snapshot = (active: Session | null = null): Snapshot => ({
 		{ id: 2, text: 'Draft proposal', goalTitle: 'Work' }
 	],
 	intentions: [
-		{ id: 1, text: 'Read a chapter', goalTitle: 'Read', goalColor: 'navy' },
-		{ id: 2, text: 'Draft proposal', goalTitle: 'Work', goalColor: 'green' }
+		{ id: 1, goalId: 1, text: 'Read a chapter', goalTitle: 'Read', goalColor: 'navy' },
+		{ id: 2, goalId: 2, text: 'Draft proposal', goalTitle: 'Work', goalColor: 'green' }
 	]
 });
 
 beforeEach(() => {
 	vi.resetAllMocks();
 	api.state.query.mockResolvedValue(snapshot());
+	api.activity.query.mockImplementation(() => {
+		const read = api.state.query.getMockImplementation();
+		return read?.();
+	});
 });
 afterEach(() => {
 	vi.useRealTimers();
@@ -258,4 +265,51 @@ test('syncs untouched timer settings while keeping a local edit', async () => {
 	await expect.element(pomodoro).toHaveValue(17);
 	await screen.getByRole('dialog').getByRole('button', { name: 'Cancel' }).click();
 	await expect.element(screen.getByRole('button', { name: 'Start Pomodoro · 35m' })).toBeVisible();
+});
+
+test('uses lightweight polls off Today and loads details when opening Plan', async () => {
+	const current = session();
+	api.activity.query.mockResolvedValue({ now: Date.now(), active: current, latest: current });
+	const screen = await render(FocusTimer, { today: false });
+	await expect.element(screen.getByRole('timer')).toBeVisible();
+	expect(api.activity.query).toHaveBeenCalledTimes(1);
+	expect(api.state.query).not.toHaveBeenCalled();
+	await screen.rerender({ today: true });
+	await expect.element(screen.getByRole('button', { name: 'Start Pomodoro · 25m' })).toBeVisible();
+	expect(api.state.query).toHaveBeenCalledTimes(1);
+});
+
+test('a timer read started before a local session cannot hide the new session', async () => {
+	const screen = await render(FocusTimer, { today: true });
+	const start = screen.getByRole('button', { name: 'Start Pomodoro · 25m' });
+	await expect.element(start).toBeEnabled();
+
+	let resolve!: (value: Snapshot) => void;
+	const staleRead = new Promise<Snapshot>((done) => (resolve = done));
+	api.state.query.mockReturnValueOnce(staleRead);
+	await screen.rerender({ refreshKey: 'background plan refresh' });
+	expect(api.state.query).toHaveBeenCalledTimes(2);
+
+	api.start.mutate.mockResolvedValueOnce(snapshot(session()));
+	await start.click();
+	await expect.element(screen.getByRole('timer')).toBeVisible();
+
+	resolve(snapshot());
+	await staleRead;
+	await expect.element(screen.getByRole('timer')).toBeVisible();
+	await expect.element(screen.getByRole('status')).toHaveTextContent('Pomodoro started.');
+});
+
+test('Focus retries a failed rollover after the timer refreshes', async () => {
+	invalidate.mockRejectedValueOnce(new Error('Offline')).mockResolvedValue(undefined);
+	api.state.query.mockImplementation(async () => ({ ...snapshot(), day: '2026-11-09' }));
+	const screen = await render(FocusTimer, { today: true, focusView: true });
+	const alert = screen.getByText('Could not refresh Today.', { exact: true });
+	await expect.element(alert).toBeVisible();
+	expect(invalidate).toHaveBeenCalledTimes(1);
+
+	await screen.rerender({ refreshKey: 'reconnect' });
+
+	await expect.poll(() => invalidate.mock.calls).toEqual([['app:focus-plan'], ['app:focus-plan']]);
+	await expect.element(alert).not.toBeInTheDocument();
 });

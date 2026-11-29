@@ -1,13 +1,17 @@
 <script lang="ts">
 	import { refreshAll } from '$app/navigation';
-	import { page } from '$app/state';
 	import ActionsTextInput from '#lib/components/today/ActionsTextInput.svelte';
 	import ActionsDisplay from '#lib/components/today/ActionsDisplay.svelte';
 	import GoalBadges from '#lib/components/today/GoalBadges.svelte';
 	import PriorityCards from '#lib/components/today/PriorityCards.svelte';
 	import Review from '#lib/components/today/review-outcomes/Review.svelte';
 	import { trpc } from '#lib/trpc/client.js';
-	import { dateKeyInZone, dayOfWeekFromDate, goalsForJourneyDay } from '#lib/utils/index.js';
+	import {
+		dateKeyInZone,
+		dayOfWeekFromDate,
+		goalsForJourneyDay,
+		wallClockInZone
+	} from '#lib/utils/index.js';
 	import { appTimeZone } from '#lib/stores/timezone.svelte.js';
 	import CircleX from 'virtual:icons/lucide/x-circle';
 	import type { PageServerData } from './$types';
@@ -21,9 +25,6 @@
 	type Intentions = (typeof data.intentions)[0];
 
 	let intentions = $derived(data.intentions);
-	let additionalIntentions = $state<Intentions[]>([]);
-	let draftIntentions = $state<Intentions[]>([]);
-	let validIntentions = $state<boolean>(false);
 	let showValidIntentionsNotification = $state(false);
 	let showAdditionalIntentionsTextArea = $state(false);
 	let showDBErrorNotification = $state(false);
@@ -31,6 +32,32 @@
 	let hasOutstandingOutcome = $derived(data.hasOutstandingOutcome);
 	let saving = $state(false);
 	let draft = $state(todaysIntentions.current ?? '');
+
+	let parsedDraft = $derived.by(() => {
+		const rows: Intentions[] = [];
+		let valid = true;
+		const date = wallClockInZone(appTimeZone.current).toISOString();
+		const maxOrder = Math.max(0, ...data.intentions.map(({ orderNumber }) => orderNumber));
+		for (const [index, line] of draft.split('\n').entries()) {
+			if (!line.trim()) continue;
+			const match = /^([1-9])([a-z]{0,3})?\)\s*(\S.*)$/.exec(line);
+			const goal = match && data.goals.find(({ orderNumber }) => orderNumber === Number(match[1]));
+			if (!match || !goal?.id) {
+				valid = false;
+				continue;
+			}
+			rows.push({
+				id: null,
+				goalId: goal.id,
+				orderNumber: index + maxOrder + 1,
+				status: 'pending',
+				subIntentionQualifier: match[2] || null,
+				text: match[3],
+				date
+			});
+		}
+		return { rows, valid };
+	});
 
 	onMount(() => {
 		if (todaysIntentions.current && !noGoals && !noIntentions) {
@@ -70,11 +97,11 @@
 	let noGoals = $derived(data.goals.length === 0);
 	let noIntentions = $derived(data.intentions.length === 0);
 	$effect(() => {
-		if (showDBErrorNotification) {
-			setTimeout(() => {
-				showDBErrorNotification = false;
-			}, 5000);
-		}
+		if (!showDBErrorNotification) return;
+		const timer = setTimeout(() => {
+			showDBErrorNotification = false;
+		}, 5000);
+		return () => clearTimeout(timer);
 	});
 
 	const setHasOutstandingOutcome = (value: boolean) => {
@@ -82,14 +109,14 @@
 	};
 
 	const handleSaveIntentions = async () => {
-		showValidIntentionsNotification = !validIntentions;
-		if (!validIntentions || saving) return;
-		// Keep drafts separate until the write succeeds, so retries use the current editor.
-		const payload = noIntentions ? draftIntentions : additionalIntentions;
+		if (saving) return;
+		const { rows, valid } = parsedDraft;
+		showValidIntentionsNotification = !valid;
+		if (!valid) return;
 		saving = true;
 		try {
-			if (payload.length > 0) {
-				await trpc().intentions.updateIntentions.mutate({ intentions: payload });
+			if (rows.length > 0) {
+				await trpc().intentions.updateIntentions.mutate({ intentions: rows });
 			}
 			todaysIntentions.current = null;
 			handleHideAdditionalIntentionsTextArea();
@@ -116,7 +143,6 @@
 
 	const handleHideAdditionalIntentionsTextArea = () => {
 		showValidIntentionsNotification = false;
-		additionalIntentions = [];
 		showAdditionalIntentionsTextArea = false;
 	};
 </script>
@@ -126,7 +152,7 @@
 </svelte:head>
 
 <h1 class="sr-only">Today</h1>
-<div class="flex flex-col gap-4" hidden={page.url.searchParams.get('view') === 'focus'}>
+<div class="flex flex-col gap-4">
 	{#if !noGoals && !hasOutstandingOutcome}
 		<PriorityCards goals={data.goals} priorities={data.priorities} />
 	{/if}
@@ -140,19 +166,23 @@
 			<CircleX class="size-6 shrink-0 stroke-current" />
 			<span>You have no goals. Please add some goals first.</span>
 		</div>
-	{:else if data.intentions.length > 0}
-		<ActionsDisplay
-			recentIntentions={data.recentIntentions}
-			today={data.today}
-			bind:intentions
-			goals={goalsForJourneyDay(data.goals, data.inactiveGoals, intentions)}
-		/>
-		{#if showAdditionalIntentionsTextArea}
+	{:else}
+		{#if !noIntentions}
+			<ActionsDisplay
+				recentIntentions={data.recentIntentions}
+				today={data.today}
+				bind:intentions
+				goals={goalsForJourneyDay(data.goals, data.inactiveGoals, intentions)}
+			/>
+		{/if}
+		{#if noIntentions || showAdditionalIntentionsTextArea}
 			<GoalBadges goals={data.goals} />
-			<div class="flex items-center">
-				<button class="btn mr-2" onclick={handleHideAdditionalIntentionsTextArea}>Hide</button>
-				<h3 class="text-lg font-bold">What else are you doing towards your goals today?</h3>
-			</div>
+			{#if !noIntentions}
+				<div class="flex items-center">
+					<button class="btn mr-2" onclick={handleHideAdditionalIntentionsTextArea}>Hide</button>
+					<h3 class="text-lg font-bold">What else are you doing towards your goals today?</h3>
+				</div>
+			{/if}
 			{#if showValidIntentionsNotification}
 				<div role="alert" class="alert border-error alert-error">
 					<CircleX class="size-6 shrink-0 stroke-current" />
@@ -166,9 +196,7 @@
 				recentIntentions={data.recentIntentions}
 				goals={data.goals}
 				bind:intentionsString={draft}
-				bind:intentions={additionalIntentions}
-				bind:valid={validIntentions}
-				existingIntentions={data.intentions}
+				plannedIntentions={[...data.intentions, ...parsedDraft.rows]}
 			/>
 			<div>
 				<button class="btn" disabled={saving} onclick={handleSaveIntentions}>
@@ -182,30 +210,6 @@
 				</button>
 			</div>
 		{/if}
-	{:else}
-		<GoalBadges goals={data.goals} />
-		{#if showValidIntentionsNotification}
-			<div role="alert" class="alert border-error alert-error">
-				<CircleX class="size-6 shrink-0 stroke-current" />
-				<span>
-					Please check that your intentions are formatted correctly and have valid goal numbers.
-				</span>
-			</div>
-		{/if}
-		<ActionsTextInput
-			today={data.today}
-			recentIntentions={data.recentIntentions}
-			goals={data.goals}
-			bind:intentionsString={draft}
-			bind:intentions={draftIntentions}
-			bind:valid={validIntentions}
-		/>
-
-		<div>
-			<button class="btn" disabled={saving} onclick={handleSaveIntentions}>
-				Set {weekday} intentions
-			</button>
-		</div>
 	{/if}
 
 	{#if showDBErrorNotification}

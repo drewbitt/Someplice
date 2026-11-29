@@ -2,9 +2,10 @@
 	import { trpc } from '#lib/trpc/client.js';
 	import { todayPageErrorStore } from '#lib/stores/errors.svelte.js';
 	import { goalColorForIntention, lightenHSL } from '#lib/utils/index.js';
-	import { computeMissCount } from '#lib/utils/notDones.js';
+	import { intentionMatchKey, pendingMissDays } from '#lib/utils/notDones.js';
 	import { getContext, tick } from 'svelte';
-	import { focusCreditsContext, formatClock, type FocusCredits } from '#lib/focus.js';
+	import { formatClock } from '#lib/focus.js';
+	import { focusTimerContext, type FocusTimerState } from '#lib/stores/focus-timer.svelte.js';
 	import { dndzone, SOURCES, TRIGGERS, type DndEvent } from 'svelte-dnd-action';
 	import Menu from 'virtual:icons/lucide/menu';
 	import type { Goal, Intention } from '#lib/trpc/types.js';
@@ -22,8 +23,8 @@
 		intentions: Intention[];
 	} = $props();
 
-	const getFocusCredits = getContext<() => FocusCredits | undefined>(focusCreditsContext);
-	const focusCredits = $derived(getFocusCredits?.());
+	const focusTimer = getContext<FocusTimerState | undefined>(focusTimerContext);
+	const focusCredits = $derived(focusTimer?.details?.credits);
 
 	let showIntentionModal = $state(false);
 	// The open modal tracks its own intention id: rendering it under the hover
@@ -49,6 +50,7 @@
 
 	// Propagated items inflate their close parens per prior miss (6))) = 2 skips);
 	// not-today items are marked with a leading dash instead.
+	const missedDays = $derived(pendingMissDays(recentIntentions));
 	const intentionCode = (intention: Intention) => {
 		const goalOrder = goalOrderNumbers.get(intention.goalId);
 		const qualifier = intention.subIntentionQualifier ?? '';
@@ -59,7 +61,7 @@
 		if (intention.status === 'not_today') {
 			return `-${goalOrder}${qualifier})`;
 		}
-		const misses = computeMissCount(recentIntentions, intention.goalId, intention.text);
+		const misses = missedDays.get(intentionMatchKey(intention.goalId, intention.text))?.size ?? 0;
 		return `${goalOrder}${qualifier}${')'.repeat(1 + misses)}`;
 	};
 
@@ -90,6 +92,7 @@
 				completed: status === 'done'
 			});
 			if (today === requestDay) intentions = updated;
+			void focusTimer?.refresh();
 			return true;
 		} catch (error) {
 			todayPageErrorStore.setError(
@@ -133,6 +136,7 @@
 				event.detail.items.map(({ id }, index) => ({ id: id!, orderNumber: index + 1 }))
 			);
 			if (today === requestDay) intentions = updated;
+			void focusTimer?.refresh();
 		} catch (error) {
 			todayPageErrorStore.setError(
 				error instanceof Error ? error.message : 'Could not reorder intentions.'
@@ -173,13 +177,14 @@
 			onfinalize={handleDndFinalize}
 		>
 			{#each displayedIntentions as intention, index (intention.id)}
+				{@const code = intentionCode(intention)}
 				{@const credit =
 					focusCredits && intention.id !== null && focusCredits.day === today.slice(0, 10)
 						? focusCredits.byIntention[intention.id]
 						: undefined}
 				<span
 					role="listitem"
-					aria-label="{intentionCode(intention)} {intention.text}"
+					aria-label="{code} {intention.text}"
 					aria-current={index === firstIncompleteIntentionIndex ? 'step' : undefined}
 					style="--goal-color: {goalColorForIntention(intention, goals)}"
 					class:current-intention={index === firstIncompleteIntentionIndex}
@@ -265,7 +270,7 @@
 							? lighterGoalColorForIntention(goalColorForIntention(intention, goals))
 							: goalColorForIntention(intention, goals)}"
 					>
-						{`${intentionCode(intention)} ${intention.text}`}
+						{`${code} ${intention.text}`}
 					</button>
 					{#if credit && credit.seconds > 0}
 						<span

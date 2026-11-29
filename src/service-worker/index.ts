@@ -5,10 +5,14 @@ import type { AssetPath } from '$app/types';
 import { asset } from '$app/paths';
 
 const cacheName = `someplice-${version}`;
-const assetPaths = new Set([...immutable, ...assets].map(({ path }) => asset(path as AssetPath)));
+const publicAssets = assets.map(({ path }) => asset(path as AssetPath));
+const assetPaths = new Set([
+	...publicAssets,
+	...immutable.map(({ path }) => asset(path as AssetPath))
+]);
 
 self.addEventListener('install', (event) => {
-	event.waitUntil(caches.open(cacheName).then((cache) => cache.addAll([...assetPaths])));
+	event.waitUntil(caches.open(cacheName).then((cache) => cache.addAll(publicAssets)));
 });
 
 self.addEventListener('activate', (event) => {
@@ -33,9 +37,18 @@ self.addEventListener('fetch', (event) => {
 		if (event.request.mode === 'navigate') event.respondWith(fetch(event.request));
 		return;
 	}
-	event.respondWith(
-		caches
-			.open(cacheName)
-			.then(async (cache) => (await cache.match(url.pathname)) ?? fetch(event.request))
-	);
+	event.respondWith(cacheAsset(event.request, url.pathname));
 });
+
+async function cacheAsset(request: Request, path: string) {
+	const cache = await caches.open(cacheName);
+	const cached = await cache.match(path);
+	if (cached) return cached;
+
+	const response = await fetch(request);
+	if (response.ok && response.status !== 206) {
+		// Keep responding even if the browser cannot store another asset.
+		await cache.put(path, response.clone()).catch(() => {});
+	}
+	return response;
+}

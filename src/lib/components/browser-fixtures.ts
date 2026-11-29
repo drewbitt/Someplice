@@ -7,7 +7,7 @@ export const api = {
 	journeyPage: vi.fn(),
 	journeyDay: vi.fn(),
 	deleteGoal: vi.fn(),
-	updateGoals: vi.fn(),
+	editGoals: vi.fn(),
 	addGoal: vi.fn(),
 	listGoals: vi.fn(),
 	list: vi.fn(),
@@ -19,9 +19,14 @@ export const api = {
 	setCompletion: vi.fn(),
 	reorder: vi.fn(),
 	updateIntentions: vi.fn(),
-	refresh: vi.fn()
+	refresh: vi.fn(),
+	invalidate: vi.fn()
 };
-export const navigation = { refreshAll: api.refresh, beforeNavigate: vi.fn() };
+export const navigation = {
+	refreshAll: api.refresh,
+	invalidate: api.invalidate,
+	beforeNavigate: vi.fn()
+};
 export const client = {
 	goal_logs: { getAllForGoal: { query: api.goalLogs } },
 	journey: { page: { query: api.journeyPage }, day: { query: api.journeyDay } },
@@ -29,7 +34,7 @@ export const client = {
 		add: { mutate: api.addGoal },
 		list: { query: api.listGoals },
 		delete: { mutate: api.deleteGoal },
-		updateGoals: { mutate: api.updateGoals },
+		edit: { mutate: api.editGoals },
 		listGoalsOnDate: { query: api.goalsOnDate }
 	},
 	intentions: {
@@ -73,6 +78,7 @@ beforeEach(() => {
 		completedPriorities: []
 	});
 	api.deleteGoal.mockRejectedValue(new Error('Offline'));
+	api.editGoals.mockResolvedValue([goal]);
 	api.addGoal.mockResolvedValue({ id: 2 });
 	api.listGoals.mockResolvedValue([goal]);
 	api.list.mockResolvedValue([]);
@@ -81,4 +87,5 @@ beforeEach(() => {
 	api.saveReview.mockResolvedValue({ id: 1 });
 	api.savePriority.mockResolvedValue({ id: 1 });
 	api.refresh.mockResolvedValue(undefined);
+	api.invalidate.mockResolvedValue(undefined);
 });

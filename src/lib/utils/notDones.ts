@@ -24,7 +24,7 @@ const unresolvedIntentions = (recent: Intention[]) => {
 	);
 };
 
-const pendingMissDays = (recent: Intention[]) => {
+export const pendingMissDays = (recent: Intention[]) => {
 	const daysByKey = new Map<string, Set<string>>();
 	for (const intention of unresolvedIntentions(recent)) {
 		if (intention.status !== 'pending') continue;

@@ -1,9 +1,12 @@
 <script module lang="ts">
-	import type { PageServerData } from '../../../routes/today/$types';
-	export type FocusPlan = Pick<
-		PageServerData,
-		'today' | 'intentions' | 'recentIntentions' | 'goals'
-	>;
+	import type { Goal, Intention } from '#lib/trpc/types.js';
+
+	export interface FocusPlan {
+		today: string;
+		goals: Goal[];
+		intentions: Intention[];
+		recentIntentions: Intention[];
+	}
 </script>
 
 <script lang="ts">
