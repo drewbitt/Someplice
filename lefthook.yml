@@ -2,7 +2,7 @@ pre-commit:
   parallel: true
   commands:
     format:
-      run: pnpm exec vp fmt "{staged_files}"
+      run: pnpm exec vp fmt --no-error-on-unmatched-pattern "{staged_files}"
       stage_fixed: true
     test:
       glob: '*.{ts,svelte}'
