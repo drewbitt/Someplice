@@ -7,7 +7,7 @@ export const api = {
 	journeyPage: vi.fn(),
 	journeyDay: vi.fn(),
 	deleteGoal: vi.fn(),
-	updateGoals: vi.fn(),
+	editGoals: vi.fn(),
 	addGoal: vi.fn(),
 	listGoals: vi.fn(),
 	list: vi.fn(),
@@ -29,7 +29,7 @@ export const client = {
 		add: { mutate: api.addGoal },
 		list: { query: api.listGoals },
 		delete: { mutate: api.deleteGoal },
-		updateGoals: { mutate: api.updateGoals },
+		edit: { mutate: api.editGoals },
 		listGoalsOnDate: { query: api.goalsOnDate }
 	},
 	intentions: {
@@ -73,6 +73,7 @@ beforeEach(() => {
 		completedPriorities: []
 	});
 	api.deleteGoal.mockRejectedValue(new Error('Offline'));
+	api.editGoals.mockResolvedValue([goal]);
 	api.addGoal.mockResolvedValue({ id: 2 });
 	api.listGoals.mockResolvedValue([goal]);
 	api.list.mockResolvedValue([]);

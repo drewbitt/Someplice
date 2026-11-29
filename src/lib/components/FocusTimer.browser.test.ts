@@ -276,3 +276,24 @@ test('uses lightweight polls off Today and loads details when opening Plan', asy
 	await expect.element(screen.getByRole('button', { name: 'Start Pomodoro · 25m' })).toBeVisible();
 	expect(api.state.query).toHaveBeenCalledTimes(1);
 });
+
+test('a timer read started before a local session cannot hide the new session', async () => {
+	const screen = await render(FocusTimer, { today: true });
+	const start = screen.getByRole('button', { name: 'Start Pomodoro · 25m' });
+	await expect.element(start).toBeEnabled();
+
+	let resolve!: (value: Snapshot) => void;
+	const staleRead = new Promise<Snapshot>((done) => (resolve = done));
+	api.state.query.mockReturnValueOnce(staleRead);
+	await screen.rerender({ refreshKey: 'background plan refresh' });
+	expect(api.state.query).toHaveBeenCalledTimes(2);
+
+	api.start.mutate.mockResolvedValueOnce(snapshot(session()));
+	await start.click();
+	await expect.element(screen.getByRole('timer')).toBeVisible();
+
+	resolve(snapshot());
+	await staleRead;
+	await expect.element(screen.getByRole('timer')).toBeVisible();
+	await expect.element(screen.getByRole('status')).toHaveTextContent('Pomodoro started.');
+});

@@ -11,6 +11,7 @@ import { configureSqlite } from './db.ts';
 import { runMigrations } from './migrate-to-latest.ts';
 import * as initial from './migrations/001_initial.ts';
 import * as focus from './migrations/002_focus_sessions.ts';
+import * as focusIndex from './migrations/003_focus_started_at_index.ts';
 
 const APP_TABLES = [
 	'focus_sessions',
@@ -25,6 +26,7 @@ const APP_TABLES = [
 ].sort();
 const APP_INDEXES = [
 	'idx_focus_sessions_day',
+	'idx_focus_sessions_startedAt',
 	'uq_focus_sessions_active',
 	'idx_goal_logs_goalId_date',
 	'idx_intentions_date',
@@ -89,7 +91,7 @@ describe('migrations', () => {
 		}>`PRAGMA table_info(intentions)`.execute(db);
 		expect(columns.rows.some((column) => column.name === 'completed')).toBe(false);
 		expect(columns.rows.find((column) => column.name === 'status')?.dflt_value).toBe("'pending'");
-		expect((await sql`SELECT * FROM kysely_migration`.execute(db)).rows).toHaveLength(2);
+		expect((await sql`SELECT * FROM kysely_migration`.execute(db)).rows).toHaveLength(3);
 	});
 
 	it('refuses obsolete migration metadata without rewriting user data', async () => {
@@ -146,6 +148,7 @@ describe('migrations', () => {
 	});
 
 	it('the baseline rolls back and rebuilds cleanly', async () => {
+		await focusIndex.down(migrationDb);
 		await focus.down(migrationDb);
 		await initial.down(migrationDb);
 		expect(await listObjects(db, 'table')).toEqual([]);
@@ -153,6 +156,7 @@ describe('migrations', () => {
 
 		await initial.up(migrationDb);
 		await focus.up(migrationDb);
+		await focusIndex.up(migrationDb);
 		expect((await listObjects(db, 'table')).sort()).toEqual(APP_TABLES);
 		expect((await listObjects(db, 'index')).sort()).toEqual(APP_INDEXES);
 	});

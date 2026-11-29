@@ -4,7 +4,7 @@
 	import { goalColorForIntention, lightenHSL } from '#lib/utils/index.js';
 	import { intentionMatchKey, pendingMissDays } from '#lib/utils/notDones.js';
 	import { getContext, tick } from 'svelte';
-	import { focusCreditsContext, formatClock, type FocusCredits } from '#lib/focus.js';
+	import { formatClock } from '#lib/focus.js';
 	import { focusTimerContext, type FocusTimerState } from '#lib/stores/focus-timer.svelte.js';
 	import { dndzone, SOURCES, TRIGGERS, type DndEvent } from 'svelte-dnd-action';
 	import Menu from 'virtual:icons/lucide/menu';
@@ -23,9 +23,8 @@
 		intentions: Intention[];
 	} = $props();
 
-	const getFocusCredits = getContext<() => FocusCredits | undefined>(focusCreditsContext);
 	const focusTimer = getContext<FocusTimerState | undefined>(focusTimerContext);
-	const focusCredits = $derived(getFocusCredits?.());
+	const focusCredits = $derived(focusTimer?.details?.credits);
 
 	let showIntentionModal = $state(false);
 	// The open modal tracks its own intention id: rendering it under the hover

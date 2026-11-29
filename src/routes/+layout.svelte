@@ -9,7 +9,6 @@
 	import { page } from '$app/state';
 	import FocusTimer from '#lib/components/FocusTimer.svelte';
 	import { createFocusTimer, focusTimerContext } from '#lib/stores/focus-timer.svelte.js';
-	import { focusCreditsContext } from '#lib/focus.js';
 
 	let { children, data } = $props();
 	const focusView = $derived(page.route.id === '/today/focus');
@@ -19,7 +18,6 @@
 		() => page.data
 	);
 	setContext(focusTimerContext, timer);
-	setContext(focusCreditsContext, () => timer.details?.credits);
 
 	// One zone for every day boundary, server and client: the layout load
 	// resolves the stored setting and first visits persist the browser's zone.

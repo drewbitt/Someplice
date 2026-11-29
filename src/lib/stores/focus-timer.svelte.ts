@@ -106,7 +106,7 @@ export function createFocusTimer(isToday: () => boolean, refreshKey: () => unkno
 		acceptActivity({ now: next.now, active: next.active, latest: next.latest });
 	}
 
-	async function refresh(full = isToday(), queue = true) {
+	async function refresh({ includeDetails = isToday(), queue = true } = {}) {
 		if (reading || pending) {
 			if (queue) refreshQueued = true;
 			return;
@@ -114,7 +114,7 @@ export function createFocusTimer(isToday: () => boolean, refreshKey: () => unkno
 		reading = true;
 		const version = revision;
 		try {
-			if (full) {
+			if (includeDetails) {
 				const next = await trpc().focus.state.query();
 				if (version === revision) acceptDetails(next);
 			} else {
@@ -210,7 +210,7 @@ export function createFocusTimer(isToday: () => boolean, refreshKey: () => unkno
 		if (!running) return;
 		const tick = window.setInterval(() => {
 			clock = Date.now();
-			if (remaining <= 0) void refresh(isToday(), false);
+			if (remaining <= 0) void refresh({ queue: false });
 		}, 1000);
 		return () => window.clearInterval(tick);
 	});
@@ -222,7 +222,7 @@ export function createFocusTimer(isToday: () => boolean, refreshKey: () => unkno
 		const poll = window.setInterval(() => {
 			if (document.visibilityState !== 'visible') return;
 			const refreshDetails = isToday() && Date.now() - lastDetailsAt >= 30_000;
-			void refresh(refreshDetails, false);
+			void refresh({ includeDetails: refreshDetails, queue: false });
 		}, 5000);
 		document.addEventListener('visibilitychange', onReturn);
 		window.addEventListener('online', onReturn);

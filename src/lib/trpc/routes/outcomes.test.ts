@@ -176,6 +176,33 @@ describe('outcomes', () => {
 		expect(await db.selectFrom('outcome_verdicts').selectAll().execute()).toHaveLength(0);
 	});
 
+	it('review patches update and remove only the named verdicts', async () => {
+		await db
+			.insertInto('goals')
+			.values({ ...TEST_GOAL, orderNumber: 2, title: 'Write' })
+			.execute();
+		const outcome = { reviewed: 1, date: TEST_INTENTION.date.slice(0, 10) };
+		const empty = { outcome, newIntentions: [], statuses: [] };
+		await caller.outcomes.saveReview({
+			...empty,
+			verdictEdits: [
+				{ goalId: 1, verdict: 'enough', note: 'Read' },
+				{ goalId: 2, verdict: 'day_off', note: null }
+			]
+		});
+		await caller.outcomes.saveReview({
+			...empty,
+			verdictEdits: [{ goalId: 2, verdict: 'enough', note: 'Wrote' }]
+		});
+		await caller.outcomes.saveReview({
+			...empty,
+			verdictEdits: [{ goalId: 1, verdict: null, note: null }]
+		});
+		expect(await db.selectFrom('outcome_verdicts').selectAll().execute()).toMatchObject([
+			{ goalId: 2, verdict: 'enough', note: 'Wrote' }
+		]);
+	});
+
 	it('saveReview persists a verdict for a goal with no intentions', async () => {
 		await db
 			.insertInto('goals')

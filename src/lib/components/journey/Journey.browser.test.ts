@@ -90,7 +90,7 @@ test.each([0, 1])(
 			expect.objectContaining({
 				statuses: [{ intentionId: 1, status: 'done' }],
 				newIntentions: [expect.objectContaining({ text: 'Unsaved outcome' })],
-				verdicts: [{ goalId: 1, verdict: 'enough', note: null }]
+				verdictEdits: [{ goalId: 1, verdict: 'enough', note: null }]
 			})
 		);
 	}

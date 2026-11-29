@@ -15,7 +15,7 @@ assert.deepEqual(
 		.prepare('SELECT name FROM kysely_migration ORDER BY name')
 		.all()
 		.map((row) => row.name),
-	['001_initial', '002_focus_sessions']
+	['001_initial', '002_focus_sessions', '003_focus_started_at_index']
 );
 
 if (process.argv[2] === 'seed') {
