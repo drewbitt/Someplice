@@ -48,8 +48,8 @@ const snapshot = (active: Session | null = null): Snapshot => ({
 		{ id: 2, text: 'Draft proposal', goalTitle: 'Work' }
 	],
 	intentions: [
-		{ id: 1, text: 'Read a chapter', goalTitle: 'Read' },
-		{ id: 2, text: 'Draft proposal', goalTitle: 'Work' }
+		{ id: 1, text: 'Read a chapter', goalTitle: 'Read', goalColor: 'navy' },
+		{ id: 2, text: 'Draft proposal', goalTitle: 'Work', goalColor: 'green' }
 	]
 });
 

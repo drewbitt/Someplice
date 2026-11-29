@@ -109,6 +109,7 @@ async function snapshot(db: Kysely<DB>, now: number) {
 			'intentions.text',
 			'intentions.status',
 			'goals.title as goalTitle',
+			'goals.color as goalColor',
 			'goals.active'
 		])
 		.where(sql`DATE(intentions.date)`, '=', day)
@@ -133,7 +134,7 @@ async function snapshot(db: Kysely<DB>, now: number) {
 		credits,
 		intentions: dayIntentions
 			.filter(({ active, status }) => active === 1 && status === 'pending')
-			.map(({ id, text, goalTitle }) => ({ id, text, goalTitle })),
+			.map(({ id, text, goalTitle, goalColor }) => ({ id, text, goalTitle, goalColor })),
 		creditIntentions: dayIntentions.map(({ id, text, goalTitle }) => ({ id, text, goalTitle })),
 		preferences
 	};

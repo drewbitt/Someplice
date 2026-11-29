@@ -10,7 +10,11 @@ Someplice uses its existing theme tokens for the timer surface, border, text, an
 
 For visual context, Intend's public Features page uses Open Sans for body text, Montserrat Alternates for headings, and a light palette of white (`#FFFFFF`), dark violet text (`#2A2352`), and lavender (`#C8B4EE`). Its marketing buttons use green (`#3EBB61`). The screenshots show the app using goal-specific hues for its intention rows and distinct colors for the timer states. Someplice's timer keeps the app's own typography, spacing, rounded controls and phase colors. [Features page](https://intend.do/features)
 
-## Highest-impact remaining gaps
+## Follow-up styling pass
+
+Intend's planning screenshot puts the editor and its goal key together. Its priorities screenshot uses short, goal-colored items. In Someplice, the Plan view now keeps the color key alongside the editor and uses the same readable width for the timer and intentions. Focus uses the timer's existing intention picker, then shows one intention and its completion actions. Plan and Focus are ordinary links, so keyboard navigation and direct URLs work without another menu component. [Planning screenshot](https://cdn.intend.do/static/img/ss/intentions_shiny_f8e8f8.3fddfd24.png) · [Priorities screenshot](https://cdn.intend.do/static/img/ss/top_priorities_ontodaypage.05377e45.png)
+
+## Gaps identified in the initial review
 
 | Priority | Gap | What to build |
 | --- | --- | --- |

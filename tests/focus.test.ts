@@ -114,3 +114,43 @@ test('hourglass saves partial time, excludes its pause and restores persisted pr
 		/Read a chapter.*Hourglass.*02:0/
 	);
 });
+
+test('Focus starts with an explicit choice and returns to it after completing or deferring work', async ({
+	page
+}) => {
+	const db = openTestDb();
+	try {
+		db.prepare(
+			"INSERT INTO intentions(id,goalId,orderNumber,status,text,date) VALUES(2,1,2,'pending','Write a summary',?)"
+		).run(`${new Date().toISOString().slice(0, 10)}T12:00:00.000Z`);
+	} finally {
+		db.close();
+	}
+	await page.setViewportSize({ width: 390, height: 844 });
+	await page.goto('/today');
+	await page.getByRole('link', { name: 'Focus', exact: true }).click();
+	await expect(page.getByRole('listitem', { name: '1) Read a chapter' })).toHaveCount(0);
+	const picker = page.getByRole('combobox', { name: 'Work on' });
+	const start = page.getByRole('button', { name: 'Start Pomodoro · 25m' });
+	await expect(picker).toHaveValue('');
+	await expect(start).toBeDisabled();
+	await picker.selectOption('2');
+	await expect(page.getByRole('heading', { name: 'Write a summary' })).toBeVisible();
+	await start.click();
+	await expect(page.getByRole('timer')).toBeVisible();
+	await page.getByRole('button', { name: 'Mark done' }).click();
+	await expect(page.getByRole('heading', { name: 'What will you focus on?' })).toBeVisible();
+	await expect(page.getByRole('timer')).toBeVisible();
+	await page.getByRole('button', { name: 'Cancel Pomodoro' }).click();
+	await page.getByRole('dialog').getByRole('button', { name: 'Cancel Pomodoro' }).click();
+	await expect(picker).toHaveValue('');
+	await picker.selectOption('1');
+	await page.getByRole('button', { name: 'Not today' }).click();
+	await expect(picker).toHaveValue('');
+	await page.getByRole('link', { name: 'Plan', exact: true }).click();
+	await expect(page.getByRole('button', { name: '1) Write a summary' })).toHaveAttribute(
+		'aria-pressed',
+		'true'
+	);
+	await expect(page.getByRole('button', { name: '-1) Read a chapter' })).toBeVisible();
+});
