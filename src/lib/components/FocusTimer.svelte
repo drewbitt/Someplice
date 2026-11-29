@@ -1,23 +1,37 @@
 <script lang="ts">
-	import { onMount } from 'svelte';
+	import { onMount, untrack } from 'svelte';
 	import { trpc } from '#lib/trpc/client.js';
 	import type { RouterOutputs, RouterInputs } from '#lib/trpc/router.js';
-	import { createSessionId, elapsedSeconds, formatClock } from '#lib/focus.js';
+	import {
+		createSessionId,
+		elapsedSeconds,
+		FOCUS_DEFAULTS,
+		formatClock,
+		MAX_FOCUS_MINUTES,
+		MAX_POMODOROS_PER_LONG_BREAK,
+		type FocusCredits
+	} from '#lib/focus.js';
 	import Timer from 'virtual:icons/lucide/timer';
 
-	let { today = false, refreshKey = null }: { today?: boolean; refreshKey?: unknown } = $props();
+	let {
+		today = false,
+		refreshKey = null,
+		credits = $bindable()
+	}: { today?: boolean; refreshKey?: unknown; credits?: FocusCredits } = $props();
 	type Snapshot = RouterOutputs['focus']['state'];
 	type StartInput = RouterInputs['focus']['start'];
+	type Session = NonNullable<Snapshot['active']>;
+	const settings = [
+		{ key: 'workMinutes', label: 'Pomodoro minutes', max: MAX_FOCUS_MINUTES },
+		{ key: 'hourglassMinutes', label: 'Hourglass minutes', max: MAX_FOCUS_MINUTES },
+		{ key: 'shortBreakMinutes', label: 'Short break minutes', max: MAX_FOCUS_MINUTES },
+		{ key: 'longBreakMinutes', label: 'Long break minutes', max: MAX_FOCUS_MINUTES },
+		{ key: 'longBreakEvery', label: 'Pomodoros per long break', max: MAX_POMODOROS_PER_LONG_BREAK }
+	] as const;
 	let timerState = $state<Snapshot | null>(null);
-	let preferences = $state({
-		workMinutes: 25,
-		hourglassMinutes: 25,
-		shortBreakMinutes: 5,
-		longBreakMinutes: 20
-	});
+	let preferences = $state({ ...FOCUS_DEFAULTS });
 	let mode = $state<'pomodoro' | 'hourglass'>('pomodoro');
 	let selection = $state<string | null>(null);
-	let mounted = $state(false);
 	let pending = $state(false);
 	let loadError = $state('');
 	let error = $state('');
@@ -26,9 +40,13 @@
 	let announcement = $state('');
 	let cancelDialog: HTMLDialogElement;
 	let cancelTarget: { id: string; revision: number } | null = null;
+	let assignmentDialog: HTMLDialogElement;
+	let assignmentTarget: Session | null = null;
+	let assignmentIntentions = $state<Snapshot['creditIntentions']>([]);
+	let attribution = $state('');
+	let assignmentError = $state('');
 	let fetching = false;
 	let generation = 0;
-	let initializedPreferences = false;
 	let retryStart: StartInput | null = null;
 	const headingId = $props.id();
 	let active = $derived(timerState?.active);
@@ -42,9 +60,20 @@
 	let justFinished = $derived(
 		!active && last?.status === 'completed' && last.day === timerState?.day
 	);
-	let longBreakDue = $derived(
-		(timerState?.totals.pomodoros ?? 0) > 0 && (timerState?.totals.pomodoros ?? 0) % 4 === 0
+	let breakSuggested = $derived(justFinished && last?.kind !== 'break');
+	let workMinutes = $derived(
+		mode === 'pomodoro' ? preferences.workMinutes : preferences.hourglassMinutes
 	);
+	let longBreakDue = $derived(
+		breakSuggested &&
+			last?.kind === 'pomodoro' &&
+			(timerState?.totals.pomodoros ?? 0) > 0 &&
+			(timerState?.totals.pomodoros ?? 0) % preferences.longBreakEvery === 0
+	);
+	let breakMinutes = $derived(
+		longBreakDue ? preferences.longBreakMinutes : preferences.shortBreakMinutes
+	);
+	let previewMinutes = $derived(breakSuggested ? breakMinutes : workMinutes);
 
 	function accept(next: Snapshot) {
 		const previous = timerState?.active;
@@ -58,7 +87,13 @@
 						? 'Break skipped.'
 						: 'Pomodoro cancelled.';
 		}
+		for (const { key } of settings) {
+			if (!timerState || preferences[key] === timerState.preferences[key]) {
+				preferences[key] = next.preferences[key];
+			}
+		}
 		timerState = next;
+		credits = next.credits;
 		if (
 			selection &&
 			!next.active &&
@@ -69,10 +104,6 @@
 		clock = Date.now();
 		offset = next.now - clock;
 		loadError = '';
-		if (!initializedPreferences) {
-			preferences = { ...next.preferences };
-			initializedPreferences = true;
-		}
 	}
 
 	async function refresh() {
@@ -91,11 +122,10 @@
 
 	$effect(() => {
 		void refreshKey;
-		if (mounted) void refresh();
+		untrack(() => void refresh());
 	});
 
 	onMount(() => {
-		mounted = true;
 		const tick = window.setInterval(() => {
 			clock = Date.now();
 			if (active?.status === 'running' && remaining <= 0) void refresh();
@@ -116,18 +146,14 @@
 		};
 	});
 
-	async function start(kind: StartInput['kind'], minutes: number | undefined) {
+	async function start(kind: StartInput['kind'], minutes: number) {
 		if (pending || active) return;
-		if (
-			!Number.isInteger(minutes) ||
-			!minutes ||
-			minutes < 1 ||
-			minutes > 180 ||
-			Object.values(preferences).some(
-				(value) => !Number.isInteger(value) || value < 1 || value > 180
-			)
-		) {
-			error = 'Choose whole minutes from 1 to 180.';
+		const invalid = settings.find(({ key, max }) => {
+			const value = preferences[key];
+			return !Number.isInteger(value) || value < 1 || value > max;
+		});
+		if (invalid) {
+			error = `${invalid.label} must be a whole number from 1 to ${invalid.max}.`;
 			return;
 		}
 		const payload = {
@@ -189,16 +215,43 @@
 		if (target && active?.id === target.id && active.revision === target.revision)
 			void control('cancel');
 	}
+
+	function openAssignment(session: Session) {
+		assignmentTarget = session;
+		assignmentIntentions = timerState?.creditIntentions ?? [];
+		attribution = String(session.intentionId ?? '');
+		assignmentError = '';
+		assignmentDialog.showModal();
+	}
+
+	async function saveAssignment() {
+		if (!assignmentTarget || pending) return;
+		const intentionId = attribution ? Number(attribution) : null;
+		const { id, revision } = assignmentTarget;
+		pending = true;
+		assignmentError = '';
+		generation++;
+		try {
+			accept(await trpc().focus.assign.mutate({ id, revision, intentionId }));
+			assignmentDialog.close();
+			announcement = intentionId ? 'Focus time assigned.' : 'Focus time unassigned.';
+		} catch (cause) {
+			assignmentError = cause instanceof Error ? cause.message : 'Could not assign focus time.';
+		} finally {
+			pending = false;
+			void refresh();
+		}
+	}
 </script>
 
 <p role="status" class="sr-only">{announcement}</p>
 {#if today || active}
 	<section
 		aria-labelledby={headingId}
-		class="border-base-300 bg-base-200/50 mb-4 rounded-xl border p-3 sm:p-4"
+		class="border-base-300 bg-base-200/50 mb-4 rounded-xl border px-3 py-2.5 sm:px-4"
 	>
 		<div class="flex flex-wrap items-center gap-3">
-			<div class="flex min-w-0 basis-full items-center gap-3 sm:flex-1 sm:basis-0">
+			<div class="flex min-w-0 flex-1 items-center gap-3">
 				<Timer class="size-5 shrink-0" aria-hidden="true" />
 				<div class="min-w-0">
 					<h2 id={headingId} class="font-semibold">
@@ -234,10 +287,14 @@
 				</div>
 			</div>
 			{#if active}
-				<span role="timer" aria-label="Time remaining" class="text-3xl font-semibold tabular-nums">
+				<span
+					role="timer"
+					aria-label="Time remaining"
+					class="shrink-0 text-2xl font-semibold tabular-nums sm:text-3xl"
+				>
 					{formatClock(remaining)}
 				</span>
-				<div class="flex flex-wrap gap-2">
+				<div class="flex w-full flex-wrap gap-2 sm:w-auto">
 					{#if active.kind === 'hourglass'}
 						<button
 							type="button"
@@ -276,28 +333,55 @@
 					{/if}
 					{#if !today}<a href="/today" class="btn btn-sm">Today</a>{/if}
 				</div>
+			{:else if today && timerState}
+				<span
+					class="text-base-content/75 shrink-0 text-2xl font-semibold tabular-nums"
+					aria-label={breakSuggested ? 'Suggested break duration' : 'Focus duration'}
+				>
+					{Number.isFinite(previewMinutes) ? formatClock(previewMinutes * 60) : '–:–'}
+				</span>
 			{/if}
 		</div>
+		{#if active}
+			<div class="bg-base-300 mt-2 h-1 overflow-hidden rounded-full" aria-hidden="true">
+				<div
+					class="h-full rounded-full {active.kind === 'break' ? 'bg-secondary' : 'bg-primary'}"
+					style:width={`${(remaining / active.plannedSeconds) * 100}%`}
+				></div>
+			</div>
+		{/if}
 		{#if !timerState}
 			<p class="mt-2 text-sm">{loadError ? 'Timer unavailable.' : 'Loading timer…'}</p>
 		{:else if today && !active}
-			{#if justFinished}
-				<p class="mt-3 text-sm font-medium">
-					{last?.kind === 'break'
-						? 'Break complete. Ready when you are.'
-						: last?.kind === 'pomodoro'
-							? 'Pomodoro complete. Time for a break?'
-							: 'Hourglass time saved. Take a breather?'}
-				</p>
+			{#if justFinished && last}
+				<div class="mt-2 flex flex-wrap items-center gap-x-3 text-sm">
+					<p class="font-medium">
+						{last.kind === 'break'
+							? 'Break complete.'
+							: last.kind === 'pomodoro'
+								? 'Pomodoro complete.'
+								: 'Hourglass time saved.'}
+					</p>
+					{#if last.kind !== 'break' && (last.intentionText || timerState.creditIntentions.length)}
+						{#if last.intentionText}<span class="text-base-content/75 break-words">
+								{last.intentionText}
+							</span>{/if}
+						<button
+							type="button"
+							class="btn btn-sm btn-ghost"
+							disabled={pending}
+							onclick={() => openAssignment(last)}
+						>
+							{last.intentionText ? 'Change intention' : 'Assign focus time'}
+						</button>
+					{/if}
+				</div>
 			{/if}
 			<form
 				class="mt-3 flex flex-wrap items-end gap-2"
 				onsubmit={(event) => {
 					event.preventDefault();
-					void start(
-						mode,
-						mode === 'pomodoro' ? preferences.workMinutes : preferences.hourglassMinutes
-					);
+					void start(mode, workMinutes);
 				}}
 			>
 				<label class="flex flex-col gap-1 text-sm">
@@ -328,52 +412,34 @@
 							</option>{/each}
 					</select>
 				</label>
-				<button type="submit" class="btn btn-primary min-h-10" disabled={pending}>
-					Start {mode === 'pomodoro' ? 'Pomodoro' : 'hourglass'} · {mode === 'pomodoro'
-						? preferences.workMinutes
-						: preferences.hourglassMinutes}m
-				</button>
+				{#if breakSuggested}{@render takeBreak(true)}{/if}
 				<button
-					type="button"
-					class="btn btn-ghost min-h-10"
+					type="submit"
+					class="btn min-h-10 {breakSuggested ? '' : 'btn-primary'}"
 					disabled={pending}
-					onclick={() =>
-						start(
-							'break',
-							longBreakDue ? preferences.longBreakMinutes : preferences.shortBreakMinutes
-						)}
 				>
-					Take {longBreakDue ? 'long ' : ''}break · {longBreakDue
-						? preferences.longBreakMinutes
-						: preferences.shortBreakMinutes}m
+					Start {mode === 'pomodoro' ? 'Pomodoro' : 'hourglass'} · {workMinutes}m
 				</button>
+				{#if !breakSuggested}{@render takeBreak(false)}{/if}
 			</form>
-			<p class="text-base-content/75 mt-2 text-sm">
-				{mode === 'pomodoro'
-					? 'One uninterrupted block. Cancelling earns no Pomodoro.'
-					: 'Pause when needed. Save any time worked, even if you stop early.'}
-			</p>
 			<details class="mt-2 text-sm">
 				<summary class="w-fit rounded-sm py-1">Timer settings</summary>
 				<fieldset class="mt-2 flex flex-wrap gap-3" disabled={pending}>
-					{#each [['workMinutes', 'Pomodoro'], ['hourglassMinutes', 'Hourglass'], ['shortBreakMinutes', 'Short break'], ['longBreakMinutes', 'Long break']] as [key, label] (key)}
+					{#each settings as { key, label, max } (key)}
 						<label class="flex flex-col gap-1">
-							{label} minutes<input
+							{label}<input
 								class="input input-sm w-24"
 								type="number"
 								min="1"
-								max="180"
+								{max}
 								step="1"
-								bind:value={preferences[key as keyof typeof preferences]}
+								bind:value={preferences[key]}
 								required
 							/>
 						</label>
 					{/each}
 				</fieldset>
-				<p class="text-base-content/75 mt-2">
-					Settings apply to your next timer and save when you start it. Choose each work block and
-					break yourself.
-				</p>
+				<p class="text-base-content/75 mt-2">Settings save when you start a timer.</p>
 				<button
 					type="button"
 					class="btn btn-sm btn-ghost mt-2"
@@ -399,12 +465,23 @@
 											? 'Hourglass'
 											: 'Rest'}
 								</span>
-							</span><span class="shrink-0 tabular-nums">
+							</span>
+							<span class="flex shrink-0 items-center gap-2 tabular-nums">
 								{session.status === 'cancelled'
 									? session.kind === 'break'
 										? 'Skipped'
 										: 'Interrupted · no credit'
 									: formatClock(session.elapsedSeconds)}
+								{#if session.status === 'completed' && session.kind !== 'break' && (session.intentionText || timerState.creditIntentions.length)}
+									<button
+										type="button"
+										class="btn btn-sm btn-ghost"
+										disabled={pending}
+										onclick={() => openAssignment(session)}
+									>
+										{session.intentionText ? 'Change intention' : 'Assign focus time'}
+									</button>
+								{/if}
 							</span>
 						</li>
 					{/each}
@@ -423,6 +500,16 @@
 			</p>{/if}
 	</section>
 {/if}
+{#snippet takeBreak(primary: boolean)}
+	<button
+		type="button"
+		class="btn min-h-10 {primary ? 'btn-primary' : 'btn-ghost'}"
+		disabled={pending}
+		onclick={() => start('break', breakMinutes)}
+	>
+		Take {longBreakDue ? 'long ' : ''}break · {breakMinutes}m
+	</button>
+{/snippet}
 <dialog bind:this={cancelDialog} class="modal" aria-labelledby="{headingId}-cancel">
 	<div class="modal-box">
 		<h2 id="{headingId}-cancel" class="text-lg font-bold">Cancel this Pomodoro?</h2>
@@ -434,4 +521,33 @@
 			<button type="button" class="btn btn-error" onclick={confirmCancel}>Cancel Pomodoro</button>
 		</div>
 	</div>
+</dialog>
+<dialog bind:this={assignmentDialog} class="modal" aria-labelledby="{headingId}-assign">
+	<form
+		class="modal-box"
+		onsubmit={(event) => {
+			event.preventDefault();
+			void saveAssignment();
+		}}
+	>
+		<h2 id="{headingId}-assign" class="text-lg font-bold">Assign focus time</h2>
+		<label class="mt-3 flex flex-col gap-1 text-sm">
+			Credit to
+			<select
+				class="border-base-300 bg-base-100 min-h-10 w-full rounded-lg border px-2"
+				bind:value={attribution}
+				disabled={pending}
+			>
+				<option value="">Unassigned</option>
+				{#each assignmentIntentions as intention (intention.id)}
+					<option value={String(intention.id)}>{intention.text} · {intention.goalTitle}</option>
+				{/each}
+			</select>
+		</label>
+		{#if assignmentError}<p role="alert" class="text-error mt-2 text-sm">{assignmentError}</p>{/if}
+		<div class="modal-action">
+			<button type="button" class="btn" onclick={() => assignmentDialog.close()}>Close</button>
+			<button type="submit" class="btn btn-primary" disabled={pending}>Save assignment</button>
+		</div>
+	</form>
 </dialog>

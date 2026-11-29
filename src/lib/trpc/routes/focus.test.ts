@@ -11,7 +11,8 @@ const preferences = {
 	workMinutes: 25,
 	hourglassMinutes: 25,
 	shortBreakMinutes: 5,
-	longBreakMinutes: 20
+	longBreakMinutes: 20,
+	longBreakEvery: 4
 };
 const start = (
 	kind: 'pomodoro' | 'hourglass' | 'break' = 'pomodoro',
@@ -176,6 +177,33 @@ describe('focus sessions', () => {
 		const result = await caller.focus.state();
 		expect(result.latest?.status).toBe('completed');
 		expect(result.totals).toEqual({ pomodoros: 0, seconds: 0 });
+	});
+
+	it('assigns completed work by its starting day, including to a completed intention', async () => {
+		const id = await addIntention();
+		const otherDay = await addIntention('2026-11-07');
+		const { active } = await start();
+		const assign = (intentionId: number | null, revision = 1) =>
+			caller.focus.assign({ id: active!.id, revision, intentionId });
+		await expect(assign(id, 0)).rejects.toMatchObject({ code: 'BAD_REQUEST' });
+		advance(1500);
+		await caller.intentions.setCompletion({ id, completed: true });
+		const completed = await caller.focus.state();
+		expect(completed.intentions).toEqual([]);
+		expect(completed.creditIntentions).toEqual([expect.objectContaining({ id })]);
+		await expect(assign(otherDay)).rejects.toMatchObject({ code: 'CONFLICT' });
+		const assigned = await assign(id);
+		expect(assigned.latest).toMatchObject({
+			intentionId: id,
+			intentionText: 'Read chapter one',
+			revision: 2
+		});
+		expect(assigned.credits.byIntention).toEqual({ [id]: { pomodoros: 1, seconds: 1500 } });
+		expect((await assign(id)).latest).toEqual(assigned.latest);
+		await expect(assign(null)).rejects.toMatchObject({ code: 'CONFLICT' });
+		const unassigned = await assign(null, 2);
+		expect(unassigned.credits.byIntention).toEqual({});
+		expect(unassigned.totals).toEqual(completed.totals);
 	});
 
 	it('retains day and task snapshot across midnight and task deletion', async () => {

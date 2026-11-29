@@ -3,7 +3,8 @@
 	import { todayPageErrorStore } from '#lib/stores/errors.svelte.js';
 	import { goalColorForIntention, lightenHSL } from '#lib/utils/index.js';
 	import { computeMissCount } from '#lib/utils/notDones.js';
-	import { tick } from 'svelte';
+	import { getContext, tick } from 'svelte';
+	import { focusCreditsContext, formatClock, type FocusCredits } from '#lib/focus.js';
 	import { dndzone, SOURCES, TRIGGERS, type DndEvent } from 'svelte-dnd-action';
 	import Menu from 'virtual:icons/lucide/menu';
 	import type { PageServerData } from '../../../routes/today/$types';
@@ -22,6 +23,8 @@
 	} = $props();
 
 	type Intention = PageServerData['intentions'][0];
+	const getFocusCredits = getContext<() => FocusCredits | undefined>(focusCreditsContext);
+	const focusCredits = $derived(getFocusCredits?.());
 
 	let showIntentionModal = $state(false);
 	// The open modal tracks its own intention id: rendering it under the hover
@@ -171,6 +174,10 @@
 			onfinalize={handleDndFinalize}
 		>
 			{#each displayedIntentions as intention, index (intention.id)}
+				{@const credit =
+					focusCredits && intention.id !== null && focusCredits.day === today.slice(0, 10)
+						? focusCredits.byIntention[intention.id]
+						: undefined}
 				<span
 					role="listitem"
 					aria-label="{intentionCode(intention)} {intention.text}"
@@ -178,7 +185,6 @@
 					style="--goal-color: {goalColorForIntention(intention, goals)}"
 					class:current-intention={index === firstIncompleteIntentionIndex}
 					class={'intention-row flex items-center border-l-4 border-transparent py-1 pr-3 pl-2' +
-						(intention.status === 'done' ? ' line-through' : '') +
 						(index === firstIncompleteIntentionIndex ? ' mb-1' : '')}
 				>
 					{#if showIntentionModal && modalIntentionId === intention.id}
@@ -251,7 +257,7 @@
 						firstIncompleteIntentionIndex
 							? 'text-xl font-extrabold'
 							: intention.status === 'done'
-								? 'text-lg font-normal'
+								? 'text-lg font-normal line-through'
 								: 'text-lg font-bold'} {intention.status === 'not_today' ||
 						inactiveGoalIds.has(intention.goalId)
 							? 'italic'
@@ -262,6 +268,16 @@
 					>
 						{`${intentionCode(intention)} ${intention.text}`}
 					</button>
+					{#if credit && credit.seconds > 0}
+						<span
+							class="badge badge-outline text-base-content ml-auto h-auto shrink-0 px-2 py-0.5 tabular-nums no-underline"
+						>
+							{#if credit.pomodoros > 0}
+								{credit.pomodoros} {credit.pomodoros === 1 ? 'Pomodoro' : 'Pomodoros'} ·
+							{/if}
+							{formatClock(credit.seconds)}<span class="sr-only"> focus time</span>
+						</span>
+					{/if}
 				</span>
 			{/each}
 		</div>

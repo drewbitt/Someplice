@@ -1,15 +1,18 @@
-<script>
+<script lang="ts">
 	import HeaderContent from '#lib/components/HeaderContent.svelte';
 	import '../app.css';
 	import theme from '#lib/stores/theme.js';
 	import { appTimeZone } from '#lib/stores/timezone.svelte.js';
 	import { refreshAll } from '$app/navigation';
 	import { trpc } from '#lib/trpc/client.js';
-	import { onMount } from 'svelte';
+	import { onMount, setContext } from 'svelte';
 	import { page } from '$app/state';
 	import FocusTimer from '#lib/components/FocusTimer.svelte';
+	import { focusCreditsContext, type FocusCredits } from '#lib/focus.js';
 
 	let { children, data } = $props();
+	let focusCredits = $state<FocusCredits>();
+	setContext(focusCreditsContext, () => focusCredits);
 
 	// One zone for every day boundary, server and client: the layout load
 	// resolves the stored setting and first visits persist the browser's zone.
@@ -64,7 +67,11 @@
 		<HeaderContent {toggleTheme} />
 	</header>
 	<main id="main" class="mx-auto max-w-screen-2xl p-4">
-		<FocusTimer today={page.url.pathname === '/today'} refreshKey={page.data} />
+		<FocusTimer
+			today={page.url.pathname === '/today'}
+			refreshKey={page.data}
+			bind:credits={focusCredits}
+		/>
 		{@render children()}
 	</main>
 </div>
