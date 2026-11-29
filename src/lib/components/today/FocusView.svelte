@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { tick } from 'svelte';
+	import { tick, type Snippet } from 'svelte';
 	import { invalidate } from '$app/navigation';
 	import FocusTimer from '../FocusTimer.svelte';
 	import FocusIntentionForm, { type FocusPlan } from './FocusIntentionForm.svelte';
@@ -199,190 +199,208 @@
 	>
 {/snippet}
 
+{#snippet runningView(active: TimerSession, activeControls: Snippet<[TimerSession, boolean]>)}
+	<div class="flex flex-col items-center px-1 py-12 text-center sm:py-16">
+		<p class="flex items-center gap-2 font-medium text-base-content/75">
+			<TimerIcon class="size-5" aria-hidden="true" />
+			{kindLabel[active.kind]}{active.status === 'paused' ? ' · Paused' : ''}
+		</p>
+		<div
+			role="timer"
+			aria-label="Time remaining"
+			class="text-[clamp(3.75rem,15vw,8rem)] leading-none font-semibold tracking-tight tabular-nums"
+			class:text-primary={active.status === 'running'}
+		>
+			{formatClock(remaining)}
+		</div>
+		<div
+			class="mt-4 h-1 w-full max-w-48 overflow-hidden rounded-full bg-base-300"
+			aria-hidden="true"
+		>
+			<div
+				class="h-full rounded-full {active.kind === 'break' ? 'bg-secondary' : 'bg-primary'}"
+				style:width={`${(remaining / active.plannedSeconds) * 100}%`}
+			></div>
+		</div>
+		{#if active.kind !== 'break'}
+			<h3 class="mt-4 max-w-full text-lg font-semibold wrap-anywhere">
+				{active.intentionText ?? 'Unassigned session'}
+			</h3>
+		{/if}
+		{#if active.day !== timerState?.day}<p class="text-sm text-base-content/75">
+				Started {active.day}
+			</p>{/if}
+		<div class="mt-5 flex flex-wrap justify-center gap-2">
+			{@render activeControls(active, false)}
+		</div>
+		{#if activeIntention}
+			<div class="mt-2 flex flex-wrap justify-center">
+				{@render intentionActions(activeIntention.id)}
+			</div>
+		{/if}
+	</div>
+{/snippet}
+
+{#snippet idleView(
+	timerState: TimerSnapshot,
+	workPicker: Snippet<[string, (value: string) => void, string]>,
+	settingsButton: Snippet
+)}
+	<div class="mx-auto max-w-lg pt-2 pb-6">
+		<h3
+			bind:this={focusHeading}
+			tabindex="-1"
+			class="mb-3 py-1 text-2xl font-semibold wrap-anywhere"
+		>
+			{chosenIntention?.text ?? 'What will you focus on?'}
+		</h3>
+		{#if chosenIntention}
+			<p class="mb-4 flex items-center gap-2 text-sm text-base-content/80">
+				<span
+					class="size-2.5 shrink-0 rounded-full"
+					style:background-color={chosenIntention.goalColor}
+					aria-hidden="true"
+				></span>
+				{chosenIntention.goalTitle}
+			</p>
+		{:else}
+			{#if timerState.intentions.length}
+				{@render workPicker(focusSelection, chooseFocus, "Choose from today's intentions")}
+			{/if}
+			{#if plan.today === timerState.day}
+				<FocusIntentionForm {plan} disabled={pending} onSave={addFocusIntention} />
+			{/if}
+		{/if}
+		<div class="mt-4 flex flex-wrap items-center gap-2">
+			{#if chosenIntention}
+				<button
+					type="button"
+					class="btn {breakSuggested ? '' : 'btn-primary'}"
+					disabled={pending}
+					onclick={() => startWork(chosenIntention.id)}
+				>
+					<Play class="size-4" aria-hidden="true" />
+					{startLabel}
+				</button>
+			{/if}
+			<button
+				type="button"
+				class="btn {breakSuggested ? 'btn-primary' : 'btn-ghost'}"
+				disabled={pending}
+				onclick={() => timer.start('break', breakMinutes, null)}
+			>
+				<Coffee class="size-4" aria-hidden="true" />
+				{breakLabel}
+			</button>
+			<div class="ms-auto">
+				{@render settingsButton()}
+			</div>
+		</div>
+		{#if chosenIntention}
+			<div class="mt-2 flex flex-wrap items-center">
+				{@render intentionActions(chosenIntention.id)}
+				<button
+					type="button"
+					class="btn btn-ghost btn-sm"
+					disabled={pending}
+					onclick={() => chooseFocus('')}>Choose another</button
+				>
+			</div>
+		{/if}
+		{#if !longBreakDue}
+			<details class="mt-2 text-sm text-base-content/75">
+				<summary class="w-fit py-1">Break options</summary>
+				<button
+					type="button"
+					class="btn btn-ghost btn-sm"
+					disabled={pending}
+					onclick={() => timer.start('break', preferences.longBreakMinutes, null)}
+				>
+					Start long break · {preferences.longBreakMinutes}m
+				</button>
+			</details>
+		{/if}
+		{#if completion && last}
+			<div class="mt-3 flex flex-wrap items-center gap-x-2 text-sm">
+				<span>{completion}</span>
+				{#if last.kind !== 'break' && (last.intentionText || timerState.creditIntentions.length)}
+					<button
+						type="button"
+						class="btn btn-ghost btn-sm"
+						disabled={pending}
+						onclick={() => openAssignment(last)}
+					>
+						{last.intentionText ? 'Change intention' : 'Assign focus time'}
+					</button>
+				{/if}
+			</div>
+		{/if}
+	</div>
+{/snippet}
+
+{#snippet sessionSummary(timerState: TimerSnapshot)}
+	{#if timerState.totals.seconds > 0}
+		<p class="border-t border-base-300 pt-3 text-sm text-base-content/75">
+			{timerState.totals.pomodoros}
+			{timerState.totals.pomodoros === 1 ? 'Pomodoro' : 'Pomodoros'} · {Math.floor(
+				timerState.totals.seconds / 60
+			)} min recorded today
+		</p>
+	{/if}
+	{#if timerState.recent.length > 0}
+		<details class="mt-3 text-sm">
+			<summary class="w-fit rounded-sm py-1">Today's sessions</summary>
+			<ul class="mt-2 space-y-2">
+				{#each timerState.recent as session (session.id)}
+					<li class="flex flex-wrap justify-between gap-x-3">
+						<span class="min-w-0 break-words">
+							{session.kind === 'break' ? 'Break' : (session.intentionText ?? 'Unassigned')}
+							<span class="text-base-content/75">
+								· {session.kind === 'pomodoro'
+									? 'Pomodoro'
+									: session.kind === 'hourglass'
+										? 'Hourglass'
+										: 'Rest'}
+							</span>
+						</span>
+						<span class="flex shrink-0 items-center gap-2 tabular-nums">
+							{session.status === 'cancelled'
+								? session.kind === 'break'
+									? 'Skipped'
+									: 'Interrupted · no credit'
+								: formatClock(session.elapsedSeconds)}
+							{#if session.status === 'completed' && session.kind !== 'break' && (session.intentionText || timerState.creditIntentions.length)}
+								<button
+									type="button"
+									class="btn btn-ghost btn-sm"
+									disabled={pending}
+									onclick={() => openAssignment(session)}
+								>
+									{session.intentionText ? 'Change intention' : 'Assign focus time'}
+								</button>
+							{/if}
+						</span>
+					</li>
+				{/each}
+			</ul>
+			{#if timerState.recent.length === 20}<p class="mt-2">
+					Showing the 20 most recent sessions. Totals include the full day.
+				</p>{/if}
+		</details>
+	{/if}
+{/snippet}
+
 <FocusTimer {timer} today>
 	{#snippet focus({ settingsButton, workPicker, activeControls })}
 		{#if active}
-			<div class="flex flex-col items-center px-1 py-12 text-center sm:py-16">
-				<p class="flex items-center gap-2 font-medium text-base-content/75">
-					<TimerIcon class="size-5" aria-hidden="true" />
-					{kindLabel[active.kind]}{active.status === 'paused' ? ' · Paused' : ''}
-				</p>
-				<div
-					role="timer"
-					aria-label="Time remaining"
-					class="text-[clamp(3.75rem,15vw,8rem)] leading-none font-semibold tracking-tight tabular-nums"
-					class:text-primary={active.status === 'running'}
-				>
-					{formatClock(remaining)}
-				</div>
-				<div
-					class="mt-4 h-1 w-full max-w-48 overflow-hidden rounded-full bg-base-300"
-					aria-hidden="true"
-				>
-					<div
-						class="h-full rounded-full {active.kind === 'break' ? 'bg-secondary' : 'bg-primary'}"
-						style:width={`${(remaining / active.plannedSeconds) * 100}%`}
-					></div>
-				</div>
-				{#if active.kind !== 'break'}
-					<h3 class="mt-4 max-w-full text-lg font-semibold wrap-anywhere">
-						{active.intentionText ?? 'Unassigned session'}
-					</h3>
-				{/if}
-				{#if active.day !== timerState?.day}<p class="text-sm text-base-content/75">
-						Started {active.day}
-					</p>{/if}
-				<div class="mt-5 flex flex-wrap justify-center gap-2">
-					{@render activeControls(active, false)}
-				</div>
-				{#if activeIntention}
-					<div class="mt-2 flex flex-wrap justify-center">
-						{@render intentionActions(activeIntention.id)}
-					</div>
-				{/if}
-			</div>
+			{@render runningView(active, activeControls)}
 		{:else if timerState}
-			<div class="mx-auto max-w-lg pt-2 pb-6">
-				<h3
-					bind:this={focusHeading}
-					tabindex="-1"
-					class="mb-3 py-1 text-2xl font-semibold wrap-anywhere"
-				>
-					{chosenIntention?.text ?? 'What will you focus on?'}
-				</h3>
-				{#if chosenIntention}
-					<p class="mb-4 flex items-center gap-2 text-sm text-base-content/80">
-						<span
-							class="size-2.5 shrink-0 rounded-full"
-							style:background-color={chosenIntention.goalColor}
-							aria-hidden="true"
-						></span>
-						{chosenIntention.goalTitle}
-					</p>
-				{:else}
-					{#if timerState.intentions.length}
-						{@render workPicker(focusSelection, chooseFocus, "Choose from today's intentions")}
-					{/if}
-					{#if plan.today === timerState.day}
-						<FocusIntentionForm {plan} disabled={pending} onSave={addFocusIntention} />
-					{/if}
-				{/if}
-				<div class="mt-4 flex flex-wrap items-center gap-2">
-					{#if chosenIntention}
-						<button
-							type="button"
-							class="btn {breakSuggested ? '' : 'btn-primary'}"
-							disabled={pending}
-							onclick={() => startWork(chosenIntention.id)}
-						>
-							<Play class="size-4" aria-hidden="true" />
-							{startLabel}
-						</button>
-					{/if}
-					<button
-						type="button"
-						class="btn {breakSuggested ? 'btn-primary' : 'btn-ghost'}"
-						disabled={pending}
-						onclick={() => timer.start('break', breakMinutes, null)}
-					>
-						<Coffee class="size-4" aria-hidden="true" />
-						{breakLabel}
-					</button>
-					<div class="ms-auto">
-						{@render settingsButton()}
-					</div>
-				</div>
-				{#if chosenIntention}
-					<div class="mt-2 flex flex-wrap items-center">
-						{@render intentionActions(chosenIntention.id)}
-						<button
-							type="button"
-							class="btn btn-ghost btn-sm"
-							disabled={pending}
-							onclick={() => chooseFocus('')}>Choose another</button
-						>
-					</div>
-				{/if}
-				{#if !longBreakDue}
-					<details class="mt-2 text-sm text-base-content/75">
-						<summary class="w-fit py-1">Break options</summary>
-						<button
-							type="button"
-							class="btn btn-ghost btn-sm"
-							disabled={pending}
-							onclick={() => timer.start('break', preferences.longBreakMinutes, null)}
-						>
-							Start long break · {preferences.longBreakMinutes}m
-						</button>
-					</details>
-				{/if}
-				{#if completion && last}
-					<div class="mt-3 flex flex-wrap items-center gap-x-2 text-sm">
-						<span>{completion}</span>
-						{#if last.kind !== 'break' && (last.intentionText || timerState.creditIntentions.length)}
-							<button
-								type="button"
-								class="btn btn-ghost btn-sm"
-								disabled={pending}
-								onclick={() => openAssignment(last)}
-							>
-								{last.intentionText ? 'Change intention' : 'Assign focus time'}
-							</button>
-						{/if}
-					</div>
-				{/if}
-			</div>
+			{@render idleView(timerState, workPicker, settingsButton)}
 		{:else if !loadError}
 			<p class="py-8 text-center text-sm text-base-content/75">Loading timer…</p>
 		{/if}
-		{#if timerState && timerState.totals.seconds > 0}
-			<p class="border-t border-base-300 pt-3 text-sm text-base-content/75">
-				{timerState.totals.pomodoros}
-				{timerState.totals.pomodoros === 1 ? 'Pomodoro' : 'Pomodoros'} · {Math.floor(
-					timerState.totals.seconds / 60
-				)} min recorded today
-			</p>
-		{/if}
-		{#if timerState && timerState.recent.length > 0}
-			<details class="mt-3 text-sm">
-				<summary class="w-fit rounded-sm py-1">Today's sessions</summary>
-				<ul class="mt-2 space-y-2">
-					{#each timerState.recent as session (session.id)}
-						<li class="flex flex-wrap justify-between gap-x-3">
-							<span class="min-w-0 break-words">
-								{session.kind === 'break' ? 'Break' : (session.intentionText ?? 'Unassigned')}
-								<span class="text-base-content/75">
-									· {session.kind === 'pomodoro'
-										? 'Pomodoro'
-										: session.kind === 'hourglass'
-											? 'Hourglass'
-											: 'Rest'}
-								</span>
-							</span>
-							<span class="flex shrink-0 items-center gap-2 tabular-nums">
-								{session.status === 'cancelled'
-									? session.kind === 'break'
-										? 'Skipped'
-										: 'Interrupted · no credit'
-									: formatClock(session.elapsedSeconds)}
-								{#if session.status === 'completed' && session.kind !== 'break' && (session.intentionText || timerState.creditIntentions.length)}
-									<button
-										type="button"
-										class="btn btn-ghost btn-sm"
-										disabled={pending}
-										onclick={() => openAssignment(session)}
-									>
-										{session.intentionText ? 'Change intention' : 'Assign focus time'}
-									</button>
-								{/if}
-							</span>
-						</li>
-					{/each}
-				</ul>
-				{#if timerState.recent.length === 20}<p class="mt-2">
-						Showing the 20 most recent sessions. Totals include the full day.
-					</p>{/if}
-			</details>
+		{#if timerState}
+			{@render sessionSummary(timerState)}
 		{/if}
 	{/snippet}
 </FocusTimer>
