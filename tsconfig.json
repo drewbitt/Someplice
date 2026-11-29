@@ -3,8 +3,8 @@
 	"compilerOptions": {
 		"sourceMap": true,
 		"strict": true,
-		"types": ["$app/types"]
+		"types": ["$app/types", "unplugin-icons/types/svelte"]
 	},
 	"exclude": [".svelte-kit", "node_modules", "src/service-worker"],
-	"include": ["src", "tests", "playwright.config.ts"]
+	"include": ["src", "tests", "playwright.config.ts", "vite.config.ts"]
 }

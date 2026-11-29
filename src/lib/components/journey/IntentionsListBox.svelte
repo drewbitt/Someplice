@@ -17,7 +17,7 @@
 			<div class="flex">
 				<span
 					style="--goal-color: {goalColorForIntention(intention, goals)}"
-					class="goal-text me-1 wrap-anywhere {intention.status === 'not_today'
+					class="me-1 wrap-anywhere goal-text {intention.status === 'not_today'
 						? 'italic opacity-60'
 						: ''}"
 				>

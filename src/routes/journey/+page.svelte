@@ -95,7 +95,7 @@
 </svelte:head>
 
 <div class="mx-auto max-w-6xl">
-	<header class="border-base-300 grid gap-3 border-b pb-4">
+	<header class="grid gap-3 border-b border-base-300 pb-4">
 		<h1 class="text-3xl font-bold text-balance">My daily progress</h1>
 		<GoalBadges goals={data.goals} />
 	</header>
@@ -116,13 +116,14 @@
 					{outcomes}
 					{verdicts}
 					priorities={activePriorities}
-					onPrioritiesChanged={(priorities) => (activePriorities = priorities)}
+					onPrioritiesChanged={(priorities: typeof activePriorities) =>
+						(activePriorities = priorities)}
 					{completedPriorities}
 					focusSessions={focusByDate[date] ?? []}
 					onDayChanged={() => refreshDay(date)}
 				/>
 				{#if gap > 0}
-					<div role="listitem" class="text-base-content/70 py-1 text-center text-sm tabular-nums">
+					<div role="listitem" class="py-1 text-center text-sm text-base-content/70 tabular-nums">
 						{gap}
 						{gap === 1 ? 'day' : 'days'} without entries
 					</div>

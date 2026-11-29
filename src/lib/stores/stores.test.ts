@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from 'vitest';
+import { describe, expect, it, vi } from 'vite-plus/test';
 import { PersistedState } from 'runed';
 import theme from './theme.ts';
 import { createTodaysIntentions, todaysIntentions } from './todaysIntentions.ts';

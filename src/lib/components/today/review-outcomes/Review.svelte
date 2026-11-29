@@ -267,7 +267,7 @@
 		</p>
 		{#if showPageLoadingSpinner}
 			<div class="flex justify-center">
-				<span class="loading loading-spinner loading-lg motion-reduce:[animation-duration:2s]"
+				<span class="loading loading-lg loading-spinner motion-reduce:[animation-duration:2s]"
 				></span>
 			</div>
 		{:else if loadError}

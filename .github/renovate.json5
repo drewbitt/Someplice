@@ -4,7 +4,8 @@
 		'config:best-practices',
 		':semanticCommits',
 		':noUnscheduledUpdates',
-		':approveMajorUpdates'
+		':approveMajorUpdates',
+		'group:vitePlus'
 	],
 	// Keep manifest ranges and let regular updates refresh the lockfile.
 	ignorePresets: [':pinDevDependencies', ':maintainLockFilesWeekly'],
@@ -42,11 +43,16 @@
 			automerge: false
 		},
 		{
-			// Formatter updates can require changes to the files they format.
-			matchPackageNames: ['prettier', 'prettier-plugin-*'],
+			// Vite+ pins its core and Vitest together. Review updates as one toolchain.
+			matchPackageNames: [
+				'vite-plus',
+				'@voidzero-dev/vite-plus-core',
+				'vitest',
+				'@vitest/browser-playwright'
+			],
 			matchUpdateTypes: ['minor', 'patch', 'pin', 'digest'],
-			groupName: 'Prettier',
-			groupSlug: 'prettier',
+			groupName: 'Vite+',
+			groupSlug: 'vite-plus',
 			automerge: false
 		},
 		{
@@ -54,7 +60,7 @@
 			matchPackageNames: [
 				'typescript',
 				'@typescript/typescript6',
-				'typescript-eslint',
+				'@typescript-eslint/parser',
 				'svelte-check'
 			],
 			matchUpdateTypes: ['minor', 'patch', 'pin', 'digest'],

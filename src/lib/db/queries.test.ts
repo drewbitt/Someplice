@@ -3,7 +3,7 @@ import { runMigrations } from '#lib/db/migrate-to-latest.js';
 import type { DB } from '#lib/types/data.js';
 import { Kysely, sql } from 'kysely';
 import { DatabaseSync } from 'node:sqlite';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it } from 'vite-plus/test';
 import { createNodeSqliteDialect } from './node-sqlite.ts';
 import { deleteOrphanedOutcomes } from './queries';
 

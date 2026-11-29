@@ -122,37 +122,37 @@
 </script>
 
 {#if groups.length > 0 || feedback}
-	<section class="border-base-300 bg-base-200/40 rounded-field border p-3" aria-label="NotDones">
+	<section class="rounded-field border border-base-300 bg-base-200/40 p-3" aria-label="NotDones">
 		<button
 			bind:this={toggle}
-			class="btn btn-ghost btn-sm w-full justify-start"
+			class="btn w-full justify-start btn-ghost btn-sm"
 			aria-controls={panelId}
 			aria-expanded={!hidden}
 			onclick={() => (hidden = !hidden)}
 		>
 			<ChevronDown class="size-4 shrink-0 {hidden ? '-rotate-90' : ''}" />
 			<span>NotDones</span>
-			<span class="text-base-content/60 text-sm font-normal">{groups.length}</span>
-			<span class="text-base-content/60 ms-auto text-sm font-normal">
+			<span class="text-sm font-normal text-base-content/60">{groups.length}</span>
+			<span class="ms-auto text-sm font-normal text-base-content/60">
 				{hidden ? 'Show' : 'Hide'}
 			</span>
 		</button>
 		<div id={panelId} {hidden}>
-			<p class="text-base-content/70 mt-1 text-sm">
+			<p class="mt-1 text-sm text-base-content/70">
 				Unfinished or deferred from the last 3 days. Choose what to bring into today.
 			</p>
-			<ul class="divide-base-300 mt-2 max-h-64 divide-y overflow-y-auto overscroll-contain px-1">
+			<ul class="mt-2 max-h-64 divide-y divide-base-300 overflow-y-auto overscroll-contain px-1">
 				{#each groups as group (group.representative.id)}
 					<li class="flex flex-wrap items-center gap-x-3 gap-y-2 py-2">
 						<div class="min-w-0 flex-1 basis-48">
 							<p
-								class="goal-text font-semibold wrap-anywhere"
+								class="font-semibold wrap-anywhere goal-text"
 								style="--goal-color: {goalColorForIntention(group.representative, goals)}"
 							>
 								{codeFor(group)}
 								{group.representative.text}
 							</p>
-							<p class="text-base-content/60 mt-1 text-xs">
+							<p class="mt-1 text-xs text-base-content/60">
 								{dayFor(group.representative)} · {group.representative.status === 'not_today'
 									? 'Deferred'
 									: 'Unfinished'}
@@ -213,7 +213,7 @@
 			{/if}
 			<p
 				id="{panelId}-item"
-				class="goal-text my-3 text-lg font-bold wrap-anywhere"
+				class="my-3 text-lg font-bold wrap-anywhere goal-text"
 				style="--goal-color: {goalColorForIntention(group.representative, goals)}"
 			>
 				{codeFor(group)}

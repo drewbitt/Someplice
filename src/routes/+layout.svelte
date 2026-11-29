@@ -60,29 +60,29 @@
 
 <a
 	href="#main"
-	class="bg-base-100 sr-only z-100 p-2 focus:not-sr-only focus:absolute focus:top-0 focus:left-0"
+	class="sr-only z-100 bg-base-100 p-2 focus:not-sr-only focus:absolute focus:top-0 focus:left-0"
 >
 	Skip to content
 </a>
-<div class="bg-base-100 min-h-dvh">
-	<header class="bg-base-100 sticky top-0 z-50 flex h-14 items-center shadow-sm">
+<div class="min-h-dvh bg-base-100">
+	<header class="sticky top-0 z-50 flex h-14 items-center bg-base-100 shadow-sm">
 		<HeaderContent {toggleTheme} />
 	</header>
 	<main id="main" class="mx-auto max-w-screen-2xl p-4">
 		<div class={today ? 'mx-auto max-w-4xl' : ''}>
 			{#if today}
-				<nav aria-label="Today views" class="border-base-300 mb-3 flex gap-3 border-b">
+				<nav aria-label="Today views" class="mb-3 flex gap-3 border-b border-base-300">
 					<a
 						href="/today"
 						aria-current={!focusView ? 'page' : undefined}
-						class="aria-[current=page]:border-primary border-b-2 border-transparent px-3 py-2 text-sm font-semibold"
+						class="border-b-2 border-transparent px-3 py-2 text-sm font-semibold aria-[current=page]:border-primary"
 					>
 						Plan
 					</a>
 					<a
 						href="/today?view=focus"
 						aria-current={focusView ? 'page' : undefined}
-						class="aria-[current=page]:border-primary border-b-2 border-transparent px-3 py-2 text-sm font-semibold"
+						class="border-b-2 border-transparent px-3 py-2 text-sm font-semibold aria-[current=page]:border-primary"
 					>
 						Focus
 					</a>

@@ -7,7 +7,7 @@
 
 {#if todayPageErrorStore.current}
 	<div class="toast toast-center">
-		<div role="alert" class="alert alert-error flex gap-2">
+		<div role="alert" class="alert flex gap-2 alert-error">
 			<button
 				class="btn btn-circle btn-sm"
 				aria-label="Dismiss notification"

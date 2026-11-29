@@ -1,6 +1,6 @@
 import type { RequestEvent } from '@sveltejs/kit';
 import { TRPCError } from '@trpc/server';
-import { describe, expect, expectTypeOf, it } from 'vitest';
+import { describe, expect, expectTypeOf, it } from 'vite-plus/test';
 import { trpcLoad } from './trpc-load';
 
 const event = {} as RequestEvent;

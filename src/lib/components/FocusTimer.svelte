@@ -280,7 +280,7 @@
 {#if today || active}
 	<section
 		aria-labelledby={headingId}
-		class="border-base-300 bg-base-200/50 mb-4 rounded-xl border px-3 py-2.5 sm:px-4"
+		class="mb-4 rounded-xl border border-base-300 bg-base-200/50 px-3 py-2.5 sm:px-4"
 	>
 		<div class="flex flex-wrap items-center gap-3">
 			<div class="flex min-w-0 flex-1 items-center gap-3">
@@ -296,7 +296,7 @@
 							: 'Focus timer'}
 					</h2>
 					{#if active}
-						<p class="text-base-content/75 text-sm break-words">
+						<p class="text-sm break-words text-base-content/75">
 							{active.kind === 'break'
 								? 'Step away and recharge.'
 								: (active.intentionText ?? 'Unassigned session')}{active.status === 'paused'
@@ -304,12 +304,12 @@
 								: ''}
 						</p>
 						{#if timerState && active.day !== timerState.day}<p
-								class="text-base-content/75 text-xs"
+								class="text-xs text-base-content/75"
 							>
 								Started {active.day}
 							</p>{/if}
 					{:else if timerState && timerState.totals.seconds > 0}
-						<p class="text-base-content/75 text-sm">
+						<p class="text-sm text-base-content/75">
 							{timerState.totals.pomodoros}
 							{timerState.totals.pomodoros === 1 ? 'Pomodoro' : 'Pomodoros'} · {Math.floor(
 								timerState.totals.seconds / 60
@@ -347,7 +347,7 @@
 					{:else if active.kind === 'pomodoro'}
 						<button
 							type="button"
-							class="btn btn-sm btn-ghost"
+							class="btn btn-ghost btn-sm"
 							disabled={pending}
 							onclick={askToCancel}
 						>
@@ -356,7 +356,7 @@
 					{:else}
 						<button
 							type="button"
-							class="btn btn-sm btn-ghost"
+							class="btn btn-ghost btn-sm"
 							disabled={pending}
 							onclick={() => control('cancel')}
 						>
@@ -367,7 +367,7 @@
 				</div>
 			{:else if today && timerState}
 				<span
-					class="text-base-content/75 shrink-0 text-2xl font-semibold tabular-nums"
+					class="shrink-0 text-2xl font-semibold text-base-content/75 tabular-nums"
 					aria-label={breakSuggested ? 'Suggested break duration' : 'Focus duration'}
 				>
 					{Number.isFinite(previewMinutes) ? formatClock(previewMinutes * 60) : '–:–'}
@@ -375,7 +375,7 @@
 			{/if}
 		</div>
 		{#if active}
-			<div class="bg-base-300 mt-2 h-1 overflow-hidden rounded-full" aria-hidden="true">
+			<div class="mt-2 h-1 overflow-hidden rounded-full bg-base-300" aria-hidden="true">
 				<div
 					class="h-full rounded-full {active.kind === 'break' ? 'bg-secondary' : 'bg-primary'}"
 					style:width={`${(remaining / active.plannedSeconds) * 100}%`}
@@ -395,12 +395,12 @@
 								: 'Hourglass time saved.'}
 					</p>
 					{#if last.kind !== 'break' && (last.intentionText || timerState.creditIntentions.length)}
-						{#if last.intentionText}<span class="text-base-content/75 break-words">
+						{#if last.intentionText}<span class="break-words text-base-content/75">
 								{last.intentionText}
 							</span>{/if}
 						<button
 							type="button"
-							class="btn btn-sm btn-ghost"
+							class="btn btn-ghost btn-sm"
 							disabled={pending}
 							onclick={() => openAssignment(last)}
 						>
@@ -419,7 +419,7 @@
 				<label class="flex flex-col gap-1 text-sm">
 					Mode
 					<select
-						class="border-base-300 bg-base-100 min-h-10 rounded-lg border px-2"
+						class="min-h-10 rounded-lg border border-base-300 bg-base-100 px-2"
 						bind:value={mode}
 						disabled={pending}
 					>
@@ -429,7 +429,7 @@
 				<label class="flex min-w-0 flex-1 basis-40 flex-col gap-1 text-sm sm:basis-64">
 					Work on
 					<select
-						class="border-base-300 bg-base-100 min-h-10 w-full min-w-0 rounded-lg border px-2"
+						class="min-h-10 w-full min-w-0 rounded-lg border border-base-300 bg-base-100 px-2"
 						value={selectedId}
 						onchange={(event) => {
 							if (focusView) focusSelection = event.currentTarget.value;
@@ -463,7 +463,7 @@
 					{#each settings as { key, label, max } (key)}
 						<label class="flex flex-col gap-1">
 							{label}<input
-								class="input input-sm w-24"
+								class="input w-24 input-sm"
 								type="number"
 								min="1"
 								{max}
@@ -474,10 +474,10 @@
 						</label>
 					{/each}
 				</fieldset>
-				<p class="text-base-content/75 mt-2">Settings save when you start a timer.</p>
+				<p class="mt-2 text-base-content/75">Settings save when you start a timer.</p>
 				<button
 					type="button"
-					class="btn btn-sm btn-ghost mt-2"
+					class="btn mt-2 btn-ghost btn-sm"
 					disabled={pending}
 					onclick={() => start('break', preferences.longBreakMinutes)}
 				>
@@ -510,7 +510,7 @@
 								{#if session.status === 'completed' && session.kind !== 'break' && (session.intentionText || timerState.creditIntentions.length)}
 									<button
 										type="button"
-										class="btn btn-sm btn-ghost"
+										class="btn btn-ghost btn-sm"
 										disabled={pending}
 										onclick={() => openAssignment(session)}
 									>
@@ -526,7 +526,7 @@
 					</p>{/if}
 			</details>
 		{/if}
-		{#if error}<p role="alert" class="text-error mt-2 text-sm">{error}</p>{/if}
+		{#if error}<p role="alert" class="mt-2 text-sm text-error">{error}</p>{/if}
 		{#if loadError}<p role="alert" class="mt-2 text-sm">
 				{loadError}
 				<button type="button" class="underline" disabled={pending} onclick={refresh}>
@@ -538,7 +538,7 @@
 {#if today && focusView}
 	<section
 		aria-labelledby="{headingId}-intention"
-		class="border-base-300 rounded-xl border px-4 py-5 sm:px-6"
+		class="rounded-xl border border-base-300 px-4 py-5 sm:px-6"
 	>
 		<h2
 			id="{headingId}-intention"
@@ -549,7 +549,7 @@
 			{chosenIntention?.text ?? 'What will you focus on?'}
 		</h2>
 		{#if chosenIntention}
-			<p class="text-base-content/80 mt-1 flex items-center gap-2 text-sm">
+			<p class="mt-1 flex items-center gap-2 text-sm text-base-content/80">
 				<span
 					class="size-2.5 shrink-0 rounded-full"
 					style:background-color={chosenIntention.goalColor}
@@ -571,7 +571,7 @@
 				</button>
 			</div>
 		{:else if timerState?.intentions.length === 0}
-			<p class="text-base-content/75 mt-1 text-sm">Return to Plan to add an intention.</p>
+			<p class="mt-1 text-sm text-base-content/75">Return to Plan to add an intention.</p>
 		{/if}
 	</section>
 {/if}
@@ -609,7 +609,7 @@
 		<label class="mt-3 flex flex-col gap-1 text-sm">
 			Credit to
 			<select
-				class="border-base-300 bg-base-100 min-h-10 w-full rounded-lg border px-2"
+				class="min-h-10 w-full rounded-lg border border-base-300 bg-base-100 px-2"
 				bind:value={attribution}
 				disabled={pending}
 			>
@@ -619,7 +619,7 @@
 				{/each}
 			</select>
 		</label>
-		{#if assignmentError}<p role="alert" class="text-error mt-2 text-sm">{assignmentError}</p>{/if}
+		{#if assignmentError}<p role="alert" class="mt-2 text-sm text-error">{assignmentError}</p>{/if}
 		<div class="modal-action">
 			<button type="button" class="btn" onclick={() => assignmentDialog.close()}>Close</button>
 			<button type="submit" class="btn btn-primary" disabled={pending}>Save assignment</button>

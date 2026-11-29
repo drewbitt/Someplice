@@ -1,10 +1,10 @@
-import { expect, test, vi } from 'vitest';
+import { expect, test, vi } from 'vite-plus/test';
 import { render } from 'vitest-browser-svelte';
 import { api, goal, intention } from '../browser-fixtures.js';
 import ReviewGoalBox from './review-outcomes/ReviewGoalBox.svelte';
 import GoalsPage from '../../../routes/goals/+page.svelte';
 import { TRPCClientError } from '@trpc/client';
-import { userEvent } from 'vitest/browser';
+import { userEvent } from 'vite-plus/test/browser';
 
 vi.mock('$app/navigation', () =>
 	import('../browser-fixtures.js').then(({ navigation }) => navigation)
