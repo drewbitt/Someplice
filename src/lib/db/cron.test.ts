@@ -3,7 +3,7 @@ import { runMigrations } from '#lib/db/migrate-to-latest.js';
 import type { DB } from '#lib/types/data.js';
 import { sql, type Kysely } from 'kysely';
 import { DatabaseSync } from 'node:sqlite';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vite-plus/test';
 import { EventEmitter } from 'node:events';
 import { scheduledJobs } from 'croner';
 import { dateKeyInZone, previousDateKey } from '#lib/utils/index.js';

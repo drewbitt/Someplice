@@ -140,7 +140,7 @@
 		</form>
 		<div class="modal-action">
 			{#if priority?.id}
-				<button class="btn btn-error mr-auto" onclick={handleClear}>Clear</button>
+				<button class="btn mr-auto btn-error" onclick={handleClear}>Clear</button>
 				<button class="btn btn-secondary" onclick={handleComplete}>Complete</button>
 			{/if}
 			<button class="btn" onclick={() => (showModal = false)}>Cancel</button>

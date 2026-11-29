@@ -4,7 +4,7 @@ import { getConfiguredTimeZone } from '#lib/db/queries.js';
 import { wallClockInZone } from '#lib/utils/index.js';
 import type { DB } from '#lib/types/data.js';
 import { sql, type Kysely, type UpdateResult } from 'kysely';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it } from 'vite-plus/test';
 import type { Intention } from '../types';
 import { createCallerFactory, router } from '../router';
 
@@ -283,7 +283,9 @@ describe('intentions', () => {
 		it('a failed position write rolls back both status and ordering', async () => {
 			const before = await seed();
 			await sql`CREATE TRIGGER fail_completion_move BEFORE UPDATE OF orderNumber ON intentions
-				WHEN NEW.id = 3 AND NEW.orderNumber = 1 BEGIN SELECT RAISE(ABORT, 'Move failed'); END`.execute(db);
+				WHEN NEW.id = 3 AND NEW.orderNumber = 1 BEGIN SELECT RAISE(ABORT, 'Move failed'); END`.execute(
+				db
+			);
 			await expect(
 				caller.intentions.setCompletion({ id: 3, completed: true })
 			).rejects.toMatchObject({ code: 'BAD_REQUEST', cause: { message: 'Move failed' } });

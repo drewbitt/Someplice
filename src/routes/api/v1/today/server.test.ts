@@ -1,7 +1,7 @@
 import { createDb, setDb } from '#lib/db/db.js';
 import { runMigrations } from '#lib/db/migrate-to-latest.js';
 import { createCallerFactory, router } from '#lib/trpc/router.js';
-import { expect, it, vi } from 'vitest';
+import { expect, it, vi } from 'vite-plus/test';
 import { GET } from './+server.js';
 
 function getToday(authorization?: string) {

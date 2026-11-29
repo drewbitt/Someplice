@@ -52,7 +52,7 @@
 <div
 	role="listitem"
 	aria-label="Journey Day Box"
-	class="border-base-300 bg-base-100 grid min-w-0 gap-3 rounded-xl border py-3"
+	class="grid min-w-0 gap-3 rounded-xl border border-base-300 bg-base-100 py-3"
 >
 	<h2 class="mx-4 text-lg font-semibold tabular-nums sm:mx-5">
 		{(() => {
@@ -68,7 +68,7 @@
 		})()}
 	</h2>
 	{#if focusSessions.length > 0}
-		<details class="text-base-content/80 mx-4 text-sm sm:mx-5">
+		<details class="mx-4 text-sm text-base-content/80 sm:mx-5">
 			<summary class="w-fit py-1 font-medium tabular-nums">
 				{formatClock(focusSeconds)} focus time
 			</summary>

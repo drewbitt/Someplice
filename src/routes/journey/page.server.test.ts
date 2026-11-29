@@ -3,7 +3,7 @@ import { runMigrations } from '#lib/db/migrate-to-latest.js';
 import { createCallerFactory, router } from '#lib/trpc/router.js';
 import type { DB } from '#lib/types/data.js';
 import type { Kysely } from 'kysely';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vite-plus/test';
 import { load } from './+page.server';
 
 const event = {} as Parameters<typeof load>[0];

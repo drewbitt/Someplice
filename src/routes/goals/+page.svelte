@@ -5,7 +5,7 @@
 	import { goalPageErrorStore } from '#lib/stores/errors.svelte.js';
 	import { trpc } from '#lib/trpc/client.js';
 	import { TRPCClientError } from '@trpc/client';
-	import { dndzone } from 'svelte-dnd-action';
+	import { dndzone, type DndEvent } from 'svelte-dnd-action';
 	import { untrack } from 'svelte';
 	import type { PageServerData } from './$types';
 
@@ -126,7 +126,7 @@
 	<div class="flex flex-wrap items-center gap-y-2">
 		<h1 class="text-3xl font-bold">Goals</h1>
 		<div class="indicator">
-			<span class={editButtonActive ? 'badge indicator-item badge-secondary translate-x-1/4' : ''}
+			<span class={editButtonActive ? 'indicator-item badge translate-x-1/4 badge-secondary' : ''}
 			></span>
 			{#if editButtonActive}
 				<button class="btn mx-2" disabled={saving} onclick={handleCancelButtonClick}>Cancel</button>
@@ -144,7 +144,7 @@
 			</button>
 		</div>
 		<div class="indicator">
-			<span class={dragDisabled ? '' : 'badge indicator-item badge-secondary translate-x-1/4'}
+			<span class={dragDisabled ? '' : 'indicator-item badge translate-x-1/4 badge-secondary'}
 			></span>
 			<button
 				class="btn mx-2"

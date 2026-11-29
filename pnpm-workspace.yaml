@@ -11,3 +11,14 @@ shellEmulator: true
 autoDedupe: true
 lockfile:
   includeResolutionSettings: true
+catalog:
+  vite: npm:@voidzero-dev/vite-plus-core@8.3.8001
+  vitest: 5.1.1
+  vite-plus: 1.8.0
+  '@vitest/browser-playwright': 5.1.1
+overrides:
+  vite@*: 'catalog:'
+  vitest@*: 'catalog:'
+# Vite+ bundles this exact tsrs release. See oxc-project/tsrs#945.
+trustPolicyExclude:
+  - tsrs@7.1.0-beta.tsrs4

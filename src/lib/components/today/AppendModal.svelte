@@ -61,7 +61,7 @@
 	<div class="modal-box">
 		<h3 class="text-center text-lg font-bold">Append to this intention</h3>
 		<p
-			class="goal-text mb-8 text-center text-lg font-bold"
+			class="mb-8 text-center text-lg font-bold goal-text"
 			style="--goal-color: {goalColorForIntention(intention, goals)}"
 		>
 			{modalTitle}

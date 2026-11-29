@@ -1,4 +1,4 @@
-import { expect, test } from 'vitest';
+import { expect, test } from 'vite-plus/test';
 import { todaysIntentions } from './todaysIntentions.js';
 
 test('cleared intention drafts remain empty instead of falling back to the initial value', () => {

@@ -90,12 +90,12 @@
 
 <dialog bind:this={dialog} class="modal" onclose={closeIntentionsModal}>
 	<div class="modal-box border-t-4 border-t-(--goal-color)">
-		<h3 class="goal-text text-lg font-bold">{modalTitle}</h3>
+		<h3 class="text-lg font-bold goal-text">{modalTitle}</h3>
 		<div class="py-4">
 			<ul class="menu w-56 text-lg">
 				<li>
 					<button
-						class="focus:text-base-content flex items-center gap-3"
+						class="flex items-center gap-3 focus:text-base-content"
 						onclick={() => {
 							showAppendModal = true;
 							closeIntentionsModal();
@@ -106,7 +106,7 @@
 					</button>
 				</li>
 				<li>
-					<button class="focus:text-base-content flex items-center gap-3" onclick={toggleNotToday}>
+					<button class="flex items-center gap-3 focus:text-base-content" onclick={toggleNotToday}>
 						{#if intention.status === 'not_today'}
 							<Undo2 class="size-6" />
 							<span>Mark pending</span>
@@ -118,7 +118,7 @@
 				</li>
 				<li>
 					<button
-						class="focus:text-base-content flex items-center gap-3"
+						class="flex items-center gap-3 focus:text-base-content"
 						style="grid-template-columns: 0.5rem auto;"
 						onclick={deleteIntention}
 					>

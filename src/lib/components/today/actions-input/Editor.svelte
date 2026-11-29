@@ -52,7 +52,7 @@
 <div class="goal__editor text-base-content">
 	<pre class="goal__editor__pre" aria-hidden="true"></pre>
 	<textarea
-		class="goal__editor__textarea rounded-field border-base-content caret-base-content border transition duration-200 ease-in-out"
+		class="goal__editor__textarea rounded-field border border-base-content caret-base-content transition duration-200 ease-in-out"
 		aria-label="Daily intentions"
 		spellcheck="false"
 		bind:this={input}

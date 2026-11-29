@@ -1,4 +1,4 @@
-import { beforeEach, vi } from 'vitest';
+import { beforeEach, vi } from 'vite-plus/test';
 import type { Goal, Intention } from '#lib/trpc/types.js';
 import '../../app.css';
 

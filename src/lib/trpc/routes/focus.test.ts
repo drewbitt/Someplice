@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vite-plus/test';
 import { randomUUID } from 'node:crypto';
 import { sql } from 'kysely';
 import { createDb, getDb, setDb } from '#lib/db/db.js';
