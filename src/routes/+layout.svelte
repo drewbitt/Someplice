@@ -8,6 +8,7 @@
 	import { onMount, setContext } from 'svelte';
 	import { page } from '$app/state';
 	import FocusTimer from '#lib/components/FocusTimer.svelte';
+	import type { FocusPlan } from '#lib/components/today/FocusIntentionForm.svelte';
 	import { focusCreditsContext, type FocusCredits } from '#lib/focus.js';
 
 	let { children, data } = $props();
@@ -88,7 +89,13 @@
 					</a>
 				</nav>
 			{/if}
-			<FocusTimer {today} {focusView} refreshKey={page.data} bind:credits={focusCredits} />
+			<FocusTimer
+				{today}
+				{focusView}
+				focusPlan={focusView ? (page.data as FocusPlan) : undefined}
+				refreshKey={page.data}
+				bind:credits={focusCredits}
+			/>
 			{@render children()}
 		</div>
 	</main>

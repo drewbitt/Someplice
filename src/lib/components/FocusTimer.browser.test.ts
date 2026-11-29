@@ -70,7 +70,10 @@ test('starts the selected intention and prevents duplicate submissions while sav
 		})
 	);
 	const screen = await render(FocusTimer, { today: true });
+	await expect.element(screen.getByRole('combobox', { name: 'Work on' })).not.toBeInTheDocument();
+	await screen.getByRole('button', { name: 'Timer settings' }).click();
 	await screen.getByRole('combobox', { name: 'Work on' }).selectOptions('2');
+	await screen.getByRole('button', { name: 'Apply' }).click();
 	await screen.getByRole('button', { name: 'Start Pomodoro · 25m' }).click();
 	await expect.element(screen.getByRole('button', { name: 'Start Pomodoro · 25m' })).toBeDisabled();
 	expect(api.start.mutate).toHaveBeenCalledExactlyOnceWith(
@@ -111,7 +114,7 @@ test('strict cancellation explains lost credit and Escape keeps the timer runnin
 	await expect.element(screen.getByRole('dialog')).toBeVisible();
 	await expect.element(screen.getByRole('dialog').getByText(/This unfinished block/)).toBeVisible();
 	await userEvent.keyboard('{Escape}');
-	await expect.poll(() => screen.container.querySelector('dialog')?.open).toBe(false);
+	await expect.element(screen.getByRole('dialog')).not.toBeInTheDocument();
 	expect(api.control.mutate).not.toHaveBeenCalled();
 	await screen
 		.getByRole('region', { name: 'Pomodoro', exact: true })
@@ -142,7 +145,7 @@ test('strict cancellation explains lost credit and Escape keeps the timer runnin
 test('hourglass supports pause and partial save without cancellation confirmation', async () => {
 	const current = session('hourglass');
 	api.state.query.mockResolvedValue(snapshot(current));
-	const screen = await render(FocusTimer, { today: true });
+	const screen = await render(FocusTimer, { today: true, focusView: true });
 	const paused = {
 		...current,
 		status: 'paused' as const,
@@ -198,7 +201,7 @@ test('keeps a pinned active timer available in the compact cross-page view', asy
 	const screen = await render(FocusTimer, { today: true });
 	await expect.element(screen.getByText('Read a chapter', { exact: true })).toBeVisible();
 	await screen.rerender({ today: false, refreshKey: { page: 'goals' } });
-	await expect.element(screen.getByRole('link', { name: 'Today', exact: true })).toBeVisible();
+	await expect.element(screen.getByRole('link', { name: 'Open Focus timer' })).toBeVisible();
 	await expect.element(screen.getByRole('timer')).toBeVisible();
 	expect(api.start.mutate).not.toHaveBeenCalled();
 });
@@ -210,12 +213,13 @@ test('uses editable durations, unassigned work and the long break suggestion', a
 	api.state.query.mockResolvedValue(initial);
 	api.start.mutate.mockRejectedValue(new Error('Offline'));
 	const screen = await render(FocusTimer, { today: true });
+	await screen.getByRole('button', { name: 'Timer settings' }).click();
 	await screen.getByRole('combobox', { name: 'Mode' }).selectOptions('hourglass');
 	await screen.getByRole('combobox', { name: 'Work on' }).selectOptions('');
-	await screen.getByText('Timer settings', { exact: true }).click();
 	await screen.getByRole('spinbutton', { name: 'Hourglass minutes' }).fill('12');
 	await screen.getByRole('spinbutton', { name: 'Pomodoros per long break' }).fill('3');
-	await screen.getByRole('button', { name: 'Start hourglass · 12m' }).click();
+	await screen.getByRole('button', { name: 'Apply' }).click();
+	await screen.getByRole('button', { name: 'Start Hourglass · 12m' }).click();
 	expect(api.start.mutate).toHaveBeenCalledWith(
 		expect.objectContaining({
 			minutes: 12,
@@ -236,7 +240,7 @@ test('a failed initial sync has a working retry', async () => {
 
 test('syncs untouched timer settings while keeping a local edit', async () => {
 	const screen = await render(FocusTimer, { today: true });
-	await screen.getByText('Timer settings', { exact: true }).click();
+	await screen.getByRole('button', { name: 'Timer settings' }).click();
 	const pomodoro = screen.getByRole('spinbutton', { name: 'Pomodoro minutes' });
 	await pomodoro.fill('17');
 	api.state.query.mockResolvedValue({
@@ -248,4 +252,6 @@ test('syncs untouched timer settings while keeping a local edit', async () => {
 		.element(screen.getByRole('spinbutton', { name: 'Short break minutes' }))
 		.toHaveValue(8);
 	await expect.element(pomodoro).toHaveValue(17);
+	await screen.getByRole('dialog').getByRole('button', { name: 'Cancel' }).click();
+	await expect.element(screen.getByRole('button', { name: 'Start Pomodoro · 35m' })).toBeVisible();
 });

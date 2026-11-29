@@ -169,7 +169,11 @@ test('NotDones uses a native modal, cancels without mutation, and resets strateg
 	await expect.element(screen.getByRole('button', { name: 'Keep', exact: true })).toBeDisabled();
 	await strategy.fill('Before breakfast');
 	await screen.getByRole('button', { name: 'Keep', exact: true }).click();
-	expect(onImport).toHaveBeenCalledExactlyOnceWith('1) Read a chapter ⟶ Before breakfast');
+	expect(onImport).toHaveBeenCalledExactlyOnceWith('1) Read a chapter ⟶ Before breakfast', {
+		goalId: 1,
+		subIntentionQualifier: null,
+		text: 'Read a chapter ⟶ Before breakfast'
+	});
 });
 
 test('NotDones offers deferred items and imports them as active intentions', async () => {
@@ -183,7 +187,11 @@ test('NotDones offers deferred items and imports them as active intentions', asy
 	});
 	await expect.element(screen.getByText('Thu · Deferred')).toBeVisible();
 	await screen.getByRole('button', { name: 'Add to today: Read a chapter' }).click();
-	expect(onImport).toHaveBeenCalledExactlyOnceWith('1) Read a chapter');
+	expect(onImport).toHaveBeenCalledExactlyOnceWith('1) Read a chapter', {
+		goalId: 1,
+		subIntentionQualifier: null,
+		text: 'Read a chapter'
+	});
 	await screen.rerender({ plannedIntentions: [intention] });
 	await expect
 		.element(screen.getByRole('button', { name: /^Add to today:/ }))

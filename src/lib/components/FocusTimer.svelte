@@ -3,6 +3,8 @@
 	import { onMount, tick, untrack } from 'svelte';
 	import { trpc } from '#lib/trpc/client.js';
 	import type { RouterOutputs, RouterInputs } from '#lib/trpc/router.js';
+	import type { Intention } from '#lib/trpc/types.js';
+	import FocusIntentionForm, { type FocusPlan } from './today/FocusIntentionForm.svelte';
 	import {
 		createSessionId,
 		elapsedSeconds,
@@ -13,21 +15,34 @@
 		type FocusCredits
 	} from '#lib/focus.js';
 	import Timer from 'virtual:icons/lucide/timer';
+	import Coffee from 'virtual:icons/lucide/coffee';
+	import Hourglass from 'virtual:icons/lucide/hourglass';
+	import Pause from 'virtual:icons/lucide/pause';
+	import Play from 'virtual:icons/lucide/play';
+	import Settings from 'virtual:icons/lucide/settings';
+	import SkipForward from 'virtual:icons/lucide/skip-forward';
+	import Square from 'virtual:icons/lucide/square';
+	import X from 'virtual:icons/lucide/x';
 
 	let {
 		today = false,
 		focusView = false,
+		focusPlan,
 		refreshKey = null,
 		credits = $bindable()
 	}: {
 		today?: boolean;
 		focusView?: boolean;
+		focusPlan?: FocusPlan;
 		refreshKey?: unknown;
 		credits?: FocusCredits;
 	} = $props();
 	type Snapshot = RouterOutputs['focus']['state'];
 	type StartInput = RouterInputs['focus']['start'];
 	type Session = NonNullable<Snapshot['active']>;
+	type Mode = Exclude<StartInput['kind'], 'break'>;
+	const kindLabel = { pomodoro: 'Pomodoro', hourglass: 'Hourglass', break: 'Break' };
+	const kindIcon = { pomodoro: Timer, hourglass: Hourglass, break: Coffee };
 	const settings = [
 		{ key: 'workMinutes', label: 'Pomodoro minutes', max: MAX_FOCUS_MINUTES },
 		{ key: 'hourglassMinutes', label: 'Hourglass minutes', max: MAX_FOCUS_MINUTES },
@@ -37,9 +52,15 @@
 	] as const;
 	let timerState = $state<Snapshot | null>(null);
 	let preferences = $state({ ...FOCUS_DEFAULTS });
-	let mode = $state<'pomodoro' | 'hourglass'>('pomodoro');
+	let mode = $state<Mode>('pomodoro');
 	let selection = $state<string | null>(null);
 	let focusSelection = $state('');
+	let settingsDialog: HTMLDialogElement;
+	let draftSettings = $state({
+		mode: 'pomodoro' as Mode,
+		selection: null as string | null,
+		preferences: { ...FOCUS_DEFAULTS }
+	});
 	let focusHeading = $state<HTMLHeadingElement>();
 	let pending = $state(false);
 	let loadError = $state('');
@@ -62,11 +83,14 @@
 	let remaining = $derived(
 		active ? active.plannedSeconds - elapsedSeconds(active, clock + offset) : 0
 	);
-	let selectedId = $derived(
-		focusView ? focusSelection : (selection ?? String(timerState?.intentions[0]?.id ?? ''))
-	);
+	let firstIntentionId = $derived(String(timerState?.intentions[0]?.id ?? ''));
+	let planSelection = $derived(selection ?? firstIntentionId);
+	let selectedId = $derived(focusView ? focusSelection : planSelection);
 	let chosenIntention = $derived(
 		timerState?.intentions.find(({ id }) => String(id) === focusSelection)
+	);
+	let activeIntention = $derived(
+		timerState?.intentions.find(({ id }) => id === active?.intentionId)
 	);
 	let last = $derived(timerState?.latest);
 	let justFinished = $derived(
@@ -85,7 +109,34 @@
 	let breakMinutes = $derived(
 		longBreakDue ? preferences.longBreakMinutes : preferences.shortBreakMinutes
 	);
-	let previewMinutes = $derived(breakSuggested ? breakMinutes : workMinutes);
+	let timerKind = $derived(active?.kind ?? mode);
+	let TimerIcon = $derived(kindIcon[timerKind]);
+	let startLabel = $derived(`Start ${kindLabel[mode]} · ${workMinutes}m`);
+	let breakLabel = $derived(`Take ${longBreakDue ? 'long ' : ''}break · ${breakMinutes}m`);
+	let completion = $derived(
+		justFinished && last
+			? last.kind === 'hourglass'
+				? 'Hourglass time saved.'
+				: `${kindLabel[last.kind]} complete.`
+			: ''
+	);
+
+	function openSettings() {
+		draftSettings = { mode, selection, preferences: { ...preferences } };
+		settingsDialog.showModal();
+	}
+
+	function applySettings(event: SubmitEvent) {
+		event.preventDefault();
+		mode = draftSettings.mode;
+		const nextSelection = draftSettings.selection;
+		selection =
+			nextSelection && !timerState?.intentions.some(({ id }) => String(id) === nextSelection)
+				? null
+				: nextSelection;
+		preferences = { ...draftSettings.preferences };
+		settingsDialog.close();
+	}
 
 	function accept(next: Snapshot) {
 		const previous = timerState?.active;
@@ -101,6 +152,9 @@
 		}
 		for (const { key } of settings) {
 			if (!timerState || preferences[key] === timerState.preferences[key]) {
+				if (settingsDialog?.open && draftSettings.preferences[key] === preferences[key]) {
+					draftSettings.preferences[key] = next.preferences[key];
+				}
 				preferences[key] = next.preferences[key];
 			}
 		}
@@ -210,8 +264,73 @@
 		}
 	}
 
-	async function finishFocus(status: 'done' | 'not_today') {
-		const id = chosenIntention?.id;
+	async function addFocusIntention(
+		intention: Pick<Intention, 'text' | 'goalId' | 'subIntentionQualifier'>
+	) {
+		if (pending || active || !focusPlan || focusPlan.today !== timerState?.day) return false;
+		const { today, intentions } = focusPlan;
+		const existing = intentions.find(
+			({ goalId, text, status }) =>
+				goalId === intention.goalId && text === intention.text && status === 'pending'
+		);
+		if (existing?.id != null) {
+			await chooseFocus(String(existing.id));
+			return true;
+		}
+		pending = true;
+		error = '';
+		generation++;
+		try {
+			const [saved] = await trpc().intentions.updateIntentions.mutate({
+				intentions: [
+					{
+						...intention,
+						id: null,
+						date: `${today}T00:00:00.000Z`,
+						orderNumber: Math.max(0, ...intentions.map(({ orderNumber }) => orderNumber)) + 1,
+						status: 'pending'
+					}
+				]
+			});
+			focusSelection = String(saved.id);
+			const goal = focusPlan?.goals.find(({ id }) => id === saved.goalId);
+			if (goal && saved.date.startsWith(timerState.day)) {
+				timerState = {
+					...timerState,
+					intentions: [
+						...timerState.intentions,
+						{
+							id: saved.id,
+							text: saved.text,
+							goalTitle: goal.title,
+							goalColor: goal.color
+						}
+					]
+				};
+			}
+			announcement = 'Intention added to Today.';
+			await tick();
+			if (document.activeElement === document.body) focusHeading?.focus();
+			return true;
+		} catch (cause) {
+			error = cause instanceof Error ? cause.message : 'Could not add the intention.';
+			return false;
+		} finally {
+			pending = false;
+			void refresh();
+			void refreshAll().catch(() => {
+				loadError = 'Could not refresh Today.';
+			});
+		}
+	}
+
+	async function chooseFocus(id: string) {
+		focusSelection = id;
+		await tick();
+		focusHeading?.focus();
+	}
+
+	async function finishFocus(id: number | null | undefined, status: 'done' | 'not_today') {
 		if (id == null || pending) return;
 		pending = true;
 		error = '';
@@ -219,7 +338,12 @@
 		try {
 			if (status === 'done') await trpc().intentions.setCompletion.mutate({ id, completed: true });
 			else await trpc().intentions.setStatus.mutate({ ids: [id], status });
-			focusSelection = '';
+			if (timerState)
+				timerState = {
+					...timerState,
+					intentions: timerState.intentions.filter((intention) => intention.id !== id)
+				};
+			if (focusSelection === String(id)) focusSelection = '';
 			announcement = status === 'done' ? 'Intention completed.' : 'Intention deferred for today.';
 			await tick();
 			if (document.activeElement === document.body) focusHeading?.focus();
@@ -276,217 +400,304 @@
 	}
 </script>
 
+{#snippet settingsButton()}
+	<button
+		type="button"
+		class="btn btn-square btn-ghost"
+		aria-label="Timer settings"
+		title="Timer settings"
+		disabled={pending}
+		onclick={openSettings}
+	>
+		<Settings class="size-5" aria-hidden="true" />
+	</button>
+{/snippet}
+
+{#snippet workPicker(value: string, onchange: (value: string) => void, placeholder: string)}
+	<label class="flex min-w-0 flex-col gap-1.5 text-sm">
+		Work on
+		<select
+			class="min-h-10 w-full min-w-0 rounded-lg border border-base-300 bg-base-100 px-2"
+			{value}
+			onchange={(event) => onchange(event.currentTarget.value)}
+			disabled={pending}
+		>
+			<option value="">{placeholder}</option>
+			{#each timerState?.intentions ?? [] as intention (intention.id)}
+				<option value={String(intention.id)}>{intention.text} · {intention.goalTitle}</option>
+			{/each}
+		</select>
+	</label>
+{/snippet}
+
+{#snippet activeControls(session: Session, compact: boolean)}
+	{@const paused = session.status === 'paused'}
+	{@const PauseIcon = paused ? Play : Pause}
+	{#if session.kind === 'hourglass'}
+		<button
+			type="button"
+			class={compact ? 'btn btn-square btn-ghost' : 'btn'}
+			title={paused ? 'Resume' : 'Pause'}
+			disabled={pending}
+			onclick={() => control(paused ? 'resume' : 'pause')}
+		>
+			<PauseIcon class="size-4" aria-hidden="true" />
+			<span class:sr-only={compact}>{paused ? 'Resume' : 'Pause'}</span>
+		</button>
+		<button
+			type="button"
+			class={compact ? 'btn btn-square btn-ghost' : 'btn btn-primary'}
+			title="Save & stop"
+			disabled={pending}
+			onclick={() => control('stop')}
+		>
+			<Square class="size-4" aria-hidden="true" />
+			<span class:sr-only={compact}>Save & stop</span>
+		</button>
+	{:else}
+		{@const pomodoro = session.kind === 'pomodoro'}
+		{@const StopIcon = pomodoro ? X : SkipForward}
+		{@const label = pomodoro ? 'Cancel Pomodoro' : 'Skip break'}
+		<button
+			type="button"
+			class={compact ? 'btn btn-square btn-ghost' : 'btn'}
+			title={label}
+			disabled={pending}
+			onclick={() => (pomodoro ? askToCancel() : control('cancel'))}
+		>
+			<StopIcon class="size-4" aria-hidden="true" />
+			<span class:sr-only={compact}>{label}</span>
+		</button>
+	{/if}
+{/snippet}
+
+{#snippet intentionActions(id: number | null)}
+	<button
+		type="button"
+		class="btn btn-ghost btn-sm"
+		disabled={pending}
+		onclick={() => finishFocus(id, 'done')}>Mark done</button
+	>
+	<button
+		type="button"
+		class="btn btn-ghost btn-sm"
+		disabled={pending}
+		onclick={() => finishFocus(id, 'not_today')}>Not today</button
+	>
+{/snippet}
+
 <p role="status" class="sr-only">{announcement}</p>
 {#if today || active}
-	<section
-		aria-labelledby={headingId}
-		class="mb-4 rounded-xl border border-base-300 bg-base-200/50 px-3 py-2.5 sm:px-4"
-	>
-		<div class="flex flex-wrap items-center gap-3">
-			<div class="flex min-w-0 flex-1 items-center gap-3">
-				<Timer class="size-5 shrink-0" aria-hidden="true" />
-				<div class="min-w-0">
-					<h2 id={headingId} class="font-semibold">
-						{active
-							? active.kind === 'break'
-								? 'Break'
-								: active.kind === 'pomodoro'
-									? 'Pomodoro'
-									: 'Hourglass'
-							: 'Focus timer'}
-					</h2>
-					{#if active}
-						<p class="text-sm break-words text-base-content/75">
-							{active.kind === 'break'
-								? 'Step away and recharge.'
-								: (active.intentionText ?? 'Unassigned session')}{active.status === 'paused'
-								? ' · Paused'
-								: ''}
-						</p>
-						{#if timerState && active.day !== timerState.day}<p
-								class="text-xs text-base-content/75"
-							>
-								Started {active.day}
-							</p>{/if}
-					{:else if timerState && timerState.totals.seconds > 0}
-						<p class="text-sm text-base-content/75">
-							{timerState.totals.pomodoros}
-							{timerState.totals.pomodoros === 1 ? 'Pomodoro' : 'Pomodoros'} · {Math.floor(
-								timerState.totals.seconds / 60
-							)} min recorded today
-						</p>
-					{/if}
-				</div>
-			</div>
+	<section aria-labelledby={headingId} class={focusView ? 'mx-auto max-w-xl pb-6' : 'mb-3'}>
+		<h2 id={headingId} class="sr-only">{active ? kindLabel[active.kind] : 'Focus timer'}</h2>
+		{#if focusView}
 			{#if active}
-				<span
-					role="timer"
-					aria-label="Time remaining"
-					class="shrink-0 text-2xl font-semibold tabular-nums sm:text-3xl"
-				>
-					{formatClock(remaining)}
-				</span>
-				<div class="flex w-full flex-wrap gap-2 sm:w-auto">
-					{#if active.kind === 'hourglass'}
-						<button
-							type="button"
-							class="btn btn-sm"
-							disabled={pending}
-							onclick={() => control(active?.status === 'paused' ? 'resume' : 'pause')}
-						>
-							{active.status === 'paused' ? 'Resume' : 'Pause'}
-						</button>
-						<button
-							type="button"
-							class="btn btn-sm"
-							disabled={pending}
-							onclick={() => control('stop')}
-						>
-							Save & stop
-						</button>
-					{:else if active.kind === 'pomodoro'}
-						<button
-							type="button"
-							class="btn btn-ghost btn-sm"
-							disabled={pending}
-							onclick={askToCancel}
-						>
-							Cancel Pomodoro
-						</button>
-					{:else}
-						<button
-							type="button"
-							class="btn btn-ghost btn-sm"
-							disabled={pending}
-							onclick={() => control('cancel')}
-						>
-							Skip break
-						</button>
+				<div class="flex flex-col items-center px-1 py-12 text-center sm:py-16">
+					<p class="flex items-center gap-2 font-medium text-base-content/75">
+						<TimerIcon class="size-5" aria-hidden="true" />
+						{kindLabel[active.kind]}{active.status === 'paused' ? ' · Paused' : ''}
+					</p>
+					<div
+						role="timer"
+						aria-label="Time remaining"
+						class="text-[clamp(3.75rem,15vw,8rem)] leading-none font-semibold tracking-tight tabular-nums"
+						class:text-primary={active.status === 'running'}
+					>
+						{formatClock(remaining)}
+					</div>
+					<div
+						class="mt-4 h-1 w-full max-w-48 overflow-hidden rounded-full bg-base-300"
+						aria-hidden="true"
+					>
+						<div
+							class="h-full rounded-full {active.kind === 'break' ? 'bg-secondary' : 'bg-primary'}"
+							style:width={`${(remaining / active.plannedSeconds) * 100}%`}
+						></div>
+					</div>
+					{#if active.kind !== 'break'}
+						<h3 class="mt-4 max-w-full text-lg font-semibold wrap-anywhere">
+							{active.intentionText ?? 'Unassigned session'}
+						</h3>
 					{/if}
-					{#if !today}<a href="/today" class="btn btn-sm">Today</a>{/if}
+					{#if active.day !== timerState?.day}<p class="text-sm text-base-content/75">
+							Started {active.day}
+						</p>{/if}
+					<div class="mt-5 flex flex-wrap justify-center gap-2">
+						{@render activeControls(active, false)}
+					</div>
+					{#if activeIntention}
+						<div class="mt-2 flex flex-wrap justify-center">
+							{@render intentionActions(activeIntention.id)}
+						</div>
+					{/if}
 				</div>
-			{:else if today && timerState}
-				<span
-					class="shrink-0 text-2xl font-semibold text-base-content/75 tabular-nums"
-					role="group"
-					aria-label={breakSuggested ? 'Suggested break duration' : 'Focus duration'}
-				>
-					{Number.isFinite(previewMinutes) ? formatClock(previewMinutes * 60) : '–:–'}
-				</span>
+			{:else if timerState}
+				<div class="mx-auto max-w-lg pt-2 pb-6">
+					<div class="mb-3 flex items-start justify-between gap-2">
+						<h3
+							id="{headingId}-intention"
+							bind:this={focusHeading}
+							tabindex="-1"
+							class="min-w-0 py-1 text-2xl font-semibold wrap-anywhere"
+						>
+							{chosenIntention?.text ?? 'What will you focus on?'}
+						</h3>
+						{@render settingsButton()}
+					</div>
+					{#if chosenIntention}
+						<p class="mb-4 flex items-center gap-2 text-sm text-base-content/80">
+							<span
+								class="size-2.5 shrink-0 rounded-full"
+								style:background-color={chosenIntention.goalColor}
+								aria-hidden="true"
+							></span>
+							{chosenIntention.goalTitle}
+						</p>
+					{:else}
+						{#if timerState.intentions.length}
+							{@render workPicker(focusSelection, chooseFocus, "Choose from today's intentions")}
+						{/if}
+						{#if focusPlan?.today === timerState.day}
+							<FocusIntentionForm plan={focusPlan} disabled={pending} onSave={addFocusIntention} />
+						{/if}
+					{/if}
+					<div class="mt-4 flex flex-wrap items-center gap-2">
+						<button
+							type="button"
+							class="btn {breakSuggested ? '' : 'btn-primary'}"
+							disabled={pending || !chosenIntention}
+							onclick={() => start(mode, workMinutes)}
+						>
+							<Play class="size-4" aria-hidden="true" />
+							{startLabel}
+						</button>
+						<button
+							type="button"
+							class="btn {breakSuggested ? 'btn-primary' : 'btn-ghost'}"
+							disabled={pending}
+							onclick={() => start('break', breakMinutes)}
+						>
+							<Coffee class="size-4" aria-hidden="true" />
+							{breakLabel}
+						</button>
+					</div>
+					{#if chosenIntention}
+						<div class="mt-2 flex flex-wrap items-center">
+							{@render intentionActions(chosenIntention.id)}
+							<button
+								type="button"
+								class="btn btn-ghost btn-sm"
+								disabled={pending}
+								onclick={() => chooseFocus('')}>Choose another</button
+							>
+						</div>
+					{/if}
+					{#if !longBreakDue}
+						<details class="mt-2 text-sm text-base-content/75">
+							<summary class="w-fit py-1">Break options</summary>
+							<button
+								type="button"
+								class="btn btn-ghost btn-sm"
+								disabled={pending}
+								onclick={() => start('break', preferences.longBreakMinutes)}
+							>
+								Start long break · {preferences.longBreakMinutes}m
+							</button>
+						</details>
+					{/if}
+					{#if completion && last}
+						<div class="mt-3 flex flex-wrap items-center gap-x-2 text-sm">
+							<span>{completion}</span>
+							{#if last.kind !== 'break' && (last.intentionText || timerState.creditIntentions.length)}
+								<button
+									type="button"
+									class="btn btn-ghost btn-sm"
+									disabled={pending}
+									onclick={() => openAssignment(last)}
+								>
+									{last.intentionText ? 'Change intention' : 'Assign focus time'}
+								</button>
+							{/if}
+						</div>
+					{/if}
+				</div>
+			{:else if !loadError}
+				<p class="py-8 text-center text-sm text-base-content/75">Loading timer…</p>
 			{/if}
-		</div>
-		{#if active}
-			<div class="mt-2 h-1 overflow-hidden rounded-full bg-base-300" aria-hidden="true">
+			{#if timerState && timerState.totals.seconds > 0}
+				<p class="border-t border-base-300 pt-3 text-sm text-base-content/75">
+					{timerState.totals.pomodoros}
+					{timerState.totals.pomodoros === 1 ? 'Pomodoro' : 'Pomodoros'} · {Math.floor(
+						timerState.totals.seconds / 60
+					)} min recorded today
+				</p>
+			{/if}
+		{:else}
+			<div class="flex flex-wrap items-center justify-end gap-x-3 gap-y-1">
+				{#if active?.intentionText}
+					<p
+						class="max-w-64 min-w-0 truncate text-sm text-base-content/75"
+						title={active.intentionText}
+					>
+						{active.intentionText}
+					</p>
+				{:else if completion}
+					<p class="text-sm text-base-content/75">{completion}</p>
+				{/if}
 				<div
-					class="h-full rounded-full {active.kind === 'break' ? 'bg-secondary' : 'bg-primary'}"
-					style:width={`${(remaining / active.plannedSeconds) * 100}%`}
-				></div>
+					class="flex shrink-0 items-center gap-1 rounded-xl border border-base-300 bg-base-200/50"
+				>
+					<a
+						href="/today?view=focus"
+						class="flex h-10 items-center gap-2 rounded-lg px-2.5 hover:bg-base-200"
+						aria-label="Open Focus timer"
+						title="Open Focus timer"
+					>
+						<TimerIcon class="size-4" aria-hidden="true" />
+						{#if active}
+							<span
+								role="timer"
+								aria-label="Time remaining"
+								class="font-semibold tabular-nums"
+								class:text-primary={active.status === 'running'}>{formatClock(remaining)}</span
+							>
+						{:else}
+							<span class="font-semibold tabular-nums"
+								>{timerState ? formatClock(workMinutes * 60) : '–:––'}</span
+							>
+						{/if}
+					</a>
+					{#if active}
+						{@render activeControls(active, true)}
+					{:else if timerState}
+						<button
+							type="button"
+							class="btn btn-square {breakSuggested ? 'btn-ghost' : 'btn-primary'}"
+							aria-label={startLabel}
+							title={startLabel}
+							disabled={pending}
+							onclick={() => start(mode, workMinutes)}
+						>
+							<Play class="size-4" aria-hidden="true" />
+						</button>
+						{#if breakSuggested}
+							<button
+								type="button"
+								class="btn btn-square btn-primary"
+								aria-label={breakLabel}
+								title={breakLabel}
+								disabled={pending}
+								onclick={() => start('break', breakMinutes)}
+							>
+								<Coffee class="size-4" aria-hidden="true" />
+							</button>
+						{/if}
+						{@render settingsButton()}
+					{/if}
+				</div>
 			</div>
 		{/if}
-		{#if !timerState}
-			<p class="mt-2 text-sm">{loadError ? 'Timer unavailable.' : 'Loading timer…'}</p>
-		{:else if today && !active}
-			{#if justFinished && last}
-				<div class="mt-2 flex flex-wrap items-center gap-x-3 text-sm">
-					<p class="font-medium">
-						{last.kind === 'break'
-							? 'Break complete.'
-							: last.kind === 'pomodoro'
-								? 'Pomodoro complete.'
-								: 'Hourglass time saved.'}
-					</p>
-					{#if last.kind !== 'break' && (last.intentionText || timerState.creditIntentions.length)}
-						{#if last.intentionText}<span class="break-words text-base-content/75">
-								{last.intentionText}
-							</span>{/if}
-						<button
-							type="button"
-							class="btn btn-ghost btn-sm"
-							disabled={pending}
-							onclick={() => openAssignment(last)}
-						>
-							{last.intentionText ? 'Change intention' : 'Assign focus time'}
-						</button>
-					{/if}
-				</div>
-			{/if}
-			<form
-				class="mt-3 flex flex-wrap items-end gap-2"
-				onsubmit={(event) => {
-					event.preventDefault();
-					void start(mode, workMinutes);
-				}}
-			>
-				<label class="flex flex-col gap-1 text-sm">
-					Mode
-					<select
-						class="min-h-10 rounded-lg border border-base-300 bg-base-100 px-2"
-						bind:value={mode}
-						disabled={pending}
-					>
-						<option value="pomodoro">Pomodoro</option><option value="hourglass">Hourglass</option>
-					</select>
-				</label>
-				<label class="flex min-w-0 flex-1 basis-40 flex-col gap-1 text-sm sm:basis-64">
-					Work on
-					<select
-						class="min-h-10 w-full min-w-0 rounded-lg border border-base-300 bg-base-100 px-2"
-						value={selectedId}
-						onchange={(event) => {
-							if (focusView) focusSelection = event.currentTarget.value;
-							else selection = event.currentTarget.value;
-						}}
-						disabled={pending}
-					>
-						<option value="">{focusView ? 'Choose an intention' : 'Unassigned'}</option>
-						{#each timerState.intentions as intention (intention.id)}<option
-								value={String(intention.id)}
-							>
-								{intention.text} · {intention.goalTitle}
-							</option>{/each}
-					</select>
-				</label>
-				<div class="flex flex-wrap gap-2">
-					{#if breakSuggested}{@render takeBreak(true)}{/if}
-					<button
-						type="submit"
-						class="btn min-h-10 px-3 {breakSuggested ? '' : 'btn-primary'}"
-						disabled={pending || (focusView && !chosenIntention)}
-					>
-						Start {mode === 'pomodoro' ? 'Pomodoro' : 'hourglass'} · {workMinutes}m
-					</button>
-					{#if !breakSuggested}{@render takeBreak(false)}{/if}
-				</div>
-			</form>
-			<details class="mt-2 text-sm">
-				<summary class="w-fit rounded-sm py-1">Timer settings</summary>
-				<fieldset class="mt-2 flex flex-wrap gap-3" disabled={pending}>
-					{#each settings as { key, label, max } (key)}
-						<label class="flex flex-col gap-1">
-							{label}<input
-								class="input w-24 input-sm"
-								type="number"
-								min="1"
-								{max}
-								step="1"
-								bind:value={preferences[key]}
-								required
-							/>
-						</label>
-					{/each}
-				</fieldset>
-				<p class="mt-2 text-base-content/75">Settings save when you start a timer.</p>
-				<button
-					type="button"
-					class="btn mt-2 btn-ghost btn-sm"
-					disabled={pending}
-					onclick={() => start('break', preferences.longBreakMinutes)}
-				>
-					Start long break · {preferences.longBreakMinutes}m
-				</button>
-			</details>
-		{/if}
-		{#if today && timerState && timerState.recent.length > 0}
+		{#if focusView && timerState && timerState.recent.length > 0}
 			<details class="mt-3 text-sm">
 				<summary class="w-fit rounded-sm py-1">Today's sessions</summary>
 				<ul class="mt-2 space-y-2">
@@ -530,62 +741,59 @@
 		{#if error}<p role="alert" class="mt-2 text-sm text-error">{error}</p>{/if}
 		{#if loadError}<p role="alert" class="mt-2 text-sm">
 				{loadError}
-				<button type="button" class="underline" disabled={pending} onclick={refresh}>
-					Retry timer sync
-				</button>
+				<button type="button" class="underline" disabled={pending} onclick={refresh}
+					>Retry timer sync</button
+				>
 			</p>{/if}
 	</section>
 {/if}
-{#if today && focusView}
-	<section
-		aria-labelledby="{headingId}-intention"
-		class="rounded-xl border border-base-300 px-4 py-5 sm:px-6"
-	>
-		<h2
-			id="{headingId}-intention"
-			bind:this={focusHeading}
-			tabindex="-1"
-			class="text-xl font-semibold wrap-anywhere"
-		>
-			{chosenIntention?.text ?? 'What will you focus on?'}
-		</h2>
-		{#if chosenIntention}
-			<p class="mt-1 flex items-center gap-2 text-sm text-base-content/80">
-				<span
-					class="size-2.5 shrink-0 rounded-full"
-					style:background-color={chosenIntention.goalColor}
-					aria-hidden="true"
-				></span>
-				{chosenIntention.goalTitle}
-			</p>
-			<div class="mt-4 flex flex-wrap gap-2">
-				<button type="button" class="btn" onclick={() => finishFocus('done')} disabled={pending}>
-					Mark done
-				</button>
-				<button
-					type="button"
-					class="btn btn-ghost"
-					onclick={() => finishFocus('not_today')}
-					disabled={pending}
-				>
-					Not today
-				</button>
-			</div>
-		{:else if timerState?.intentions.length === 0}
-			<p class="mt-1 text-sm text-base-content/75">Return to Plan to add an intention.</p>
+
+<dialog bind:this={settingsDialog} class="modal" aria-labelledby="{headingId}-settings">
+	<form class="modal-box space-y-4" onsubmit={applySettings}>
+		<h2 id="{headingId}-settings" class="text-lg font-bold">Timer settings</h2>
+		<label class="flex flex-col gap-1.5 text-sm">
+			Mode
+			<select
+				class="min-h-10 rounded-lg border border-base-300 bg-base-100 px-2"
+				bind:value={draftSettings.mode}
+			>
+				<option value="pomodoro">Pomodoro</option>
+				<option value="hourglass">Hourglass</option>
+			</select>
+		</label>
+		{#if !focusView}
+			{@render workPicker(
+				draftSettings.selection ?? firstIntentionId,
+				(value) => (draftSettings.selection = value),
+				'Unassigned'
+			)}
 		{/if}
-	</section>
-{/if}
-{#snippet takeBreak(primary: boolean)}
-	<button
-		type="button"
-		class="btn min-h-10 px-3 {primary ? 'btn-primary' : 'btn-ghost'}"
-		disabled={pending}
-		onclick={() => start('break', breakMinutes)}
-	>
-		Take {longBreakDue ? 'long ' : ''}break · {breakMinutes}m
-	</button>
-{/snippet}
+		<fieldset class="grid grid-cols-2 gap-x-3 gap-y-2 border-t border-base-300">
+			<legend class="mb-2 pe-2 text-sm font-medium">Durations</legend>
+			{#each settings as { key, label, max } (key)}
+				<label class="flex min-w-0 flex-col gap-1 text-sm">
+					{label}
+					<input
+						type="number"
+						class="input w-full input-sm"
+						min="1"
+						{max}
+						step="1"
+						bind:value={draftSettings.preferences[key]}
+						required
+					/>
+				</label>
+			{/each}
+		</fieldset>
+		<p class="text-sm text-base-content/75">Durations are saved when you start a timer.</p>
+		<div class="modal-action">
+			<button type="button" class="btn btn-ghost" onclick={() => settingsDialog.close()}
+				>Cancel</button
+			>
+			<button type="submit" class="btn btn-primary">Apply</button>
+		</div>
+	</form>
+</dialog>
 <dialog bind:this={cancelDialog} class="modal" aria-labelledby="{headingId}-cancel">
 	<div class="modal-box">
 		<h2 id="{headingId}-cancel" class="text-lg font-bold">Cancel this Pomodoro?</h2>
