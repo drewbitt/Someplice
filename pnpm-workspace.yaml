@@ -13,8 +13,6 @@ lockfile:
   includeResolutionSettings: true
 
 permissions:
-  lefthook:
-    build: true
   '@trpc/client':
     skills: false
   '@trpc/server':

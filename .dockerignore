@@ -22,5 +22,4 @@ coverage
 .vscode
 tests
 README.md
-lefthook.yml
-commitlint.config.js
+.vite-hooks

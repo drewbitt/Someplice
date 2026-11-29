@@ -1,0 +1,6 @@
+vp staged
+
+staged_sources=$(git diff --cached --name-only --diff-filter=ACMR -- '*.ts' '*.svelte')
+if [ -n "$staged_sources" ]; then
+	vp test --run --silent
+fi

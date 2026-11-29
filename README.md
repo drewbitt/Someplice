@@ -55,6 +55,8 @@ pnpm dev
 
 For a production server without Docker, run `pnpm build`, then `NODE_ENV=production pnpm exec node build/index.js`.
 
+Run `pnpm db:reset` to recreate the local development database and `pnpm db:seed` to add sample data.
+
 See [package.json](package.json) for available scripts and [CI](.github/workflows/test.yml) for validation.
 
 ## License

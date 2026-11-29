@@ -22,6 +22,9 @@ export default defineConfig({
 		svelte: true,
 		ignorePatterns: ['*.md', 'pnpm-lock.yaml', 'src/lib/types/data.d.ts']
 	},
+	staged: {
+		'*': 'vp fmt --no-error-on-unmatched-pattern'
+	},
 	plugins: lazyPlugins(async () => {
 		const [{ default: tailwindcss }, { sveltekit }, { default: nodeAdapter }, { default: Icons }] =
 			await Promise.all([
