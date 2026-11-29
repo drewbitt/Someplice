@@ -11,6 +11,14 @@ export interface JourneyWindow {
 	outcomes: inferRouterOutputs<typeof outcomes>['list'];
 	verdicts: inferRouterOutputs<typeof outcomes>['verdictsByOutcomeIds'];
 	completedPriorities: inferRouterOutputs<typeof priorities>['listCompleted'];
+	focusByDate: Record<string, JourneyFocusSession[]>;
+}
+
+export interface JourneyFocusSession {
+	id: string;
+	kind: 'pomodoro' | 'hourglass';
+	intentionText: string | null;
+	elapsedSeconds: number;
 }
 
 type JourneyRows = Omit<JourneyWindow, 'goalsByDate'>;
@@ -22,6 +30,7 @@ export function journeyDates(window: Omit<JourneyRows, 'verdicts'>): string[] {
 				.filter(([, intentions]) => intentions.length > 0)
 				.map(([date]) => date),
 			...window.outcomes.map((outcome) => outcome.date),
+			...Object.keys(window.focusByDate),
 			...window.completedPriorities.flatMap((priority) =>
 				priority.completedAt ? [priority.completedAt.slice(0, 10)] : []
 			)
@@ -78,6 +87,9 @@ export function omitWindowDays(window: JourneyWindow, dates: Set<string>): Journ
 		goalsByDate: Object.fromEntries(
 			Object.entries(window.goalsByDate).filter(([date]) => !dates.has(date))
 		),
+		focusByDate: Object.fromEntries(
+			Object.entries(window.focusByDate).filter(([date]) => !dates.has(date))
+		),
 		outcomes: window.outcomes.filter((outcome) => !dates.has(outcome.date)),
 		verdicts: window.verdicts.filter((verdict) => !outcomeIds.has(verdict.outcomeId)),
 		completedPriorities: window.completedPriorities.filter(
@@ -91,6 +103,7 @@ export function mergeWindows(base: JourneyWindow, fresh: JourneyWindow): Journey
 	return {
 		intentionsByDate: { ...remaining.intentionsByDate, ...fresh.intentionsByDate },
 		goalsByDate: { ...remaining.goalsByDate, ...fresh.goalsByDate },
+		focusByDate: { ...remaining.focusByDate, ...fresh.focusByDate },
 		outcomes: [...remaining.outcomes, ...fresh.outcomes],
 		verdicts: [...remaining.verdicts, ...fresh.verdicts],
 		completedPriorities: [...remaining.completedPriorities, ...fresh.completedPriorities]

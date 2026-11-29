@@ -7,8 +7,8 @@
 	let numIntentions = $derived(intentions.length);
 </script>
 
-<div class="my-5 ml-5" aria-label="List of Intentions for the day">
-	<h3 class="mb-3 text-xl font-bold">
+<div class="mx-4 my-2 min-w-0 sm:mx-5" aria-label="List of Intentions for the day">
+	<h3 class="mb-3 text-lg font-semibold">
 		{numIntentions}
 		{numIntentions === 1 ? 'intention' : 'intentions'}
 	</h3>
@@ -17,7 +17,7 @@
 			<div class="flex">
 				<span
 					style="--goal-color: {goalColorForIntention(intention, goals)}"
-					class="goal-text me-1 text-lg {intention.status === 'not_today'
+					class="goal-text me-1 wrap-anywhere {intention.status === 'not_today'
 						? 'italic opacity-60'
 						: ''}"
 				>

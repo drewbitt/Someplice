@@ -3,10 +3,10 @@ import type { PageServerLoad } from './$types';
 
 export const load = ((event) =>
 	trpcLoad(event, async (caller) => {
-		const [{ window, oldestLoadedDate }, priorities, goals] = await Promise.all([
+		const [{ window, oldestLoadedDate, hasMore }, priorities, goals] = await Promise.all([
 			caller.journey.page(),
 			caller.priorities.list({ activeOnly: true }),
 			caller.goals.list(1)
 		]);
-		return { ...window, oldestLoadedDate, priorities, goals };
+		return { ...window, oldestLoadedDate, hasMore, priorities, goals };
 	})) satisfies PageServerLoad;
