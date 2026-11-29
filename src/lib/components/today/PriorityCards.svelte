@@ -25,12 +25,13 @@
 	};
 </script>
 
-<div class="flex flex-wrap gap-2" aria-label="Top priorities">
+<div class="flex flex-wrap gap-2" role="group" aria-label="Top priorities">
 	{#each goals as goal (goal.id)}
 		{@const priority = priorityForGoal(goal.id)}
 		<button
 			class="priority-card flex items-center gap-1 rounded-md border-2 px-3 py-1.5 font-semibold goal-text"
 			style="border-color: {goal.color}; --goal-color: {goal.color}"
+			aria-label={priority ? undefined : `Set top priority for goal ${goal.orderNumber}`}
 			onclick={() => openModal(goal)}
 		>
 			<span class="font-mono text-xl">{goal.orderNumber}</span>
@@ -38,7 +39,7 @@
 			{#if priority}
 				<span class="max-w-60 truncate">{priority.text}</span>
 			{:else}
-				<span aria-label="Set top priority for goal {goal.orderNumber}">+</span>
+				<span>+</span>
 			{/if}
 		</button>
 	{/each}

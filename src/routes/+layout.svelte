@@ -9,8 +9,9 @@
 	import { page } from '$app/state';
 	import FocusTimer from '#lib/components/FocusTimer.svelte';
 	import { focusCreditsContext, type FocusCredits } from '#lib/focus.js';
+	import type { LayoutProps } from './$types';
 
-	let { children, data } = $props();
+	let { children, data }: LayoutProps = $props();
 	const today = $derived(page.url.pathname === '/today');
 	const focusView = $derived(today && page.url.searchParams.get('view') === 'focus');
 	let focusCredits = $state<FocusCredits>();

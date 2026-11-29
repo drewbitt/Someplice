@@ -56,13 +56,8 @@
 			automerge: false
 		},
 		{
-			// Review the compiler and lint parser together when their peers change.
-			matchPackageNames: [
-				'typescript',
-				'@typescript/typescript6',
-				'@typescript-eslint/parser',
-				'svelte-check'
-			],
+			// Review TypeScript and Svelte diagnostics together when their peers change.
+			matchPackageNames: ['typescript', '@typescript/typescript6', 'svelte-check'],
 			matchUpdateTypes: ['minor', 'patch', 'pin', 'digest'],
 			groupName: 'TypeScript tooling',
 			groupSlug: 'typescript-tooling',

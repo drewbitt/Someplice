@@ -1,10 +1,8 @@
-import nodeAdapter from '@sveltejs/adapter-node';
-import { vitePreprocess } from '@sveltejs/vite-plugin-svelte';
-import { sveltekit } from '@sveltejs/kit/vite';
-import tailwindcss from '@tailwindcss/vite';
-import Icons from 'unplugin-icons/vite';
+import { resolve } from 'node:path';
 import { playwright } from 'vite-plus/test/browser-playwright';
 import { defineConfig, lazyPlugins } from 'vite-plus';
+
+const browserTests = 'src/**/*.browser.test.ts';
 
 export default defineConfig({
 	lint: {
@@ -24,46 +22,51 @@ export default defineConfig({
 		svelte: true,
 		ignorePatterns: ['*.md', 'pnpm-lock.yaml', 'src/lib/types/data.d.ts']
 	},
-	plugins: lazyPlugins(() => [
-		tailwindcss(),
-		sveltekit({
-			preprocess: vitePreprocess(),
-			adapter: nodeAdapter(),
-			output: { linkHeaderPreload: true }
-		}),
+	plugins: lazyPlugins(async () => {
+		const [{ default: tailwindcss }, { sveltekit }, { default: nodeAdapter }, { default: Icons }] =
+			await Promise.all([
+				import('@tailwindcss/vite'),
+				import('@sveltejs/kit/vite'),
+				import('@sveltejs/adapter-node'),
+				import('unplugin-icons/vite')
+			]);
 
-		Icons({
-			compiler: 'svelte'
-		})
-	]),
+		return [
+			tailwindcss(),
+			sveltekit({
+				adapter: nodeAdapter(),
+				output: { linkHeaderPreload: true }
+			}),
+			Icons({ compiler: 'svelte' })
+		];
+	}),
 	test: {
 		projects: [
 			{
-				extends: true,
 				test: {
 					name: 'unit',
 					include: ['src/**/*.{test,spec}.{js,ts}'],
-					exclude: ['src/**/*.browser.test.ts']
+					exclude: [browserTests]
 				}
 			},
-			...(['chromium', 'firefox', 'webkit'] as const).map((browser) => ({
-				extends: true,
+			{
 				test: {
-					name: `browser-${browser}`,
-					include: ['src/**/*.browser.test.ts'],
+					include: [browserTests],
 					setupFiles: ['vitest-browser-svelte'],
 					browser: {
 						enabled: true,
 						headless: true,
 						provider: playwright(),
-						trace: {
-							mode: 'retain-on-failure' as const,
-							tracesDir: `test-results/vitest/${browser}`
-						},
-						instances: [{ browser }]
+						trace: { mode: 'retain-on-failure', tracesDir: 'test-results/vitest' },
+						instances: (['chromium', 'firefox', 'webkit'] as const).map((browser) => ({
+							browser,
+							name: `browser-${browser}`,
+							// Vitest 5.1.1 can overwrite failure screenshots across instances.
+							attachmentsDir: resolve(import.meta.dirname, 'test-results/vitest', browser)
+						}))
 					}
 				}
-			}))
+			}
 		],
 		reporters: [['default', { summary: false }]],
 		env: {

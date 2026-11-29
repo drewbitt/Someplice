@@ -1,14 +1,14 @@
 <script lang="ts">
 	let {
 		showModal = $bindable(),
-		actionConfirmed = $bindable(),
+		onconfirm,
 		title,
 		message,
 		action,
 		actionButtonClass
 	}: {
 		showModal: boolean;
-		actionConfirmed: boolean;
+		onconfirm: () => Promise<void> | void;
 		title: string;
 		message: string;
 		action: string;
@@ -21,9 +21,6 @@
 	$effect(() => {
 		if (dialog) {
 			if (showModal) {
-				// Re-opening must clear the previous confirm so a failed action
-				// that reopens the modal can't fire without a fresh click.
-				actionConfirmed = false;
 				returnFocus = document.activeElement as HTMLElement | null;
 				dialog.showModal();
 			} else {
@@ -63,9 +60,10 @@
 			<button
 				class={actionButtonClass}
 				onclick={() => {
-					actionConfirmed = true;
+					if (!showModal) return;
 					showModal = false;
 					restoreFocus();
+					void onconfirm();
 				}}
 			>
 				{action}

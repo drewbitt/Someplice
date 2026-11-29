@@ -16,7 +16,7 @@ import type { DB } from '#lib/types/data.js';
 import { procedure, t } from '../t.js';
 
 const minutes = z.number().int().min(1).max(MAX_FOCUS_MINUTES);
-export const TimerPreferences = z.object({
+const TimerPreferences = z.object({
 	workMinutes: minutes.default(FOCUS_DEFAULTS.workMinutes),
 	hourglassMinutes: minutes.default(FOCUS_DEFAULTS.hourglassMinutes),
 	shortBreakMinutes: minutes.default(FOCUS_DEFAULTS.shortBreakMinutes),

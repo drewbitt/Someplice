@@ -8,7 +8,7 @@ import type { Priorities } from '#lib/types/data.js';
 import { adjustToUTCStartAndEndOfDay } from '#lib/utils/index.js';
 import { configuredZoneNow } from '#lib/db/queries.js';
 
-export const PrioritySchema = z.object({
+const PrioritySchema = z.object({
 	id: z.number().nullable(),
 	goalId: z.number(),
 	text: z.string(),
