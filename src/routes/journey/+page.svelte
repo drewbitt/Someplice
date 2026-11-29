@@ -2,6 +2,7 @@
 	import JourneyDayBox from '#lib/components/journey/JourneyDayBox.svelte';
 	import GoalBadges from '#lib/components/today/GoalBadges.svelte';
 	import type { PageServerData } from './$types';
+	import { invalidate } from '$app/navigation';
 	import { trpc } from '#lib/trpc/client.js';
 	import {
 		journeyDates,
@@ -96,8 +97,11 @@
 
 	async function refreshDay(dateKey: string) {
 		try {
+			if (dateKey >= data.oldestLoadedDate) {
+				await invalidate('app:journey');
+				return;
+			}
 			const window = await trpc().journey.day.query(dateKey);
-
 			window.intentionsByDate[dateKey] ??= [];
 			mergeWindow(window);
 		} catch (error) {

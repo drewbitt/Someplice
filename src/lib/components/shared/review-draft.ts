@@ -36,6 +36,16 @@ export function updateOutcomeDraft(
 	return updated.map((row, index) => ({ ...row, orderNumber: maxOrderNumber + 1 + index }));
 }
 
+export function stageReviewStatus(
+	statuses: Map<number, IntentionStatus>,
+	saved: Intention | undefined,
+	next: IntentionStatus
+) {
+	if (saved?.id == null) return;
+	if (saved.status === next) statuses.delete(saved.id);
+	else statuses.set(saved.id, next);
+}
+
 export function reviewPayload(
 	date: string,
 	newIntentions: NewOutcome[],

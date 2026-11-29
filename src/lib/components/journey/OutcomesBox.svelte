@@ -10,13 +10,13 @@
 	import ReviewGoalBox from '../goals/review-outcomes/ReviewGoalBox.svelte';
 	import PriorityModal from '../shared/PriorityModal.svelte';
 	import { journeyPageErrorStore } from '#lib/stores/errors.svelte.js';
-	import { refreshAll } from '$app/navigation';
 	import { trpc } from '#lib/trpc/client.js';
 	import { SvelteMap } from 'svelte/reactivity';
 
 	import {
 		guardReviewDraft,
 		reviewPayload,
+		stageReviewStatus,
 		updateOutcomeDraft,
 		type VerdictEdit
 	} from '../shared/review-draft.js';
@@ -31,15 +31,13 @@
 		onPrioritiesChanged
 
 		// Day date as ISO midnight; used when the day has no intentions to take it from.
-		// Called after a write so extras-supplied days can be re-fetched;
-		// refreshAll alone only refreshes server-loaded data.
 	}: {
 		goals: Goal[];
 		intentions: Intention[];
 		verdicts?: OutcomeVerdict[];
 		priorities?: Priority[];
 		date?: string;
-		onDayChanged?: () => void | Promise<void>;
+		onDayChanged: () => Promise<void>;
 		onPrioritiesChanged: (priorities: Priority[]) => void;
 	} = $props();
 
@@ -111,9 +109,10 @@
 	};
 
 	const handleCheckboxClicked = ({ intentionId }: { intentionId: number | null }) => {
-		const intention = displayIntentions.find((row) => row.id === intentionId);
-		if (intentionId === null || !intention) return;
-		statusOverrides.set(intentionId, intention.status === 'done' ? 'pending' : 'done');
+		const saved = intentions.find((row) => row.id === intentionId);
+		if (saved?.id == null) return;
+		const current = statusOverrides.get(saved.id) ?? saved.status;
+		stageReviewStatus(statusOverrides, saved, current === 'done' ? 'pending' : 'done');
 		showSaveButton = true;
 	};
 
@@ -129,8 +128,7 @@
 			newIntentionsToInsert = [];
 			verdictEdits.clear();
 			statusOverrides.clear();
-			await refreshAll();
-			await onDayChanged?.();
+			await onDayChanged();
 		} catch (error) {
 			if (error instanceof Error) {
 				journeyPageErrorStore.setError(error.message);
@@ -151,12 +149,11 @@
 		const { intention } = detail;
 		if (intention.id === null) return;
 		const next = intention.status === 'not_today' ? 'pending' : 'not_today';
-		const stored = intentions.find((i) => i.id === intention.id);
-		if (stored && stored.status === next) {
-			statusOverrides.delete(intention.id);
-		} else {
-			statusOverrides.set(intention.id, next);
-		}
+		stageReviewStatus(
+			statusOverrides,
+			intentions.find((row) => row.id === intention.id),
+			next
+		);
 		showSaveButton = true;
 	};
 </script>

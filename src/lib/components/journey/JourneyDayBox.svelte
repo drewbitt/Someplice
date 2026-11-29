@@ -35,9 +35,7 @@
 		priorities?: Priority[];
 		completedPriorities?: Priority[];
 		focusSessions?: JourneyFocusSession[];
-		// Called after an in-box write (saveReview, not_today) so the page can
-		// re-fetch days that live in client-side extras state.
-		onDayChanged?: () => void | Promise<void>;
+		onDayChanged: () => Promise<void>;
 		onPrioritiesChanged: (priorities: Priority[]) => void;
 	} = $props();
 

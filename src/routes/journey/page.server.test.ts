@@ -6,7 +6,7 @@ import type { Kysely } from 'kysely';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vite-plus/test';
 import { load } from './+page.server';
 
-const event = {} as Parameters<typeof load>[0];
+const event = { depends: vi.fn() } as unknown as Parameters<typeof load>[0];
 
 describe('Journey server load', () => {
 	let db: Kysely<DB>;

@@ -19,6 +19,7 @@
 	import {
 		guardReviewDraft,
 		reviewPayload,
+		stageReviewStatus,
 		updateOutcomeDraft,
 		type VerdictEdit
 	} from '../../shared/review-draft.js';
@@ -135,9 +136,10 @@
 	};
 
 	const handleCheckboxClicked = ({ intentionId }: { intentionId: number | null }) => {
-		const intention = displayIntentions.find((row) => row.id === intentionId);
-		if (intentionId === null || !intention) return;
-		statusOverrides.set(intentionId, intention.status === 'done' ? 'pending' : 'done');
+		const saved = intentionsOnDate.find((row) => row.id === intentionId);
+		if (saved?.id == null) return;
+		const current = statusOverrides.get(saved.id) ?? saved.status;
+		stageReviewStatus(statusOverrides, saved, current === 'done' ? 'pending' : 'done');
 	};
 
 	const handleSaveReview = async () => {
@@ -203,12 +205,11 @@
 		const { intention } = detail;
 		if (intention.id === null) return;
 		const next = intention.status === 'not_today' ? 'pending' : 'not_today';
-		const stored = intentionsOnDate.find((i) => i.id === intention.id);
-		if (stored && stored.status === next) {
-			statusOverrides.delete(intention.id);
-		} else {
-			statusOverrides.set(intention.id, next);
-		}
+		stageReviewStatus(
+			statusOverrides,
+			intentionsOnDate.find((row) => row.id === intention.id),
+			next
+		);
 	};
 
 	let darkMode = $derived(theme.current === 'dark');

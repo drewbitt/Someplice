@@ -19,9 +19,14 @@ export const api = {
 	setCompletion: vi.fn(),
 	reorder: vi.fn(),
 	updateIntentions: vi.fn(),
-	refresh: vi.fn()
+	refresh: vi.fn(),
+	invalidate: vi.fn()
 };
-export const navigation = { refreshAll: api.refresh, beforeNavigate: vi.fn() };
+export const navigation = {
+	refreshAll: api.refresh,
+	invalidate: api.invalidate,
+	beforeNavigate: vi.fn()
+};
 export const client = {
 	goal_logs: { getAllForGoal: { query: api.goalLogs } },
 	journey: { page: { query: api.journeyPage }, day: { query: api.journeyDay } },
@@ -82,4 +87,5 @@ beforeEach(() => {
 	api.saveReview.mockResolvedValue({ id: 1 });
 	api.savePriority.mockResolvedValue({ id: 1 });
 	api.refresh.mockResolvedValue(undefined);
+	api.invalidate.mockResolvedValue(undefined);
 });
