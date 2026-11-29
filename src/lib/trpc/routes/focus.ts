@@ -42,7 +42,8 @@ async function reconcile(db: Kysely<DB>, now: number) {
 	const active = await db
 		.selectFrom('focus_sessions')
 		.selectAll()
-		.where('status', 'in', ['running', 'paused'])
+		// Match the partial index predicate so SQLite can use it for an idle lookup.
+		.where(sql<boolean>`status IN ('running', 'paused')`)
 		.executeTakeFirst();
 	if (active?.status !== 'running' || elapsedSeconds(active, now) < active.plannedSeconds) {
 		return active ?? null;
@@ -164,18 +165,13 @@ export const focus = t.router({
 				.transaction()
 				.execute(async (db) => {
 					const now = Date.now();
-					await reconcile(db, now);
+					const active = await reconcile(db, now);
 					const existing = await db
 						.selectFrom('focus_sessions')
 						.select('id')
 						.where('id', '=', input.id)
 						.executeTakeFirst();
 					if (existing) return snapshot(db, now); // retry after a lost response
-					const active = await db
-						.selectFrom('focus_sessions')
-						.select('id')
-						.where('status', 'in', ['running', 'paused'])
-						.executeTakeFirst();
 					if (active) throw conflict();
 					const day = dateKeyInZone(await getConfiguredTimeZone(db), new Date(now));
 					let intentionText: string | null = null;
