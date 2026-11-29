@@ -85,6 +85,12 @@
 	);
 	let firstIntentionId = $derived(String(timerState?.intentions[0]?.id ?? ''));
 	let planSelection = $derived(selection ?? firstIntentionId);
+	let planIntention = $derived(
+		timerState?.intentions.find(({ id }) => String(id) === planSelection)
+	);
+	let planStartTarget = $derived(
+		planIntention ? `Work on ${planIntention.text} · ${planIntention.goalTitle}` : 'Unassigned work'
+	);
 	let selectedId = $derived(focusView ? focusSelection : planSelection);
 	let chosenIntention = $derived(
 		timerState?.intentions.find(({ id }) => String(id) === focusSelection)
@@ -533,17 +539,14 @@
 				</div>
 			{:else if timerState}
 				<div class="mx-auto max-w-lg pt-2 pb-6">
-					<div class="mb-3 flex items-start justify-between gap-2">
-						<h3
-							id="{headingId}-intention"
-							bind:this={focusHeading}
-							tabindex="-1"
-							class="min-w-0 py-1 text-2xl font-semibold wrap-anywhere"
-						>
-							{chosenIntention?.text ?? 'What will you focus on?'}
-						</h3>
-						{@render settingsButton()}
-					</div>
+					<h3
+						id="{headingId}-intention"
+						bind:this={focusHeading}
+						tabindex="-1"
+						class="mb-3 py-1 text-2xl font-semibold wrap-anywhere"
+					>
+						{chosenIntention?.text ?? 'What will you focus on?'}
+					</h3>
 					{#if chosenIntention}
 						<p class="mb-4 flex items-center gap-2 text-sm text-base-content/80">
 							<span
@@ -562,15 +565,17 @@
 						{/if}
 					{/if}
 					<div class="mt-4 flex flex-wrap items-center gap-2">
-						<button
-							type="button"
-							class="btn {breakSuggested ? '' : 'btn-primary'}"
-							disabled={pending || !chosenIntention}
-							onclick={() => start(mode, workMinutes)}
-						>
-							<Play class="size-4" aria-hidden="true" />
-							{startLabel}
-						</button>
+						{#if chosenIntention}
+							<button
+								type="button"
+								class="btn {breakSuggested ? '' : 'btn-primary'}"
+								disabled={pending}
+								onclick={() => start(mode, workMinutes)}
+							>
+								<Play class="size-4" aria-hidden="true" />
+								{startLabel}
+							</button>
+						{/if}
 						<button
 							type="button"
 							class="btn {breakSuggested ? 'btn-primary' : 'btn-ghost'}"
@@ -580,6 +585,9 @@
 							<Coffee class="size-4" aria-hidden="true" />
 							{breakLabel}
 						</button>
+						<div class="ms-auto">
+							{@render settingsButton()}
+						</div>
 					</div>
 					{#if chosenIntention}
 						<div class="mt-2 flex flex-wrap items-center">
@@ -633,7 +641,11 @@
 				</p>
 			{/if}
 		{:else}
-			<div class="flex flex-wrap items-center justify-end gap-x-3 gap-y-1">
+			<div
+				class="flex items-center justify-end gap-x-3 gap-y-1 {active
+					? ''
+					: 'max-[375px]:flex-wrap'}"
+			>
 				{#if active?.intentionText}
 					<p
 						class="max-w-64 min-w-0 truncate text-sm text-base-content/75"
@@ -641,8 +653,19 @@
 					>
 						{active.intentionText}
 					</p>
-				{:else if completion}
-					<p class="text-sm text-base-content/75">{completion}</p>
+				{:else if timerState && !active}
+					<div
+						class="max-w-64 min-w-0 text-right text-sm text-base-content/75 max-[375px]:max-w-full max-[375px]:basis-full"
+					>
+						<p
+							id="{headingId}-work-target"
+							class="line-clamp-2 wrap-anywhere"
+							title={planStartTarget}
+						>
+							{planStartTarget}
+						</p>
+						{#if completion}<p>{completion}</p>{/if}
+					</div>
 				{/if}
 				<div
 					class="flex shrink-0 items-center gap-1 rounded-xl border border-base-300 bg-base-200/50"
@@ -653,13 +676,15 @@
 						aria-label="Open Focus timer"
 						title="Open Focus timer"
 					>
-						<TimerIcon class="size-4" aria-hidden="true" />
+						<TimerIcon
+							class="size-4 {active?.status === 'running' ? 'text-primary' : ''}"
+							aria-hidden="true"
+						/>
 						{#if active}
 							<span
 								role="timer"
 								aria-label="Time remaining"
-								class="font-semibold tabular-nums"
-								class:text-primary={active.status === 'running'}>{formatClock(remaining)}</span
+								class="font-semibold text-base-content tabular-nums">{formatClock(remaining)}</span
 							>
 						{:else}
 							<span class="font-semibold tabular-nums"
@@ -674,6 +699,7 @@
 							type="button"
 							class="btn btn-square {breakSuggested ? 'btn-ghost' : 'btn-primary'}"
 							aria-label={startLabel}
+							aria-describedby="{headingId}-work-target"
 							title={startLabel}
 							disabled={pending}
 							onclick={() => start(mode, workMinutes)}

@@ -74,6 +74,9 @@ test('starts the selected intention and prevents duplicate submissions while sav
 	await screen.getByRole('button', { name: 'Timer settings' }).click();
 	await screen.getByRole('combobox', { name: 'Work on' }).selectOptions('2');
 	await screen.getByRole('button', { name: 'Apply' }).click();
+	await expect
+		.element(screen.getByText('Work on Draft proposal · Work', { exact: true }))
+		.toBeVisible();
 	await screen.getByRole('button', { name: 'Start Pomodoro · 25m' }).click();
 	await expect.element(screen.getByRole('button', { name: 'Start Pomodoro · 25m' })).toBeDisabled();
 	expect(api.start.mutate).toHaveBeenCalledExactlyOnceWith(
@@ -219,6 +222,7 @@ test('uses editable durations, unassigned work and the long break suggestion', a
 	await screen.getByRole('spinbutton', { name: 'Hourglass minutes' }).fill('12');
 	await screen.getByRole('spinbutton', { name: 'Pomodoros per long break' }).fill('3');
 	await screen.getByRole('button', { name: 'Apply' }).click();
+	await expect.element(screen.getByText('Unassigned work', { exact: true })).toBeVisible();
 	await screen.getByRole('button', { name: 'Start Hourglass · 12m' }).click();
 	expect(api.start.mutate).toHaveBeenCalledWith(
 		expect.objectContaining({

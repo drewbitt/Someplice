@@ -26,8 +26,8 @@
 	let isDark = $derived(theme.current === 'dark');
 </script>
 
-<nav class="flex h-full w-full items-center justify-between px-5">
-	<div class="flex items-center gap-6">
+<nav class="flex h-full w-full items-center justify-between px-5 max-[375px]:px-3">
+	<div class="flex items-center gap-6 max-[375px]:gap-3">
 		<a href="/" class="flex items-center gap-2 no-underline">
 			<img
 				src={logo}
@@ -38,7 +38,7 @@
 			/>
 			<span translate="no" class="hidden text-xl text-blue-500 sm:block">Someplice</span>
 		</a>
-		<ul class="menu menu-horizontal flex gap-1 p-0">
+		<ul class="menu menu-horizontal flex gap-1 p-0 max-[375px]:flex-nowrap">
 			<li>
 				<a
 					href="/today"

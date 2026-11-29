@@ -20,7 +20,27 @@ test('Pomodoro survives navigation/reload and reconciles expiration across tabs 
 	page,
 	context
 }) => {
+	await page.setViewportSize({ width: 320, height: 720 });
 	await page.goto('/today');
+	const nav = page.getByRole('banner').getByRole('navigation');
+	await expect(nav.getByRole('link', { name: 'Journey' })).toBeVisible();
+	expect(
+		await nav.evaluate((menu) => {
+			const { top, bottom, left, right } = menu.getBoundingClientRect();
+			return [...menu.querySelectorAll('a')].every((link) => {
+				const bounds = link.getBoundingClientRect();
+				return (
+					bounds.top >= top &&
+					bounds.bottom <= bottom &&
+					bounds.left >= left &&
+					bounds.right <= right
+				);
+			});
+		})
+	).toBe(true);
+	await expect(
+		page.getByRole('button', { name: 'Start Pomodoro · 25m' })
+	).toHaveAccessibleDescription('Work on Read a chapter · Read');
 	await expect(page.getByRole('combobox', { name: 'Work on' })).toHaveCount(0);
 	await page.getByRole('button', { name: 'Timer settings' }).click();
 	await expect(page.getByRole('combobox', { name: 'Work on' })).toHaveValue('1');
@@ -87,7 +107,8 @@ test('Pomodoro survives navigation/reload and reconciles expiration across tabs 
 	await other.getByText("Today's sessions", { exact: true }).click();
 	await expect(other.getByRole('button', { name: 'Change intention' })).toBeVisible();
 	await other.getByRole('button', { name: 'Skip break' }).click();
-	await expect(other.getByRole('button', { name: 'Start Pomodoro · 1m' })).toBeVisible();
+	await other.getByRole('combobox', { name: 'Work on' }).selectOption('1');
+	await expect(other.getByRole('button', { name: 'Start Pomodoro · 1m' })).toBeEnabled();
 	await other.close();
 });
 
@@ -122,7 +143,8 @@ test('hourglass saves partial time, excludes its pause and restores persisted pr
 	await page.getByRole('button', { name: 'Timer settings' }).click();
 	await page.getByRole('combobox', { name: 'Mode' }).selectOption('hourglass');
 	await page.getByRole('button', { name: 'Apply' }).click();
-	await expect(page.getByRole('button', { name: 'Start Hourglass · 12m' })).toBeVisible();
+	await page.getByRole('combobox', { name: 'Work on' }).selectOption('1');
+	await expect(page.getByRole('button', { name: 'Start Hourglass · 12m' })).toBeEnabled();
 	await page.getByText("Today's sessions", { exact: true }).click();
 	await expect(page.getByRole('region', { name: 'Focus timer' }).getByRole('list')).toHaveText(
 		/Read a chapter.*Hourglass.*02:0/
@@ -147,10 +169,12 @@ test('Focus starts with an explicit choice and returns to it after completing or
 	const picker = page.getByRole('combobox', { name: 'Work on' });
 	const start = page.getByRole('button', { name: 'Start Pomodoro · 25m' });
 	await expect(picker).toHaveValue('');
-	await expect(start).toBeDisabled();
+	await expect(start).toHaveCount(0);
 	await picker.selectOption('2');
-	await expect(page.getByRole('heading', { name: 'Write a summary' })).toBeVisible();
-	await start.click();
+	await expect(page.getByRole('heading', { name: 'Write a summary' })).toBeFocused();
+	await page.keyboard.press('Tab');
+	await expect(start).toBeFocused();
+	await page.keyboard.press('Enter');
 	await expect(page.getByRole('timer')).toBeVisible();
 	await page.getByRole('button', { name: 'Mark done' }).click();
 	await expect(page.getByRole('button', { name: 'Mark done' })).toHaveCount(0);
