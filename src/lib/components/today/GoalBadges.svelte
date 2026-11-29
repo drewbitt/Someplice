@@ -8,7 +8,7 @@
 <div class="flex flex-wrap items-center gap-2">
 	{#each goals as goal (goal.id)}
 		<span
-			class="badge border-base-300 max-w-60 border px-4"
+			class="badge max-w-60 border border-base-300 px-4"
 			style="background-color: {goal.color}; color: {readableTextColor(goal.color)}"
 			title={goal.title}
 		>

@@ -37,9 +37,6 @@ jobs:
       - name: Check types and Svelte components
         run: pnpm check
 
-      - name: Check types with tsgo
-        run: pnpm run check:tsgo
-
       - name: Lint
         run: pnpm lint
 
@@ -98,7 +95,7 @@ jobs:
           pnpm exec playwright install --with-deps --only-shell "$BROWSER"
 
       - name: Run Vitest browser tests
-        run: pnpm exec vitest run --project "browser-$BROWSER"
+        run: pnpm exec vp test --run --project "browser-$BROWSER"
 
       - name: Run Playwright tests
         if: ${{ !cancelled() }}

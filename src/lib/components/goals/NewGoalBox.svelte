@@ -95,7 +95,7 @@
 {#if creating}
 	<form
 		aria-label="New goal"
-		class="border-base-300 bg-base-200 mx-5 my-4 space-y-3 rounded-lg border-l-4 p-4"
+		class="mx-5 my-4 space-y-3 rounded-lg border-l-4 border-base-300 bg-base-200 p-4"
 		style="border-left-color: {goalColor}"
 		onsubmit={createGoal}
 	>
@@ -117,7 +117,7 @@
 				<span class="mb-1 block text-sm font-semibold">Description (optional)</span>
 				<textarea
 					bind:value={description}
-					class="bg-base-100 border-base-300 w-full rounded-md border px-3 py-2"
+					class="w-full rounded-md border border-base-300 bg-base-100 px-3 py-2"
 					placeholder="What would progress look like?"
 					maxlength="500"
 					rows="2"></textarea>
@@ -141,7 +141,7 @@
 	<button
 		bind:this={trigger}
 		id="new-goal-button"
-		class="hover:bg-base-200 mx-5 my-2.5 flex w-[calc(100%-2.5rem)] items-center gap-4 rounded-lg px-2 py-3 text-left disabled:opacity-50"
+		class="mx-5 my-2.5 flex w-[calc(100%-2.5rem)] items-center gap-4 rounded-lg px-2 py-3 text-left hover:bg-base-200 disabled:opacity-50"
 		{disabled}
 		onclick={startGoal}
 	>

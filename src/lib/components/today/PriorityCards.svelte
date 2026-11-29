@@ -29,7 +29,7 @@
 	{#each goals as goal (goal.id)}
 		{@const priority = priorityForGoal(goal.id)}
 		<button
-			class="priority-card goal-text flex items-center gap-1 rounded-md border-2 px-3 py-1.5 font-semibold"
+			class="priority-card flex items-center gap-1 rounded-md border-2 px-3 py-1.5 font-semibold goal-text"
 			style="border-color: {goal.color}; --goal-color: {goal.color}"
 			onclick={() => openModal(goal)}
 		>

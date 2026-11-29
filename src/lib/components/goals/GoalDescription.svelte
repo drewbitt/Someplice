@@ -41,7 +41,7 @@
 					id="goal-box-archive-button"
 					aria-label="Archive goal"
 					aria-haspopup="dialog"
-					class="btn-sm mr-2 rounded-lg bg-blue-600 p-1.5"
+					class="mr-2 rounded-lg bg-blue-600 p-1.5 btn-sm"
 					onclick={handleArchiveGoal}
 				>
 					<Archive class="text-white" />
@@ -50,7 +50,7 @@
 					id="goal-box-delete-button"
 					aria-label="Delete goal"
 					aria-haspopup="dialog"
-					class="btn-sm mr-3.5 rounded-lg bg-red-600 p-1.5"
+					class="mr-3.5 rounded-lg bg-red-600 p-1.5 btn-sm"
 					onclick={handleDeleteGoal}
 				>
 					<Trash class="text-white" />
@@ -69,7 +69,7 @@
 					id="goal-box-archive-button"
 					aria-label="Restore goal"
 					aria-haspopup="dialog"
-					class="btn-sm mr-2 rounded-lg bg-blue-600 p-1.5"
+					class="mr-2 rounded-lg bg-blue-600 p-1.5 btn-sm"
 					onclick={handleRestoreGoal}
 				>
 					<ArchiveRestore class="text-white" />
@@ -78,7 +78,7 @@
 					id="goal-box-delete-button"
 					aria-label="Delete goal"
 					aria-haspopup="dialog"
-					class="btn-sm mr-3.5 rounded-lg bg-red-600 p-1.5"
+					class="mr-3.5 rounded-lg bg-red-600 p-1.5 btn-sm"
 					onclick={handleDeleteGoal}
 				>
 					<Trash class="text-white" />

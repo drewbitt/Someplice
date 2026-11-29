@@ -43,7 +43,7 @@
 				<a
 					href="/today"
 					aria-current={page.url.pathname === '/today' ? 'page' : undefined}
-					class="focus-visible:outline-primary rounded-md focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-solid"
+					class="rounded-md focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary focus-visible:outline-solid"
 					class:bg-primary={page.url.pathname === '/today'}
 					class:text-primary-content={page.url.pathname === '/today'}
 				>
@@ -54,7 +54,7 @@
 				<a
 					href="/goals"
 					aria-current={page.url.pathname === '/goals' ? 'page' : undefined}
-					class="focus-visible:outline-primary rounded-md focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-solid"
+					class="rounded-md focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary focus-visible:outline-solid"
 					class:bg-primary={page.url.pathname === '/goals'}
 					class:text-primary-content={page.url.pathname === '/goals'}
 				>
@@ -65,7 +65,7 @@
 				<a
 					href="/journey"
 					aria-current={page.url.pathname === '/journey' ? 'page' : undefined}
-					class="focus-visible:outline-primary rounded-md focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-solid"
+					class="rounded-md focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary focus-visible:outline-solid"
 					class:bg-primary={page.url.pathname === '/journey'}
 					class:text-primary-content={page.url.pathname === '/journey'}
 				>
@@ -75,7 +75,7 @@
 		</ul>
 	</div>
 	<div class="tooltip tooltip-bottom" data-tip="{mod} + J">
-		<button class="btn btn-ghost btn-square" onclick={toggleTheme} aria-label="Toggle theme">
+		<button class="btn btn-square btn-ghost" onclick={toggleTheme} aria-label="Toggle theme">
 			{#if isDark}
 				<svg
 					xmlns="http://www.w3.org/2000/svg"

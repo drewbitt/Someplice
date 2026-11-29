@@ -124,7 +124,7 @@
 			class="grid max-w-full gap-2.5 border-2 p-1.5 px-3 py-2.5"
 			style="border-color: {goal.color}"
 		>
-			<div class="goal-text flex justify-end font-semibold" style="--goal-color: {goal.color}">
+			<div class="flex justify-end font-semibold goal-text" style="--goal-color: {goal.color}">
 				{#if priority}
 					<span>
 						{goal.orderNumber} : {priority.text}{#if priority.checkInDate}&nbsp;by {priority.checkInDate}{/if}
@@ -136,7 +136,7 @@
 				{/if}
 			</div>
 			{#if goal.description}
-				<p class="text-base-content/60 pl-5 font-mono text-lg tracking-wide">
+				<p class="pl-5 font-mono text-lg tracking-wide text-base-content/60">
 					{goal.description}
 				</p>
 			{/if}
@@ -152,12 +152,12 @@
 								id="intention-{intention.id}"
 								value={intention.id}
 								checked={intention.status === 'done'}
-								class="checkbox-md mr-2 shrink-0"
+								class="mr-2 shrink-0 checkbox-md"
 								onclick={() => handleCheckboxClick(intention.id)}
 							/>
 							<label
 								for="intention-{intention.id}"
-								class="goal-text text-lg leading-6 font-semibold {intention.status === 'not_today'
+								class="text-lg leading-6 font-semibold goal-text {intention.status === 'not_today'
 									? 'italic opacity-60'
 									: ''}"
 								style="--goal-color: {goal.color}"
@@ -168,7 +168,7 @@
 							</label>
 							{#if onNotTodayToggled}
 								<button
-									class="md:tooltip md:tooltip-right ml-1 flex opacity-40 transition-opacity hover:opacity-100"
+									class="ml-1 flex opacity-40 transition-opacity hover:opacity-100 md:tooltip md:tooltip-right"
 									data-tip={intention.status === 'not_today' ? 'Mark pending' : 'Not today'}
 									aria-label={intention.status === 'not_today'
 										? `Mark ${intention.text} as pending`
@@ -176,9 +176,9 @@
 									onclick={() => onNotTodayToggled({ intention })}
 								>
 									{#if intention.status === 'not_today'}
-										<Undo2 class="hover:bg-base-300 size-4" />
+										<Undo2 class="size-4 hover:bg-base-300" />
 									{:else}
-										<CalendarX class="hover:bg-base-300 size-4" />
+										<CalendarX class="size-4 hover:bg-base-300" />
 									{/if}
 								</button>
 							{/if}
@@ -197,12 +197,12 @@
 				/>
 			{/each}
 			<button
-				class="md:tooltip md:tooltip-right flex justify-self-start pe-1 pb-1 transition-colors duration-300"
+				class="flex justify-self-start pe-1 pb-1 transition-colors duration-300 md:tooltip md:tooltip-right"
 				data-tip="Add another outcome not already listed"
 				aria-label="Add another outcome not already listed"
 				onclick={handlePlusNewOutcome}
 			>
-				<Plus class="hover:bg-base-300 size-5" />
+				<Plus class="size-5 hover:bg-base-300" />
 			</button>
 			{#if onVerdictChanged}
 				{#if verdictAsBar && verdict?.verdict}
@@ -216,7 +216,7 @@
 					</span>
 				{:else}
 					<div class="flex flex-wrap items-center gap-x-1.5 gap-y-1">
-						<span class="text-base-content/80 text-sm">Is this enough?</span>
+						<span class="text-sm text-base-content/80">Is this enough?</span>
 						<button
 							type="button"
 							class="btn btn-xs"
@@ -246,7 +246,7 @@
 						</button>
 						<input
 							type="text"
-							class="input input-xs min-w-32 flex-1"
+							class="input min-w-32 flex-1 input-xs"
 							placeholder="say more…"
 							value={verdict?.verdict ? (verdict.note ?? '') : ''}
 							disabled={!verdict?.verdict}

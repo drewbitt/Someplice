@@ -6,7 +6,7 @@
 			"command": "pnpm dev",
 			"problemMatcher": [],
 			"label": "pnpm: dev",
-			"detail": "vite dev"
+			"detail": "vp dev"
 		}
 	]
 }

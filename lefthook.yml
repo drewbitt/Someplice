@@ -2,10 +2,11 @@ pre-commit:
   parallel: true
   commands:
     format:
-      run: pnpm exec prettier --cache --ignore-path ./config/.prettierignore --write "{staged_files}" && git add "{staged_files}"
+      run: pnpm exec vp fmt --no-error-on-unmatched-pattern "{staged_files}"
+      stage_fixed: true
     test:
       glob: '*.{ts,svelte}'
-      run: pnpm exec vitest --run --silent
+      run: pnpm exec vp test --run --silent
 
 commit-msg:
   commands:

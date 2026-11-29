@@ -153,7 +153,7 @@
 					{intentions.length}
 					{intentions.length === 1 ? 'intention' : 'intentions'} for today,
 				</h2>
-				<h2 class="text-base-content/60 text-2xl font-bold tabular-nums">
+				<h2 class="text-2xl font-bold text-base-content/60 tabular-nums">
 					{(() => {
 						const formatter = new Intl.DateTimeFormat('en-US', {
 							weekday: 'long',
@@ -195,7 +195,7 @@
 						disabled={saving || dragging}
 						aria-haspopup="dialog"
 						aria-label="Open intention menu"
-						class="hover:bg-base-300 flex size-8 shrink-0 items-center justify-center rounded-sm opacity-60 hover:opacity-100 focus-visible:opacity-100"
+						class="flex size-8 shrink-0 items-center justify-center rounded-sm opacity-60 hover:bg-base-300 hover:opacity-100 focus-visible:opacity-100"
 						onclick={() => {
 							modalIntentionId = intention.id;
 							showIntentionModal = true;
@@ -224,8 +224,8 @@
 						aria-labelledby="intention-text-{intention.id}"
 						type="checkbox"
 						class={index === firstIncompleteIntentionIndex
-							? 'checkbox-md ml-0.5'
-							: 'checkbox-sm ml-0.5'}
+							? 'ml-0.5 checkbox-md'
+							: 'ml-0.5 checkbox-sm'}
 						disabled={saving || dragging}
 						checked={intention.status === 'done'}
 						onchange={async (event) => {
@@ -253,7 +253,7 @@
 								showIntentionModal = true;
 							}
 						}}
-						class="goal-text ml-2 min-h-8 min-w-0 py-0.5 text-left break-words {index ===
+						class="ml-2 min-h-8 min-w-0 py-0.5 text-left break-words goal-text {index ===
 						firstIncompleteIntentionIndex
 							? 'text-xl font-extrabold'
 							: intention.status === 'done'
@@ -270,7 +270,7 @@
 					</button>
 					{#if credit && credit.seconds > 0}
 						<span
-							class="badge badge-outline text-base-content ml-auto h-auto shrink-0 px-2 py-0.5 tabular-nums no-underline"
+							class="ml-auto badge h-auto shrink-0 badge-outline px-2 py-0.5 text-base-content tabular-nums no-underline"
 						>
 							{#if credit.pomodoros > 0}
 								{credit.pomodoros} {credit.pomodoros === 1 ? 'Pomodoro' : 'Pomodoros'} ·
