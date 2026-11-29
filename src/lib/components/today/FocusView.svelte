@@ -1,7 +1,7 @@
 <script lang="ts">
 	import { tick, type Snippet } from 'svelte';
 	import { invalidate } from '$app/navigation';
-	import FocusTimer from '../FocusTimer.svelte';
+	import FocusTimer, { type WorkPicker } from '../FocusTimer.svelte';
 	import FocusIntentionForm, { type FocusPlan } from './FocusIntentionForm.svelte';
 	import type { Intention } from '#lib/trpc/types.js';
 	import { trpc } from '#lib/trpc/client.js';
@@ -39,9 +39,7 @@
 	let breakLabel = $derived(`Take ${longBreakDue ? 'long ' : ''}break · ${breakMinutes}m`);
 	let focusHeading = $state<HTMLHeadingElement>();
 	let focusSelection = $derived(timer.selections.focus);
-	let chosenIntention = $derived(
-		timerState?.intentions.find(({ id }) => String(id) === focusSelection)
-	);
+	let chosenIntention = $derived(timerState?.intentions.find(({ id }) => id === focusSelection));
 	let activeIntention = $derived(
 		timerState?.intentions.find(({ id }) => id === active?.intentionId)
 	);
@@ -50,15 +48,18 @@
 	let assignmentDialog: HTMLDialogElement;
 	let assignmentTarget: TimerSession | null = null;
 	let assignmentIntentions = $state.raw<TimerSnapshot['creditIntentions']>([]);
-	let attribution = $state('');
+	let attribution = $state<number | null>(null);
 	let assignmentError = $state('');
 
+	const refreshError = 'Could not refresh Today.';
 	let requestedDay: string | undefined;
 	$effect(() => {
 		const day = timerState?.day;
 		if (day && day !== plan.today && day !== requestedDay) {
 			requestedDay = day;
-			void refreshToday();
+			void refreshToday().then((updated) => {
+				if (!updated && requestedDay === day) requestedDay = undefined;
+			});
 		}
 	});
 
@@ -66,7 +67,7 @@
 		if (id !== null) void timer.start(mode, workMinutes, id);
 	}
 
-	async function chooseFocus(id: string) {
+	async function chooseFocus(id: number | null) {
 		timer.selections.focus = id;
 		await tick();
 		focusHeading?.focus();
@@ -77,12 +78,11 @@
 	) {
 		if (pending || active || plan.today !== timerState?.day) return false;
 		const { today, intentions } = plan;
-		const existing = intentions.find(
-			({ goalId, text, status }) =>
-				goalId === intention.goalId && text === intention.text && status === 'pending'
+		const existing = timerState.intentions.find(
+			({ goalId, text }) => goalId === intention.goalId && text === intention.text
 		);
 		if (existing?.id != null) {
-			await chooseFocus(String(existing.id));
+			await chooseFocus(existing.id);
 			return true;
 		}
 		try {
@@ -106,13 +106,14 @@
 							...timerState.intentions,
 							{
 								id: saved.id,
+								goalId: saved.goalId,
 								text: saved.text,
 								goalTitle: goal.title,
 								goalColor: goal.color
 							}
 						]
 					};
-					timer.selections.focus = String(saved.id);
+					timer.selections.focus = saved.id;
 				}
 				timer.announcement = 'Intention added to Today.';
 				await tick();
@@ -140,7 +141,7 @@
 						intentions: timerState.intentions.filter((intention) => intention.id !== id)
 					};
 				}
-				if (focusSelection === String(id)) timer.selections.focus = '';
+				if (focusSelection === id) timer.selections.focus = null;
 				timer.announcement =
 					status === 'done' ? 'Intention completed.' : 'Intention deferred for today.';
 				await tick();
@@ -155,21 +156,24 @@
 	async function refreshToday() {
 		try {
 			await invalidate('app:focus-plan');
+			if (timer.error === refreshError) timer.error = '';
+			return true;
 		} catch {
-			timer.error = 'Could not refresh Today.';
+			timer.error = refreshError;
+			return false;
 		}
 	}
 	function openAssignment(session: TimerSession) {
 		assignmentTarget = session;
 		assignmentIntentions = timerState?.creditIntentions ?? [];
-		attribution = String(session.intentionId ?? '');
+		attribution = session.intentionId;
 		assignmentError = '';
 		assignmentDialog.showModal();
 	}
 
 	async function saveAssignment() {
 		if (!assignmentTarget || pending) return;
-		const intentionId = attribution ? Number(attribution) : null;
+		const intentionId = attribution;
 		const { id, revision } = assignmentTarget;
 		assignmentError = '';
 		try {
@@ -241,11 +245,7 @@
 	</div>
 {/snippet}
 
-{#snippet idleView(
-	timerState: TimerSnapshot,
-	workPicker: Snippet<[string, (value: string) => void, string]>,
-	settingsButton: Snippet
-)}
+{#snippet idleView(timerState: TimerSnapshot, workPicker: WorkPicker, settingsButton: Snippet)}
 	<div class="mx-auto max-w-lg pt-2 pb-6">
 		<h3
 			bind:this={focusHeading}
@@ -265,7 +265,7 @@
 			</p>
 		{:else}
 			{#if timerState.intentions.length}
-				{@render workPicker(focusSelection, chooseFocus, "Choose from today's intentions")}
+				{@render workPicker(() => focusSelection, chooseFocus, "Choose from today's intentions")}
 			{/if}
 			{#if plan.today === timerState.day}
 				<FocusIntentionForm {plan} disabled={pending} onSave={addFocusIntention} />
@@ -303,7 +303,7 @@
 					type="button"
 					class="btn btn-ghost btn-sm"
 					disabled={pending}
-					onclick={() => chooseFocus('')}>Choose another</button
+					onclick={() => chooseFocus(null)}>Choose another</button
 				>
 			</div>
 		{/if}
@@ -421,9 +421,9 @@
 				bind:value={attribution}
 				disabled={pending}
 			>
-				<option value="">Unassigned</option>
+				<option value={null}>Unassigned</option>
 				{#each assignmentIntentions as intention (intention.id)}
-					<option value={String(intention.id)}>{intention.text} · {intention.goalTitle}</option>
+					<option value={intention.id}>{intention.text} · {intention.goalTitle}</option>
 				{/each}
 			</select>
 		</label>

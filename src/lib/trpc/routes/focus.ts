@@ -110,6 +110,7 @@ async function snapshot(db: Kysely<DB>, now: number) {
 		.innerJoin('goals', 'goals.id', 'intentions.goalId')
 		.select([
 			'intentions.id',
+			'intentions.goalId',
 			'intentions.text',
 			'intentions.status',
 			'goals.title as goalTitle',
@@ -136,7 +137,13 @@ async function snapshot(db: Kysely<DB>, now: number) {
 		credits,
 		intentions: dayIntentions
 			.filter(({ active, status }) => active === 1 && status === 'pending')
-			.map(({ id, text, goalTitle, goalColor }) => ({ id, text, goalTitle, goalColor })),
+			.map(({ id, goalId, text, goalTitle, goalColor }) => ({
+				id,
+				goalId,
+				text,
+				goalTitle,
+				goalColor
+			})),
 		creditIntentions: dayIntentions.map(({ id, text, goalTitle }) => ({ id, text, goalTitle })),
 		preferences
 	};

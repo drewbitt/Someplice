@@ -36,7 +36,11 @@ export function createFocusTimer(isToday: () => boolean, refreshKey: () => unkno
 	let details = $state.raw<TimerSnapshot>();
 	let preferences = $state({ ...FOCUS_DEFAULTS });
 	let mode = $state<TimerMode>('pomodoro');
-	const selections = $state({ plan: null as string | null, focus: '' });
+	// Plan defaults to the first pending intention until a choice is made.
+	const selections = $state<{ plan: number | null | undefined; focus: number | null }>({
+		plan: undefined,
+		focus: null
+	});
 	let clock = $state(0);
 	let offset = $state(0);
 	let pending = $state(false);
@@ -97,10 +101,11 @@ export function createFocusTimer(isToday: () => boolean, refreshKey: () => unkno
 				preferences[key] = next.preferences[key];
 			}
 		}
-		const available = (selected: string) =>
-			next.intentions.some(({ id }) => String(id) === selected);
-		if (selections.plan && !next.active && !available(selections.plan)) selections.plan = null;
-		if (selections.focus && !available(selections.focus)) selections.focus = '';
+		const available = (selected: number) => next.intentions.some(({ id }) => id === selected);
+		if (selections.plan != null && !next.active && !available(selections.plan)) {
+			selections.plan = undefined;
+		}
+		if (selections.focus !== null && !available(selections.focus)) selections.focus = null;
 		details = next;
 		lastDetailsAt = Date.now();
 		acceptActivity({ now: next.now, active: next.active, latest: next.latest });

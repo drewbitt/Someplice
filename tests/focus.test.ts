@@ -257,3 +257,31 @@ test('the legacy Focus link renders only Focus and preserves the Plan draft on r
 	await page.getByRole('link', { name: 'Focus', exact: true }).click();
 	await expect(page.getByRole('heading', { name: 'Read a chapter' })).toBeVisible();
 });
+
+test('Focus can add an intention completed in another tab', async ({ page, context }) => {
+	await page.goto('/today?view=focus');
+	const picker = page.getByRole('combobox', { name: 'Work on' });
+	await expect(picker.getByRole('option', { name: 'Read a chapter · Read' })).toBeAttached();
+
+	const other = await context.newPage();
+	try {
+		await other.goto('/today');
+		const checkbox = other.getByRole('checkbox', { name: '1) Read a chapter' });
+		await checkbox.click();
+		await expect(checkbox).toBeChecked();
+
+		await page.evaluate(() => window.dispatchEvent(new Event('online')));
+		await expect(picker).toHaveCount(0);
+		await page.getByText('New intention', { exact: true }).click();
+		await page.getByRole('textbox', { name: 'Next action' }).fill('Read a chapter');
+		await page.getByRole('button', { name: 'Add intention' }).click();
+		await expect(page.getByRole('heading', { name: 'Read a chapter', exact: true })).toBeVisible();
+
+		using db = openTestDb();
+		expect(
+			db.prepare("SELECT status FROM intentions WHERE text='Read a chapter' ORDER BY id").all()
+		).toEqual([{ status: 'done' }, { status: 'pending' }]);
+	} finally {
+		await other.close();
+	}
+});

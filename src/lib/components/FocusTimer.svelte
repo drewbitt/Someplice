@@ -2,9 +2,13 @@
 	import type { Snippet } from 'svelte';
 	import type { TimerSession } from '#lib/stores/focus-timer.svelte.js';
 
+	export type WorkPicker = Snippet<
+		[getValue: () => number | null, setValue: (id: number | null) => void, placeholder: string]
+	>;
+
 	type FocusControls = {
 		settingsButton: Snippet;
-		workPicker: Snippet<[value: string, onchange: (value: string) => void, placeholder: string]>;
+		workPicker: WorkPicker;
 		activeControls: Snippet<[session: TimerSession, compact: boolean]>;
 	};
 </script>
@@ -54,11 +58,11 @@
 	} = $derived(timer);
 	const kindIcon = { pomodoro: Timer, hourglass: Hourglass, break: Coffee };
 	let TimerIcon = $derived(kindIcon[active?.kind ?? mode]);
-	let firstIntentionId = $derived(String(timerState?.intentions[0]?.id ?? ''));
-	let planSelection = $derived(timer.selections.plan ?? firstIntentionId);
-	let planIntention = $derived(
-		timerState?.intentions.find(({ id }) => String(id) === planSelection)
+	let firstIntentionId = $derived(timerState?.intentions[0]?.id ?? null);
+	let planSelection = $derived(
+		timer.selections.plan === undefined ? firstIntentionId : timer.selections.plan
 	);
+	let planIntention = $derived(timerState?.intentions.find(({ id }) => id === planSelection));
 	let planStartTarget = $derived(
 		planIntention ? `Work on ${planIntention.text} · ${planIntention.goalTitle}` : 'Unassigned work'
 	);
@@ -69,7 +73,7 @@
 	let settingsDialog: HTMLDialogElement;
 	let draftSettings = $state({
 		mode: 'pomodoro' as TimerMode,
-		selection: null as string | null,
+		selection: undefined as number | null | undefined,
 		preferences: { ...FOCUS_DEFAULTS }
 	});
 	let originalPreferences = { ...FOCUS_DEFAULTS };
@@ -101,8 +105,8 @@
 		timer.mode = draftSettings.mode;
 		const nextSelection = draftSettings.selection;
 		timer.selections.plan =
-			nextSelection && !timerState?.intentions.some(({ id }) => String(id) === nextSelection)
-				? null
+			nextSelection != null && !timerState?.intentions.some(({ id }) => id === nextSelection)
+				? undefined
 				: nextSelection;
 		timer.preferences = { ...draftSettings.preferences };
 		settingsDialog.close();
@@ -144,18 +148,21 @@
 	</button>
 {/snippet}
 
-{#snippet workPicker(value: string, onchange: (value: string) => void, placeholder: string)}
+{#snippet workPicker(
+	getValue: () => number | null,
+	setValue: (id: number | null) => void,
+	placeholder: string
+)}
 	<label class="flex min-w-0 flex-col gap-1.5 text-sm">
 		Work on
 		<select
 			class="min-h-10 w-full min-w-0 rounded-lg border border-base-300 bg-base-100 px-2"
-			{value}
-			onchange={(event) => onchange(event.currentTarget.value)}
+			bind:value={getValue, setValue}
 			disabled={pending}
 		>
-			<option value="">{placeholder}</option>
+			<option value={null}>{placeholder}</option>
 			{#each timerState?.intentions ?? [] as intention (intention.id)}
-				<option value={String(intention.id)}>{intention.text} · {intention.goalTitle}</option>
+				<option value={intention.id}>{intention.text} · {intention.goalTitle}</option>
 			{/each}
 		</select>
 	</label>
@@ -315,7 +322,7 @@
 		</label>
 		{#if !focus}
 			{@render workPicker(
-				draftSettings.selection ?? firstIntentionId,
+				() => (draftSettings.selection === undefined ? firstIntentionId : draftSettings.selection),
 				(value) => (draftSettings.selection = value),
 				'Unassigned'
 			)}

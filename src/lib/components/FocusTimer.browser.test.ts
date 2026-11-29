@@ -12,6 +12,8 @@ const api = vi.hoisted(() => ({
 	control: { mutate: vi.fn() }
 }));
 vi.mock('#lib/trpc/client.js', () => ({ trpc: () => ({ focus: api }) }));
+const invalidate = vi.hoisted(() => vi.fn());
+vi.mock('$app/navigation', () => ({ invalidate }));
 type Snapshot = RouterOutputs['focus']['state'];
 type Session = NonNullable<Snapshot['active']>;
 const defaults = {
@@ -49,8 +51,8 @@ const snapshot = (active: Session | null = null): Snapshot => ({
 		{ id: 2, text: 'Draft proposal', goalTitle: 'Work' }
 	],
 	intentions: [
-		{ id: 1, text: 'Read a chapter', goalTitle: 'Read', goalColor: 'navy' },
-		{ id: 2, text: 'Draft proposal', goalTitle: 'Work', goalColor: 'green' }
+		{ id: 1, goalId: 1, text: 'Read a chapter', goalTitle: 'Read', goalColor: 'navy' },
+		{ id: 2, goalId: 2, text: 'Draft proposal', goalTitle: 'Work', goalColor: 'green' }
 	]
 });
 
@@ -296,4 +298,18 @@ test('a timer read started before a local session cannot hide the new session', 
 	await staleRead;
 	await expect.element(screen.getByRole('timer')).toBeVisible();
 	await expect.element(screen.getByRole('status')).toHaveTextContent('Pomodoro started.');
+});
+
+test('Focus retries a failed rollover after the timer refreshes', async () => {
+	invalidate.mockRejectedValueOnce(new Error('Offline')).mockResolvedValue(undefined);
+	api.state.query.mockImplementation(async () => ({ ...snapshot(), day: '2026-11-09' }));
+	const screen = await render(FocusTimer, { today: true, focusView: true });
+	const alert = screen.getByText('Could not refresh Today.', { exact: true });
+	await expect.element(alert).toBeVisible();
+	expect(invalidate).toHaveBeenCalledTimes(1);
+
+	await screen.rerender({ refreshKey: 'reconnect' });
+
+	await expect.poll(() => invalidate.mock.calls).toEqual([['app:focus-plan'], ['app:focus-plan']]);
+	await expect.element(alert).not.toBeInTheDocument();
 });
