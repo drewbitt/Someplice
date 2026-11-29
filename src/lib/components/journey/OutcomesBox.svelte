@@ -122,12 +122,7 @@
 		saving = true;
 		try {
 			await trpc().outcomes.saveReview.mutate(
-				reviewPayload(
-					dateWithoutTime,
-					newIntentionsToInsert,
-					statusOverrides,
-					new Map([...storedVerdictMap, ...verdictEdits])
-				)
+				reviewPayload(dateWithoutTime, newIntentionsToInsert, statusOverrides, verdictEdits)
 			);
 			saveRevision += 1;
 			showSaveButton = false;

@@ -21,6 +21,8 @@ export const VerdictSchema = z.object({
 	note: z.string().nullable().optional()
 });
 
+const VerdictEditSchema = VerdictSchema.extend({ verdict: VerdictSchema.shape.verdict.nullable() });
+
 export const outcomes = t.router({
 	/**
 	 * List all outcomes.
@@ -99,7 +101,8 @@ export const outcomes = t.router({
 	 * @param input.outcome - `date` and `reviewed` for the outcome row.
 	 * @param input.newIntentions - New intentions to insert (without ids).
 	 * @param input.statuses - `intentionId`/`status` pairs for existing intentions.
-	 * @param input.verdicts - Per-goal verdicts for the outcome.
+	 * @param input.verdictEdits - Changes to individual verdicts, including explicit removals.
+	 * @param input.verdicts - Legacy replacement for the complete set of verdicts.
 	 * @returns `{ outcomeId }` of the upserted outcome.
 	 */
 	saveReview: procedure
@@ -114,7 +117,10 @@ export const outcomes = t.router({
 						status: z.enum(INTENTION_STATUSES)
 					})
 				),
-				verdicts: z.array(VerdictSchema).default([])
+				// The legacy verdicts field replaces the whole day. The editor sends
+				// a patch, with null meaning delete this goal's verdict.
+				verdicts: z.array(VerdictSchema).default([]),
+				verdictEdits: z.array(VerdictEditSchema).optional()
 			})
 		)
 		.mutation(async ({ input }) => {
@@ -187,22 +193,37 @@ export const outcomes = t.router({
 						await linkIntentionToOutcome(trx, outcome.id as number, intentionId);
 					}
 
-					await trx
+					const outcomeId = outcome.id as number;
+					const patch = input.verdictEdits;
+					const deleteVerdicts = trx
 						.deleteFrom('outcome_verdicts')
-						.where('outcomeId', '=', outcome.id as number)
-						.execute();
-					if (input.verdicts.length > 0) {
-						await trx
-							.insertInto('outcome_verdicts')
-							.values(
-								input.verdicts.map((verdict) => ({
-									outcomeId: outcome.id as number,
-									goalId: verdict.goalId,
-									verdict: verdict.verdict,
-									note: verdict.note ?? null
-								}))
-							)
-							.execute();
+						.where('outcomeId', '=', outcomeId);
+					if (patch) {
+						const removed = patch
+							.filter(({ verdict }) => verdict === null)
+							.map(({ goalId }) => goalId);
+						if (removed.length > 0) await deleteVerdicts.where('goalId', 'in', removed).execute();
+					} else {
+						await deleteVerdicts.execute();
+					}
+
+					const rows = (patch ?? input.verdicts).flatMap(({ goalId, verdict, note }) =>
+						verdict === null ? [] : [{ outcomeId, goalId, verdict, note: note ?? null }]
+					);
+					if (rows.length > 0) {
+						const insert = trx.insertInto('outcome_verdicts').values(rows);
+						if (patch) {
+							await insert
+								.onConflict((oc) =>
+									oc.columns(['outcomeId', 'goalId']).doUpdateSet((eb) => ({
+										verdict: eb.ref('excluded.verdict'),
+										note: eb.ref('excluded.note')
+									}))
+								)
+								.execute();
+						} else {
+							await insert.execute();
+						}
 					}
 
 					return { outcomeId: outcome.id };

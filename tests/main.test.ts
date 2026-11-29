@@ -316,7 +316,7 @@ test('failed goal saves preserve the draft for retry or cancellation', async ({ 
 	await title.fill('Draft preserved after failure');
 	await description.fill('Unsaved description');
 
-	await page.route('**/api/trpc/goals.updateGoals*', (route) => route.abort('failed'));
+	await page.route('**/api/trpc/goals.edit*', (route) => route.abort('failed'));
 	await page.getByRole('button', { name: 'Save', exact: true }).click();
 	await expect(page.locator('.alert-error')).toBeVisible();
 	await expect(page.getByRole('button', { name: 'Cancel', exact: true })).toBeVisible();
@@ -329,14 +329,14 @@ test('failed goal saves preserve the draft for retry or cancellation', async ({ 
 	await title.fill('Retry persisted');
 	await description.fill('Retry description');
 	const failedRetry = page.waitForEvent('requestfailed', {
-		predicate: (request) => request.url().includes('/api/trpc/goals.updateGoals')
+		predicate: (request) => request.url().includes('/api/trpc/goals.edit')
 	});
 	await page.getByRole('button', { name: 'Save', exact: true }).click();
 	await failedRetry;
 	await expect(title).toHaveValue('Retry persisted');
 	await expect(page.getByRole('button', { name: 'Cancel', exact: true })).toBeVisible();
 
-	await page.unroute('**/api/trpc/goals.updateGoals*');
+	await page.unroute('**/api/trpc/goals.edit*');
 	await page.getByRole('button', { name: 'Save', exact: true }).click();
 	await expect(page.getByRole('button', { name: 'Edit', exact: true })).toBeVisible();
 	await expect(page.locator('.goal-box-title').last()).toHaveText('Retry persisted');
@@ -385,6 +385,80 @@ test.describe('Goals reordering', () => {
 		await expect(other.locator('.goal-box-title')).toHaveText(['Write', 'Read fiction']);
 		await other.close();
 	});
+});
+
+test('goal edit preserves another tab’s rename and reorder', async ({ page, context }) => {
+	await createGoal(page, 'Read');
+	await createGoal(page, 'Write');
+	await page.getByRole('button', { name: 'Edit', exact: true }).click();
+	await page.getByRole('textbox', { name: 'Goal title' }).first().fill('Read fiction');
+
+	const other = await context.newPage();
+	try {
+		await other.goto('/goals');
+		await other.getByRole('button', { name: 'Edit', exact: true }).click();
+		await other.getByRole('textbox', { name: 'Goal title' }).last().fill('Write daily');
+		await other.getByRole('button', { name: 'Save', exact: true }).click();
+		await expect(other.locator('.goal-box-title').last()).toHaveText('Write daily');
+		await other.getByRole('button', { name: 'Enable renumber goals' }).click();
+		await other.locator('#goals-list-container > [role=listitem]').first().focus();
+		await other.keyboard.press('Space');
+		await other.keyboard.press('ArrowDown');
+		await other.keyboard.press('Space');
+		await expect(other.locator('.goal-box-title')).toHaveText(['Write daily', 'Read']);
+		const reordered = openTestDb();
+		try {
+			await expect
+				.poll(() => reordered.prepare('SELECT title FROM goals WHERE orderNumber = 1').get()?.title)
+				.toBe('Write daily');
+		} finally {
+			reordered.close();
+		}
+
+		await page.getByRole('button', { name: 'Save', exact: true }).click();
+		await expect(page.locator('.goal-box-title')).toHaveText(['Write daily', 'Read fiction']);
+	} finally {
+		await other.close();
+	}
+});
+
+test('a Journey checkbox save preserves a verdict from another tab', async ({ page, context }) => {
+	const date = new Date().toISOString().slice(0, 10);
+	const db = openTestDb();
+	try {
+		db.prepare(
+			"INSERT INTO goals(id,active,orderNumber,title,color) VALUES(1,1,1,'Read','navy')"
+		).run();
+		db.prepare("INSERT INTO goal_logs(goalId,type,date,orderNumber) VALUES(1,'start',?,1)").run(
+			`${date}T00:00:00.000Z`
+		);
+		db.prepare(
+			"INSERT INTO intentions(goalId,orderNumber,status,text,date) VALUES(1,1,'pending','Read a chapter',?)"
+		).run(`${date}T12:00:00.000Z`);
+		db.prepare('INSERT INTO outcomes(date, reviewed) VALUES(?, 1)').run(date);
+
+		await page.goto('/journey');
+		const other = await context.newPage();
+		try {
+			await other.goto('/journey');
+			const review = (tab: Page) =>
+				tab.getByRole('group', { name: 'List of Outcomes for the day' });
+			await other.getByRole('button', { name: 'yes', exact: true }).click();
+			await review(other).getByRole('button', { name: 'Save', exact: true }).click();
+			await expect(review(other).getByRole('button', { name: 'Save', exact: true })).toHaveCount(0);
+			expect(db.prepare('SELECT verdict FROM outcome_verdicts').get()?.verdict).toBe('enough');
+
+			await review(page).getByRole('checkbox', { name: 'Read a chapter' }).click();
+			await review(page).getByRole('button', { name: 'Save', exact: true }).click();
+			await expect(review(page).getByRole('button', { name: 'Save', exact: true })).toHaveCount(0);
+			expect(db.prepare('SELECT status FROM intentions').get()?.status).toBe('done');
+			expect(db.prepare('SELECT verdict FROM outcome_verdicts').get()?.verdict).toBe('enough');
+		} finally {
+			await other.close();
+		}
+	} finally {
+		db.close();
+	}
 });
 
 test('Journey refreshes server and paginated days without duplicating milestones', async ({

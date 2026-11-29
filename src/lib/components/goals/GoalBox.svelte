@@ -11,12 +11,14 @@
 	import { readableTextColor } from '#lib/utils/index.js';
 
 	let {
-		goal = $bindable(),
+		goal,
+		onEdit,
 		currentlyEditing,
 		priority,
 		isInactiveGoal = false
 	}: {
 		goal: Goal;
+		onEdit?: (fields: Partial<Pick<Goal, 'title' | 'description' | 'color'>>) => void;
 		currentlyEditing: boolean;
 		priority?: Priority | null;
 		isInactiveGoal?: boolean;
@@ -129,13 +131,13 @@
 		<div class="goal-box-details flex min-w-0 flex-col gap-2 py-1 pr-2">
 			<GoalTitleRow
 				goalId={goal.id}
-				bind:title={goal.title}
+				bind:title={() => goal.title, (title) => onEdit?.({ title })}
 				{currentlyEditing}
 				{isInactiveGoal}
-				bind:goalColor={goal.color}
+				bind:goalColor={() => goal.color, (color) => onEdit?.({ color })}
 			/>
 			<GoalDescription
-				bind:description={goal.description}
+				bind:description={() => goal.description, (description) => onEdit?.({ description })}
 				goalColor={goal.color}
 				{currentlyEditing}
 				{handleDeleteGoal}

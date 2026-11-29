@@ -367,6 +367,43 @@ export const goals = t.router({
 					throw isUniqueViolation(error) ? goalListChanged() : error;
 				});
 		}),
+	// The editor does not own order or another tab's untouched fields.
+	edit: procedure
+		.use(logger)
+		.input(
+			z
+				.array(
+					GoalSchema.pick({ title: true, description: true, color: true }).partial().extend({
+						id: z.number().int().positive()
+					})
+				)
+				.max(MAX_GOALS)
+		)
+		.mutation(({ input }) =>
+			getDb()
+				.transaction()
+				.execute(async (trx) => {
+					for (const { id, ...fields } of input) {
+						if (Object.keys(fields).length === 0) continue;
+						assertGoalLength(fields.title, GOAL_TITLE_MAX, 'Title');
+						assertGoalLength(fields.description, GOAL_DESCRIPTION_MAX, 'Description');
+						const result = await trx
+							.updateTable('goals')
+							.set(fields)
+							.where('id', '=', id)
+							.where('active', '=', 1)
+							.executeTakeFirst();
+						if (result.numUpdatedRows === 0n) throw goalListChanged();
+					}
+					return trx
+						.selectFrom('goals')
+						.selectAll()
+						.where('active', '=', 1)
+						.orderBy('orderNumber')
+						.execute();
+				})
+		),
+
 	reorder: procedure
 		.use(logger)
 		.input(z.array(z.number().int().positive()).max(MAX_GOALS))

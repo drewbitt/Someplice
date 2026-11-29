@@ -40,14 +40,12 @@ export function reviewPayload(
 	date: string,
 	newIntentions: NewOutcome[],
 	statuses: ReadonlyMap<number, IntentionStatus>,
-	verdicts: ReadonlyMap<number, VerdictEdit>
+	verdictEdits: ReadonlyMap<number, VerdictEdit>
 ) {
 	return {
 		outcome: { date, reviewed: 1 },
 		newIntentions,
 		statuses: Array.from(statuses, ([intentionId, status]) => ({ intentionId, status })),
-		verdicts: Array.from(verdicts).flatMap(([goalId, { verdict, note }]) =>
-			verdict === null ? [] : [{ goalId, verdict, note }]
-		)
+		verdictEdits: Array.from(verdictEdits, ([goalId, edit]) => ({ goalId, ...edit }))
 	};
 }
