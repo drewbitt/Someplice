@@ -3,17 +3,30 @@ import { sql, type Kysely } from 'kysely';
 import { z } from 'zod';
 import { getDb } from '#lib/db/db.js';
 import { getConfiguredTimeZone, getSetting, isUniqueViolation } from '#lib/db/queries.js';
-import { elapsedSeconds, FOCUS_KINDS } from '#lib/focus.js';
+import {
+	elapsedSeconds,
+	FOCUS_DEFAULTS,
+	FOCUS_KINDS,
+	MAX_FOCUS_MINUTES,
+	MAX_POMODOROS_PER_LONG_BREAK,
+	type FocusCredits
+} from '#lib/focus.js';
 import { dateKeyInZone } from '#lib/utils/index.js';
 import type { DB } from '#lib/types/data.js';
 import { procedure, t } from '../t.js';
 
-const minutes = z.number().int().min(1).max(180);
+const minutes = z.number().int().min(1).max(MAX_FOCUS_MINUTES);
 export const TimerPreferences = z.object({
-	workMinutes: minutes.default(25),
-	hourglassMinutes: minutes.default(25),
-	shortBreakMinutes: minutes.default(5),
-	longBreakMinutes: minutes.default(20)
+	workMinutes: minutes.default(FOCUS_DEFAULTS.workMinutes),
+	hourglassMinutes: minutes.default(FOCUS_DEFAULTS.hourglassMinutes),
+	shortBreakMinutes: minutes.default(FOCUS_DEFAULTS.shortBreakMinutes),
+	longBreakMinutes: minutes.default(FOCUS_DEFAULTS.longBreakMinutes),
+	longBreakEvery: z
+		.number()
+		.int()
+		.min(1)
+		.max(MAX_POMODOROS_PER_LONG_BREAK)
+		.default(FOCUS_DEFAULTS.longBreakEvery)
 });
 const StartTimer = z.object({
 	id: z.uuid(),
@@ -69,22 +82,35 @@ async function snapshot(db: Kysely<DB>, now: number) {
 		.orderBy(sql`rowid`, 'desc')
 		.limit(20)
 		.execute();
-	const totals = await db
+	const recordedWork = await db
 		.selectFrom('focus_sessions')
 		.select([
-			sql<number>`COALESCE(SUM(CASE WHEN kind = 'pomodoro' THEN 1 ELSE 0 END), 0)`.as('pomodoros'),
-			sql<number>`COALESCE(SUM(elapsedSeconds), 0)`.as('seconds')
+			'intentionId',
+			sql<number>`SUM(CASE WHEN kind = 'pomodoro' THEN 1 ELSE 0 END)`.as('pomodoros'),
+			sql<number>`SUM(elapsedSeconds)`.as('seconds')
 		])
 		.where('day', '=', day)
 		.where('status', '=', 'completed')
 		.where('kind', '!=', 'break')
-		.executeTakeFirstOrThrow();
-	const intentions = await db
+		.groupBy('intentionId')
+		.execute();
+	const totals = { pomodoros: 0, seconds: 0 };
+	const credits: FocusCredits = { day, byIntention: {} };
+	for (const { intentionId, pomodoros, seconds } of recordedWork) {
+		totals.pomodoros += pomodoros;
+		totals.seconds += seconds;
+		if (intentionId !== null) credits.byIntention[intentionId] = { pomodoros, seconds };
+	}
+	const dayIntentions = await db
 		.selectFrom('intentions')
 		.innerJoin('goals', 'goals.id', 'intentions.goalId')
-		.select(['intentions.id', 'intentions.text', 'goals.title as goalTitle'])
-		.where('goals.active', '=', 1)
-		.where('intentions.status', '=', 'pending')
+		.select([
+			'intentions.id',
+			'intentions.text',
+			'intentions.status',
+			'goals.title as goalTitle',
+			'goals.active'
+		])
 		.where(sql`DATE(intentions.date)`, '=', day)
 		.orderBy('intentions.orderNumber')
 		.execute();
@@ -104,7 +130,11 @@ async function snapshot(db: Kysely<DB>, now: number) {
 		latest: latest ?? null,
 		recent,
 		totals,
-		intentions,
+		credits,
+		intentions: dayIntentions
+			.filter(({ active, status }) => active === 1 && status === 'pending')
+			.map(({ id, text, goalTitle }) => ({ id, text, goalTitle })),
+		creditIntentions: dayIntentions.map(({ id, text, goalTitle }) => ({ id, text, goalTitle })),
 		preferences
 	};
 }
@@ -192,6 +222,67 @@ export const focus = t.router({
 			throw error;
 		}
 	}),
+	assign: procedure
+		.input(
+			z.object({
+				id: z.uuid(),
+				revision: z.number().int().nonnegative(),
+				intentionId: z.number().int().positive().nullable()
+			})
+		)
+		.mutation(({ input }) =>
+			getDb()
+				.transaction()
+				.execute(async (db) => {
+					const now = Date.now();
+					await reconcile(db, now);
+					const session = await db
+						.selectFrom('focus_sessions')
+						.selectAll()
+						.where('id', '=', input.id)
+						.executeTakeFirst();
+					if (!session || session.status !== 'completed' || session.kind === 'break') {
+						throw new TRPCError({
+							code: 'BAD_REQUEST',
+							message: 'Only completed focus sessions can be assigned.'
+						});
+					}
+					if (
+						session.intentionId === input.intentionId &&
+						(input.intentionId !== null || session.intentionText === null)
+					) {
+						return snapshot(db, now);
+					}
+					if (session.revision !== input.revision) {
+						throw new TRPCError({
+							code: 'CONFLICT',
+							message: 'This session changed. Close and reopen the assignment to try again.'
+						});
+					}
+					let intentionText: string | null = null;
+					if (input.intentionId !== null) {
+						const intention = await db
+							.selectFrom('intentions')
+							.select('text')
+							.where('id', '=', input.intentionId)
+							.where(sql`DATE(date)`, '=', session.day)
+							.executeTakeFirst();
+						if (!intention) {
+							throw new TRPCError({
+								code: 'CONFLICT',
+								message: 'Choose an intention from the day this session started.'
+							});
+						}
+						intentionText = intention.text;
+					}
+					await db
+						.updateTable('focus_sessions')
+						.set({ intentionId: input.intentionId, intentionText, revision: session.revision + 1 })
+						.where('id', '=', session.id)
+						.execute();
+					return snapshot(db, now);
+				})
+		),
 	control: procedure
 		.input(
 			z.object({

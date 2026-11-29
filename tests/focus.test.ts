@@ -48,8 +48,19 @@ test('Pomodoro survives navigation/reload and reconciles expiration across tabs 
 		db.close();
 	}
 	await Promise.all([page.reload(), other.reload()]);
+	await other.setViewportSize({ width: 390, height: 844 });
 	await expect(other.getByText('1 Pomodoro · 1 min recorded today')).toBeVisible();
 	await expect(other.getByRole('button', { name: 'Take break · 5m' })).toBeVisible();
+	const row = other.getByRole('listitem', { name: '1) Read a chapter' });
+	await expect(row).toContainText('1 Pomodoro · 01:00');
+	await other.getByRole('button', { name: 'Change intention' }).click();
+	await other.getByRole('combobox', { name: 'Credit to' }).selectOption('');
+	await other.getByRole('button', { name: 'Save assignment' }).click();
+	await expect(row).not.toContainText('1 Pomodoro');
+	await other.getByRole('button', { name: 'Assign focus time' }).click();
+	await other.getByRole('combobox', { name: 'Credit to' }).selectOption('1');
+	await other.getByRole('button', { name: 'Save assignment' }).click();
+	await expect(row).toContainText('1 Pomodoro · 01:00');
 	const check = openTestDb();
 	try {
 		expect(check.prepare('SELECT status, elapsedSeconds FROM focus_sessions').all()).toEqual([
@@ -61,6 +72,12 @@ test('Pomodoro survives navigation/reload and reconciles expiration across tabs 
 	} finally {
 		check.close();
 	}
+	await other.getByRole('button', { name: 'Take break · 5m' }).click();
+	await expect(other.getByRole('region', { name: 'Break', exact: true })).toBeVisible();
+	await other.getByText("Today's sessions", { exact: true }).click();
+	await expect(other.getByRole('button', { name: 'Change intention' })).toBeVisible();
+	await other.getByRole('button', { name: 'Skip break' }).click();
+	await expect(other.getByRole('button', { name: 'Start Pomodoro · 1m' })).toBeVisible();
 	await other.close();
 });
 

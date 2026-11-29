@@ -17,7 +17,8 @@ const defaults = {
 	workMinutes: 25,
 	hourglassMinutes: 25,
 	shortBreakMinutes: 5,
-	longBreakMinutes: 20
+	longBreakMinutes: 20,
+	longBreakEvery: 4
 };
 const session = (kind: Session['kind'] = 'pomodoro'): Session => ({
 	id: '11111111-1111-4111-8111-111111111111',
@@ -41,6 +42,11 @@ const snapshot = (active: Session | null = null): Snapshot => ({
 	recent: [],
 	totals: { pomodoros: 0, seconds: 0 },
 	preferences: defaults,
+	credits: { day: '2026-11-08', byIntention: {} },
+	creditIntentions: [
+		{ id: 1, text: 'Read a chapter', goalTitle: 'Read' },
+		{ id: 2, text: 'Draft proposal', goalTitle: 'Work' }
+	],
 	intentions: [
 		{ id: 1, text: 'Read a chapter', goalTitle: 'Read' },
 		{ id: 2, text: 'Draft proposal', goalTitle: 'Work' }
@@ -199,7 +205,8 @@ test('keeps a pinned active timer available in the compact cross-page view', asy
 
 test('uses editable durations, unassigned work and the long break suggestion', async () => {
 	const initial = snapshot();
-	initial.totals.pomodoros = 4;
+	initial.latest = { ...session(), status: 'completed', lastStartedAt: null, endedAt: Date.now() };
+	initial.totals.pomodoros = 3;
 	api.state.query.mockResolvedValue(initial);
 	api.start.mutate.mockRejectedValue(new Error('Offline'));
 	const screen = await render(FocusTimer, { today: true });
@@ -207,9 +214,15 @@ test('uses editable durations, unassigned work and the long break suggestion', a
 	await screen.getByRole('combobox', { name: 'Work on' }).selectOptions('');
 	await screen.getByText('Timer settings', { exact: true }).click();
 	await screen.getByRole('spinbutton', { name: 'Hourglass minutes' }).fill('12');
+	await screen.getByRole('spinbutton', { name: 'Pomodoros per long break' }).fill('3');
 	await screen.getByRole('button', { name: 'Start hourglass · 12m' }).click();
 	expect(api.start.mutate).toHaveBeenCalledWith(
-		expect.objectContaining({ minutes: 12, intentionId: null, kind: 'hourglass' })
+		expect.objectContaining({
+			minutes: 12,
+			intentionId: null,
+			kind: 'hourglass',
+			preferences: expect.objectContaining({ longBreakEvery: 3 })
+		})
 	);
 	await expect.element(screen.getByRole('button', { name: 'Take long break · 20m' })).toBeVisible();
 });
@@ -219,4 +232,20 @@ test('a failed initial sync has a working retry', async () => {
 	const screen = await render(FocusTimer, { today: true });
 	await screen.getByRole('button', { name: 'Retry timer sync' }).click();
 	await expect.element(screen.getByRole('button', { name: 'Start Pomodoro · 25m' })).toBeVisible();
+});
+
+test('syncs untouched timer settings while keeping a local edit', async () => {
+	const screen = await render(FocusTimer, { today: true });
+	await screen.getByText('Timer settings', { exact: true }).click();
+	const pomodoro = screen.getByRole('spinbutton', { name: 'Pomodoro minutes' });
+	await pomodoro.fill('17');
+	api.state.query.mockResolvedValue({
+		...snapshot(),
+		preferences: { ...defaults, workMinutes: 35, shortBreakMinutes: 8 }
+	});
+	await screen.rerender({ today: true, refreshKey: 'another tab saved settings' });
+	await expect
+		.element(screen.getByRole('spinbutton', { name: 'Short break minutes' }))
+		.toHaveValue(8);
+	await expect.element(pomodoro).toHaveValue(17);
 });

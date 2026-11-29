@@ -2,6 +2,21 @@
 // the fake-Z wall dates used to label intention days.
 export const FOCUS_KINDS = ['pomodoro', 'hourglass', 'break'] as const;
 export const FOCUS_STATUSES = ['running', 'paused', 'completed', 'cancelled'] as const;
+export const MAX_FOCUS_MINUTES = 180;
+export const MAX_POMODOROS_PER_LONG_BREAK = 12;
+export const FOCUS_DEFAULTS = {
+	workMinutes: 25,
+	hourglassMinutes: 25,
+	shortBreakMinutes: 5,
+	longBreakMinutes: 20,
+	longBreakEvery: 4
+};
+
+export const focusCreditsContext = Symbol('focus credits');
+export interface FocusCredits {
+	day: string;
+	byIntention: Record<number, { pomodoros: number; seconds: number }>;
+}
 
 export function createSessionId(): string {
 	if (typeof crypto.randomUUID === 'function') return crypto.randomUUID();
