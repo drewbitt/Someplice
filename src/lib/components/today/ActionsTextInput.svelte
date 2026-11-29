@@ -1,7 +1,7 @@
 <script lang="ts">
 	import { wallClockInZone } from '#lib/utils/index.js';
 	import { appTimeZone } from '#lib/stores/timezone.svelte.js';
-	import type { PageServerData } from '../../../routes/today/$types';
+	import type { Goal, Intention } from '#lib/trpc/types.js';
 	import Editor from './actions-input/Editor.svelte';
 	import NotDonesPanel from './NotDonesPanel.svelte';
 	import { todaysIntentions } from '#lib/stores/todaysIntentions.js';
@@ -15,17 +15,14 @@
 		valid = $bindable(),
 		intentions = $bindable([])
 	}: {
-		goals: PageServerData['goals'];
+		goals: Goal[];
 		today: string;
-		recentIntentions: PageServerData['recentIntentions'];
-		existingIntentions?: PageServerData['intentions'];
+		recentIntentions: Intention[];
+		existingIntentions?: Intention[];
 		intentionsString: string;
 		valid: boolean;
-		intentions?: PageServerData['intentions'];
+		intentions?: Intention[];
 	} = $props();
-
-	type Intention = (typeof intentions)[0];
-	type Goal = (typeof goals)[0];
 
 	$effect(() => {
 		todaysIntentions.current = intentionsString;

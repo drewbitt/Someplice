@@ -7,7 +7,7 @@
 	import { focusCreditsContext, formatClock, type FocusCredits } from '#lib/focus.js';
 	import { dndzone, SOURCES, TRIGGERS, type DndEvent } from 'svelte-dnd-action';
 	import Menu from 'virtual:icons/lucide/menu';
-	import type { PageServerData } from '../../../routes/today/$types';
+	import type { Goal, Intention } from '#lib/trpc/types.js';
 	import IntentionsModal from './IntentionsModal.svelte';
 
 	let {
@@ -16,13 +16,12 @@
 		today,
 		intentions = $bindable()
 	}: {
-		goals: PageServerData['goals'];
-		recentIntentions: PageServerData['recentIntentions'];
+		goals: Goal[];
+		recentIntentions: Intention[];
 		today: string;
-		intentions: PageServerData['intentions'];
+		intentions: Intention[];
 	} = $props();
 
-	type Intention = PageServerData['intentions'][0];
 	const getFocusCredits = getContext<() => FocusCredits | undefined>(focusCreditsContext);
 	const focusCredits = $derived(getFocusCredits?.());
 
