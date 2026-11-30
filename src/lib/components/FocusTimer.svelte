@@ -138,13 +138,16 @@
 {#snippet settingsButton()}
 	<button
 		type="button"
-		class="btn btn-square btn-ghost"
-		aria-label="Timer settings"
-		title="Timer settings"
+		class={focus
+			? 'btn min-h-11 rounded-lg border-transparent btn-soft'
+			: 'btn btn-square btn-ghost'}
+		aria-label={focus ? undefined : 'Timer settings'}
+		title={focus ? undefined : 'Timer settings'}
 		disabled={pending}
 		onclick={openSettings}
 	>
-		<Settings class="size-5" aria-hidden="true" />
+		<Settings class={focus ? 'size-4' : 'size-5'} aria-hidden="true" />
+		{#if focus}Timer settings{/if}
 	</button>
 {/snippet}
 
@@ -156,7 +159,7 @@
 	<label class="flex min-w-0 flex-col gap-1.5 text-sm">
 		Work on
 		<select
-			class="min-h-10 w-full min-w-0 rounded-lg border border-base-300 bg-base-100 px-2"
+			class="min-h-11 w-full min-w-0 rounded-field border border-base-content/30 bg-base-100 px-3"
 			bind:value={getValue, setValue}
 			disabled={pending}
 		>
@@ -174,7 +177,9 @@
 	{#if session.kind === 'hourglass'}
 		<button
 			type="button"
-			class={compact ? 'btn btn-square btn-ghost' : 'btn'}
+			class={compact
+				? 'btn btn-square btn-ghost'
+				: 'btn min-h-11 rounded-lg border-transparent btn-soft'}
 			title={paused ? 'Resume' : 'Pause'}
 			disabled={pending}
 			onclick={() => timer.control(paused ? 'resume' : 'pause')}
@@ -184,7 +189,7 @@
 		</button>
 		<button
 			type="button"
-			class={compact ? 'btn btn-square btn-ghost' : 'btn btn-primary'}
+			class={compact ? 'btn btn-square btn-ghost' : 'btn min-h-11 rounded-lg btn-primary'}
 			title="Save & stop"
 			disabled={pending}
 			onclick={() => timer.control('stop')}
@@ -198,7 +203,9 @@
 		{@const label = pomodoro ? 'Cancel Pomodoro' : 'Skip break'}
 		<button
 			type="button"
-			class={compact ? 'btn btn-square btn-ghost' : 'btn'}
+			class={compact
+				? 'btn btn-square btn-ghost'
+				: 'btn min-h-11 rounded-lg border-transparent btn-soft'}
 			title={label}
 			disabled={pending}
 			onclick={() => (pomodoro ? askToCancel() : timer.control('cancel'))}
