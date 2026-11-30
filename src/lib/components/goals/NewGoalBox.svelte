@@ -106,7 +106,7 @@
 				<input
 					use:focusTitle
 					bind:value={title}
-					class="goal-edit-input w-full rounded-md border-2 px-3 py-2 text-2xl"
+					class="goal-edit-input min-h-11 w-full rounded-md border px-3 py-2"
 					placeholder="What do you want to work towards?"
 					autocomplete="off"
 					maxlength="120"
@@ -117,7 +117,7 @@
 				<span class="mb-1 block text-sm font-semibold">Description (optional)</span>
 				<textarea
 					bind:value={description}
-					class="w-full rounded-md border border-base-300 bg-base-100 px-3 py-2"
+					class="goal-edit-input w-full rounded-md border px-3 py-2"
 					placeholder="What would progress look like?"
 					maxlength="500"
 					rows="2"></textarea>
