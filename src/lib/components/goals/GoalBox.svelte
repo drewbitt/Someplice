@@ -28,6 +28,7 @@
 	let showArchivePrompt = $state(false);
 	let showRestorePrompt = $state(false);
 	let showPriorityModal = $state(false);
+	const editing = $derived(currentlyEditing && !isInactiveGoal);
 
 	const handleDeleteGoal = async () => {
 		if (goal.id) {
@@ -92,10 +93,15 @@
 
 <div role="listitem">
 	<div
-		style="background-color: {goal.color}"
-		class="mx-5 grid min-h-24 grid-cols-[minmax(0,3rem)_4fr] gap-4 leading-none"
+		style:--goal-color={goal.color}
+		class="mx-5 grid min-h-24 grid-cols-[minmax(0,3rem)_4fr] gap-4 leading-none {editing
+			? 'rounded-t-lg border-s-4 border-[var(--goal-color)] bg-base-200 py-2'
+			: 'bg-[var(--goal-color)]'}"
 	>
-		<span class="pl-2 font-mono text-7xl" style="color: {readableTextColor(goal.color)}">
+		<span
+			class="pl-2 font-mono {editing ? 'text-4xl font-semibold' : 'text-7xl'}"
+			style:color={editing ? undefined : readableTextColor(goal.color)}
+		>
 			{goal.active ? goal.orderNumber : 'X'}
 		</span>
 		{#if showDeletionPrompt}

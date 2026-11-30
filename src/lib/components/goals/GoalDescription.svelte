@@ -29,19 +29,19 @@
 
 {#if currentlyEditing && !isInactiveGoal}
 	<div class="goal-box-description-editable w-full">
-		<div class="flex items-center justify-between">
+		<div class="flex flex-wrap items-center gap-2">
 			<textarea
 				aria-label="Goal description"
 				maxlength="500"
-				class="goal-edit-input min-w-0 flex-1 rounded-md border px-2 py-1"
+				class="goal-edit-input min-w-0 flex-1 basis-40 rounded-md border px-3 py-2"
 				placeholder="Describe your goal"
 				bind:value={description}></textarea>
-			<div class="flex">
+			<div class="ms-auto flex shrink-0 gap-2">
 				<button
 					id="goal-box-archive-button"
 					aria-label="Archive goal"
 					aria-haspopup="dialog"
-					class="mr-2 rounded-lg bg-blue-600 p-1.5 btn-sm"
+					class="rounded-lg bg-blue-600 p-1.5 btn-sm"
 					onclick={handleArchiveGoal}
 				>
 					<Archive class="text-white" />
@@ -50,7 +50,7 @@
 					id="goal-box-delete-button"
 					aria-label="Delete goal"
 					aria-haspopup="dialog"
-					class="mr-3.5 rounded-lg bg-red-600 p-1.5 btn-sm"
+					class="rounded-lg bg-red-600 p-1.5 btn-sm"
 					onclick={handleDeleteGoal}
 				>
 					<Trash class="text-white" />

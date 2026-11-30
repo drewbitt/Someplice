@@ -11,15 +11,17 @@
 
 <script lang="ts">
 	import NotDonesPanel, { type IntentionDraft } from './NotDonesPanel.svelte';
-	import Plus from 'virtual:icons/lucide/plus';
+	import ChevronDown from 'virtual:icons/lucide/chevron-down';
 
 	let {
 		plan,
 		disabled,
+		primary,
 		onSave
 	}: {
 		plan: FocusPlan;
 		disabled: boolean;
+		primary: boolean;
 		onSave: (intention: IntentionDraft) => Promise<boolean>;
 	} = $props();
 	let editor = $state<HTMLDetailsElement>();
@@ -50,14 +52,17 @@
 </script>
 
 {#if plan.goals.length}
-	<div class="mt-2 space-y-2">
-		<details bind:this={editor}>
+	<div class="space-y-2">
+		<details class="group" bind:this={editor}>
 			<summary
-				class="inline-flex min-h-10 w-fit list-none items-center gap-2 rounded-lg px-2 text-sm font-medium hover:bg-base-200 [&::-webkit-details-marker]:hidden"
+				class="btn min-h-11 w-full list-none rounded-lg border-transparent min-[560px]:w-fit [&::-webkit-details-marker]:hidden {primary
+					? 'btn-primary group-open:bg-base-content/10 group-open:text-base-content group-open:shadow-none'
+					: 'btn-soft'}"
 			>
-				<Plus class="size-4" aria-hidden="true" /> New intention
+				New intention
+				<ChevronDown class="size-4 group-open:rotate-180" aria-hidden="true" />
 			</summary>
-			<form class="mt-2 space-y-3" onsubmit={save}>
+			<form class="mt-3 space-y-3 border-s border-base-300 ps-3" onsubmit={save}>
 				<label class="flex flex-col gap-1 text-sm">
 					Next action
 					<input
@@ -65,7 +70,7 @@
 						bind:value={text}
 						{disabled}
 						required
-						class="input w-full"
+						class="input min-h-11 w-full border-base-content/30"
 						placeholder="Write the first paragraph"
 					/>
 				</label>
@@ -76,7 +81,7 @@
 						onchange={(event) => (goalId = Number(event.currentTarget.value))}
 						{disabled}
 						required
-						class="min-h-10 rounded-lg border border-base-300 bg-base-100 px-2"
+						class="min-h-11 rounded-field border border-base-content/30 bg-base-100 px-3"
 					>
 						<option value="">Choose a goal</option>
 						{#each plan.goals as goal (goal.id)}<option value={goal.id}>{goal.title}</option>{/each}
@@ -84,7 +89,7 @@
 				</label>
 				<button
 					type="submit"
-					class="btn btn-sm"
+					class="btn min-h-11 rounded-lg btn-primary"
 					disabled={disabled || !text.trim() || !selectedGoal}>Add intention</button
 				>
 			</form>

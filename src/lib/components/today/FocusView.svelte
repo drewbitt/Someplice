@@ -13,6 +13,7 @@
 		type TimerSnapshot
 	} from '#lib/stores/focus-timer.svelte.js';
 	import Timer from 'virtual:icons/lucide/timer';
+	import ChevronDown from 'virtual:icons/lucide/chevron-down';
 	import Coffee from 'virtual:icons/lucide/coffee';
 	import Hourglass from 'virtual:icons/lucide/hourglass';
 	import Play from 'virtual:icons/lucide/play';
@@ -191,20 +192,20 @@
 {#snippet intentionActions(id: number | null)}
 	<button
 		type="button"
-		class="btn btn-ghost btn-sm"
+		class="btn min-h-11 rounded-lg border-transparent btn-soft"
 		disabled={pending}
 		onclick={() => finishFocus(id, 'done')}>Mark done</button
 	>
 	<button
 		type="button"
-		class="btn btn-ghost btn-sm"
+		class="btn min-h-11 rounded-lg border-transparent btn-soft"
 		disabled={pending}
 		onclick={() => finishFocus(id, 'not_today')}>Not today</button
 	>
 {/snippet}
 
 {#snippet runningView(active: TimerSession, activeControls: Snippet<[TimerSession, boolean]>)}
-	<div class="flex flex-col items-center px-1 py-12 text-center sm:py-16">
+	<div class="flex flex-col items-center px-1 py-8 text-center sm:py-12">
 		<p class="flex items-center gap-2 font-medium text-base-content/75">
 			<TimerIcon class="size-5" aria-hidden="true" />
 			{kindLabel[active.kind]}{active.status === 'paused' ? ' · Paused' : ''}
@@ -238,7 +239,7 @@
 			{@render activeControls(active, false)}
 		</div>
 		{#if activeIntention}
-			<div class="mt-2 flex flex-wrap justify-center">
+			<div class="mt-3 flex flex-wrap justify-center gap-2">
 				{@render intentionActions(activeIntention.id)}
 			</div>
 		{/if}
@@ -246,11 +247,11 @@
 {/snippet}
 
 {#snippet idleView(timerState: TimerSnapshot, workPicker: WorkPicker, settingsButton: Snippet)}
-	<div class="mx-auto max-w-lg pt-2 pb-6">
+	<div class="pt-3">
 		<h3
 			bind:this={focusHeading}
 			tabindex="-1"
-			class="mb-3 py-1 text-2xl font-semibold wrap-anywhere"
+			class="mb-3 text-2xl font-semibold tracking-tight wrap-anywhere"
 		>
 			{chosenIntention?.text ?? 'What will you focus on?'}
 		</h3>
@@ -263,70 +264,84 @@
 				></span>
 				{chosenIntention.goalTitle}
 			</p>
-		{:else}
-			{#if timerState.intentions.length}
-				{@render workPicker(() => focusSelection, chooseFocus, "Choose from today's intentions")}
-			{/if}
-			{#if plan.today === timerState.day}
-				<FocusIntentionForm {plan} disabled={pending} onSave={addFocusIntention} />
-			{/if}
-		{/if}
-		<div class="mt-4 flex flex-wrap items-center gap-2">
-			{#if chosenIntention}
-				<button
-					type="button"
-					class="btn {breakSuggested ? '' : 'btn-primary'}"
-					disabled={pending}
-					onclick={() => startWork(chosenIntention.id)}
-				>
-					<Play class="size-4" aria-hidden="true" />
-					{startLabel}
-				</button>
-			{/if}
 			<button
 				type="button"
-				class="btn {breakSuggested ? 'btn-primary' : 'btn-ghost'}"
+				class="btn min-h-11 rounded-lg {breakSuggested
+					? 'border-transparent btn-soft'
+					: 'btn-primary'}"
+				disabled={pending}
+				onclick={() => startWork(chosenIntention.id)}
+			>
+				<Play class="size-4" aria-hidden="true" />
+				{startLabel}
+			</button>
+			<div class="mt-3 flex flex-wrap gap-2">
+				{@render intentionActions(chosenIntention.id)}
+				<button
+					type="button"
+					class="btn min-h-11 rounded-lg border-transparent btn-soft"
+					disabled={pending}
+					onclick={() => chooseFocus(null)}>Choose another</button
+				>
+			</div>
+		{:else}
+			<div class="space-y-3">
+				{#if timerState.intentions.length}
+					{@render workPicker(() => focusSelection, chooseFocus, "Choose from today's intentions")}
+				{/if}
+				{#if plan.today === timerState.day}
+					<FocusIntentionForm
+						{plan}
+						disabled={pending}
+						primary={!timerState.intentions.length && !breakSuggested}
+						onSave={addFocusIntention}
+					/>
+				{/if}
+			</div>
+		{/if}
+		<div
+			class="mt-5 grid gap-2 border-t border-base-content/15 pt-4 min-[560px]:flex min-[560px]:flex-wrap min-[560px]:items-start"
+		>
+			<button
+				type="button"
+				class="btn min-h-11 rounded-lg {breakSuggested
+					? 'btn-primary'
+					: 'border-transparent btn-soft'}"
 				disabled={pending}
 				onclick={() => timer.start('break', breakMinutes, null)}
 			>
 				<Coffee class="size-4" aria-hidden="true" />
 				{breakLabel}
 			</button>
-			<div class="ms-auto">
-				{@render settingsButton()}
-			</div>
+			{#if !longBreakDue}
+				<details class="group">
+					<summary
+						class="btn min-h-11 w-full list-none rounded-lg border-transparent btn-soft min-[560px]:w-fit [&::-webkit-details-marker]:hidden"
+					>
+						Break options
+						<ChevronDown class="size-4 group-open:rotate-180" aria-hidden="true" />
+					</summary>
+					<div class="mt-2">
+						<button
+							type="button"
+							class="btn min-h-11 w-full rounded-lg border-transparent btn-soft min-[560px]:w-fit"
+							disabled={pending}
+							onclick={() => timer.start('break', preferences.longBreakMinutes, null)}
+						>
+							Start long break · {preferences.longBreakMinutes}m
+						</button>
+					</div>
+				</details>
+			{/if}
+			{@render settingsButton()}
 		</div>
-		{#if chosenIntention}
-			<div class="mt-2 flex flex-wrap items-center">
-				{@render intentionActions(chosenIntention.id)}
-				<button
-					type="button"
-					class="btn btn-ghost btn-sm"
-					disabled={pending}
-					onclick={() => chooseFocus(null)}>Choose another</button
-				>
-			</div>
-		{/if}
-		{#if !longBreakDue}
-			<details class="mt-2 text-sm text-base-content/75">
-				<summary class="w-fit py-1">Break options</summary>
-				<button
-					type="button"
-					class="btn btn-ghost btn-sm"
-					disabled={pending}
-					onclick={() => timer.start('break', preferences.longBreakMinutes, null)}
-				>
-					Start long break · {preferences.longBreakMinutes}m
-				</button>
-			</details>
-		{/if}
 		{#if completion && last}
-			<div class="mt-3 flex flex-wrap items-center gap-x-2 text-sm">
+			<div class="mt-3 flex flex-wrap items-center gap-2 text-sm">
 				<span>{completion}</span>
 				{#if last.kind !== 'break' && (last.intentionText || timerState.creditIntentions.length)}
 					<button
 						type="button"
-						class="btn btn-ghost btn-sm"
+						class="btn min-h-11 rounded-lg border-transparent btn-soft"
 						disabled={pending}
 						onclick={() => openAssignment(last)}
 					>
@@ -340,7 +355,7 @@
 
 {#snippet sessionSummary(timerState: TimerSnapshot)}
 	{#if timerState.totals.seconds > 0}
-		<p class="border-t border-base-300 pt-3 text-sm text-base-content/75">
+		<p class="mt-5 border-t border-base-300 pt-4 text-sm text-base-content/75">
 			{timerState.totals.pomodoros}
 			{timerState.totals.pomodoros === 1 ? 'Pomodoro' : 'Pomodoros'} · {Math.floor(
 				timerState.totals.seconds / 60
@@ -348,8 +363,13 @@
 		</p>
 	{/if}
 	{#if timerState.recent.length > 0}
-		<details class="mt-3 text-sm">
-			<summary class="w-fit rounded-sm py-1">Today's sessions</summary>
+		<details class="group mt-3 text-sm">
+			<summary
+				class="btn min-h-11 w-fit list-none rounded-lg border-transparent btn-soft [&::-webkit-details-marker]:hidden"
+			>
+				Today's sessions
+				<ChevronDown class="size-4 group-open:rotate-180" aria-hidden="true" />
+			</summary>
 			<ul class="mt-2 space-y-2">
 				{#each timerState.recent as session (session.id)}
 					<li class="flex flex-wrap justify-between gap-x-3">
@@ -372,7 +392,7 @@
 							{#if session.status === 'completed' && session.kind !== 'break' && (session.intentionText || timerState.creditIntentions.length)}
 								<button
 									type="button"
-									class="btn btn-ghost btn-sm"
+									class="btn min-h-11 rounded-lg border-transparent btn-soft"
 									disabled={pending}
 									onclick={() => openAssignment(session)}
 								>

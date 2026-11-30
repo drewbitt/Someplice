@@ -25,11 +25,11 @@
 				aria-label="Goal title"
 				autocomplete="off"
 				maxlength="120"
-				class="goal-edit-input w-full rounded-md border-2 px-2 py-1 text-3xl"
+				class="goal-edit-input min-h-11 w-full rounded-md border px-3 py-2 text-lg"
 			/>
 		</div>
 		<div id="goal-box-title-color-picker" class="flex items-center">
-			<span class="pr-1" style="color: {readableTextColor(goalColor)}">Color:</span>
+			<span class="pe-2 text-sm">Color</span>
 			<GoalColorPalette bind:goalColor {goalId} />
 		</div>
 	</div>
