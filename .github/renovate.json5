@@ -1,22 +1,16 @@
 {
 	$schema: 'https://docs.renovatebot.com/renovate-schema.json',
-	extends: [
-		'config:best-practices',
-		':semanticCommits',
-		':noUnscheduledUpdates',
-		':approveMajorUpdates',
-		'group:vitePlus'
-	],
+	extends: ['config:best-practices', ':semanticCommits', ':approveMajorUpdates'],
 	// Keep manifest ranges and let regular updates refresh the lockfile.
 	ignorePresets: [':pinDevDependencies', ':maintainLockFilesWeekly'],
 	rangeStrategy: 'bump',
-	// Apply the same cooldown to versions pnpm actually resolves.
-	minimumReleaseAge: '7 days',
+	// Read pnpm's install cooldown from the workspace. Keep the longer observation
+	// window on proposed npm bumps so it does not also apply to the existing lockfile.
 	minimumReleaseAgePackageManagerSync: true,
 	// Use Renovate-managed automerge with GitHub auto-merge disabled.
 	platformAutomerge: false,
 	timezone: 'America/New_York',
-	// Routine updates run on Monday. Vulnerability alerts use Renovate's immediate schedule.
+	// Open routine branches on Monday and let existing PRs refresh between windows.
 	schedule: ['* * * * 1'],
 	vulnerabilityAlerts: { automerge: false },
 	packageRules: [
@@ -43,16 +37,16 @@
 			automerge: false
 		},
 		{
-			// Vite+ pins its core and Vitest together. Review updates as one toolchain.
-			matchPackageNames: [
-				'vite-plus',
-				'@voidzero-dev/vite-plus-core',
-				'vitest',
-				'@vitest/browser-playwright'
-			],
-			matchUpdateTypes: ['minor', 'patch', 'pin', 'digest'],
-			groupName: 'Vite+',
-			groupSlug: 'vite-plus',
+			// Vite+ releases determine these pins. Sync them with vp migrate on Vite+ PRs.
+			matchManagers: ['npm'],
+			matchFileNames: ['pnpm-workspace.yaml'],
+			matchDepNames: ['vite', 'vitest', '@vitest/browser-playwright'],
+			enabled: false
+		},
+		{
+			matchPackageNames: ['vite-plus'],
+			groupName: null,
+			groupSlug: null,
 			automerge: false
 		},
 		{
