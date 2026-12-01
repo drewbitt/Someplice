@@ -20,7 +20,9 @@ COPY . .
 RUN node --run build
 
 FROM alpine:3.24.4@sha256:f59abe656b692d901e184be3445e084786602108599d2a51d229c0f5a48c71bf
-RUN apk add --no-cache libatomic libstdc++ \
+# Alpine 3.24.4 predates the OpenSSL fix for CVE-2026-124709.
+RUN apk upgrade --no-cache libcrypto3 libssl3 \
+    && apk add --no-cache libatomic libstdc++ \
     && addgroup -g 1000 node \
     && adduser -D -u 1000 -G node node \
     && install -d -o node -g node /app/data
