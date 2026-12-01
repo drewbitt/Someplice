@@ -12,7 +12,8 @@
 	timezone: 'America/New_York',
 	// Open routine branches on Monday and let existing PRs refresh between windows.
 	schedule: ['* * * * 1'],
-	vulnerabilityAlerts: { automerge: false },
+	// Security fixes can open independently for review.
+	vulnerabilityAlerts: { automerge: false, minimumGroupSize: 1 },
 	packageRules: [
 		{
 			// The inherited npm preset sets three days for version updates.
@@ -25,8 +26,24 @@
 			matchUpdateTypes: ['minor', 'patch', 'pin', 'digest'],
 			groupName: 'non-major updates',
 			groupSlug: 'non-major',
-			automerge: true,
-			schedule: ['* 17-23 * * 1']
+			automerge: true
+		},
+		{
+			// The WebKit image needs the same Playwright version as the tests.
+			matchPackageNames: ['@playwright/test', 'mcr.microsoft.com/playwright'],
+			matchUpdateTypes: ['major', 'minor', 'patch'],
+			groupName: 'Playwright',
+			groupSlug: 'playwright-{{newMajor}}.{{newMinor}}.{{newPatch}}',
+			minimumGroupSize: 2
+		},
+		{
+			// Benchmarks favored Ubuntu 24.04 for the WebKit job.
+			matchManagers: ['github-actions'],
+			matchFileNames: ['.github/workflows/test.yml'],
+			matchDepTypes: ['github-runner'],
+			matchPackageNames: ['ubuntu'],
+			matchCurrentValue: '24.04',
+			enabled: false
 		},
 		{
 			// Keep the runtime, Docker images and CI package manager in sync.
