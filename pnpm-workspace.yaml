@@ -12,6 +12,8 @@ autoDedupe: true
 lockfile:
   includeResolutionSettings: true
 
+# Use the same three-day install cooldown for local, CI and Renovate resolutions.
+minimumReleaseAge: 4320
 permissions:
   '@trpc/client':
     skills: false
