@@ -62,16 +62,16 @@
 	},
 	"type": "module",
 	"engines": {
-		"node": ">=26.13.1"
+		"node": ">=26.14.0"
 	},
 	"devEngines": {
 		"runtime": {
 			"name": "node",
-			"version": "^26.13.1",
+			"version": "^26.14.0",
 			"onFail": "download"
 		}
 	},
-	"packageManager": "pnpm@12.23.0",
+	"packageManager": "pnpm@12.25.1",
 	"imports": {
 		"#lib/*": "./src/lib/*"
 	}
