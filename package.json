@@ -50,7 +50,7 @@
 		"daisyui": "^5.8.3",
 		"kysely-codegen": "^0.20.0",
 		"svelte": "^5.60.2",
-		"svelte-check": "^4.7.9",
+		"svelte-check": "^4.8.0",
 		"svelte-dnd-action": "^0.9.81",
 		"tailwindcss": "^4.3.5",
 		"typescript": "^6.0.3",
