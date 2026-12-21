@@ -53,7 +53,7 @@
 		"svelte-check": "^4.7.9",
 		"svelte-dnd-action": "^0.9.81",
 		"tailwindcss": "^4.3.5",
-		"typescript": "^6.0.3",
+		"typescript": "^7.0.2",
 		"unplugin-icons": "^24.0.0",
 		"vite": "catalog:",
 		"vite-plus": "catalog:",
