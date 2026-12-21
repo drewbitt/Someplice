@@ -1,7 +1,7 @@
 # syntax=docker/dockerfile:1@sha256:572cebbc2b15e6f84c077742952674889cb63cd5e9b80abdffcbe587b6f19183
 # check=error=true
 
-FROM --platform=$BUILDPLATFORM node:26.15.0-slim@sha256:d1bc497dd8ceb2b022365a924f667bca16d1cfe64079911ede70f426a8346818 AS base
+FROM --platform=$BUILDPLATFORM node:26.15.1-slim@sha256:a74d637856659a6f5bb7e8e815a0c9c0be1901711ae0d0279c1e8a53e8d0c27e AS base
 WORKDIR /app
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
 # Node 26 no longer bundles Corepack; install the project's pinned pnpm version.
@@ -30,7 +30,7 @@ WORKDIR /app
 ENV NODE_ENV=production \
     DATABASE_PATH=/app/data/db.sqlite
 
-COPY --from=node:26.15.0-alpine3.24@sha256:5ad993aa6dbdfde1ee44f2e9d3cfba127e9985815965d4269b7ade77b54a8392 /usr/local/bin/node /usr/local/bin/
+COPY --from=node:26.15.1-alpine3.24@sha256:dd6f241b9c59c6b93629e3b597f4581a834bce342b9834a68cd6cb264abe113f /usr/local/bin/node /usr/local/bin/
 COPY --from=base /usr/local/LICENSE /usr/local/share/doc/node/LICENSE
 COPY --from=prod-deps /app/node_modules ./node_modules
 COPY --from=build /app/build ./build
