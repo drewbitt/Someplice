@@ -30,7 +30,9 @@ export async function runMigrations(db: Kysely<DB>): Promise<void> {
 	);
 
 	if (error) {
-		throw error instanceof Error ? error : new Error(String(error));
+		throw error instanceof Error
+			? error
+			: new Error(typeof error === 'string' ? error : 'Migration failed', { cause: error });
 	}
 }
 

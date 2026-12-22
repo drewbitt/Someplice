@@ -19,25 +19,42 @@ export default defineConfig({
 		}
 	},
 	lint: {
-		// Enable options.typeAware once Oxlint supports TS 7.1 contentMappers (oxc-project/oxc#31011).
+		// Enable options.typeCheck and fold tsconfig.svelte.json back into tsconfig.json once
+		// Oxlint supports TS 7.1 contentMappers (oxc-project/oxc#31011).
+		options: {
+			typeAware: true
+		},
+		categories: {
+			correctness: 'error'
+		},
 		jsPlugins: [{ name: 'vite-plus', specifier: 'vite-plus/oxlint-plugin' }],
 		rules: {
 			'vite-plus/prefer-vite-plus-imports': 'error',
 			'no-unused-vars': ['error', { argsIgnorePattern: '^_', destructuredArrayIgnorePattern: '^_' }]
-		}
+		},
+		overrides: [
+			{
+				files: ['src/**/*.test.ts'],
+				plugins: ['vitest'],
+				rules: {
+					'vitest/no-conditional-expect': 'error',
+					'vitest/require-mock-type-parameters': 'off',
+					'vitest/require-to-throw-message': 'off'
+				}
+			}
+		]
 	},
 	fmt: {
 		useTabs: true,
 		singleQuote: true,
 		trailingComma: 'none',
-		printWidth: 100,
 		sortPackageJson: false,
 		sortTailwindcss: { stylesheet: './src/app.css' },
 		svelte: true,
 		ignorePatterns: ['*.md', 'pnpm-lock.yaml', 'src/lib/types/data.d.ts']
 	},
 	staged: {
-		'*': 'vp fmt --no-error-on-unmatched-pattern'
+		'*': 'vp check --fix --no-error-on-unmatched-pattern'
 	},
 	plugins: lazyPlugins(async () => {
 		const [{ default: tailwindcss }, { sveltekit }, { default: nodeAdapter }, { default: Icons }] =

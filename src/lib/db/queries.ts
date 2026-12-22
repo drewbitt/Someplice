@@ -36,18 +36,20 @@ export const deleteOrphanedOutcomes = async (
 		await db
 			.deleteFrom('outcomes')
 			.where('id', 'in', ids.slice(offset, offset + batchSize))
-			.where(({ and, not, exists, selectFrom }) =>
-				and([
-					not(
-						exists(
-							selectFrom('outcomes_intentions')
+			.where((eb) =>
+				eb.and([
+					eb.not(
+						eb.exists(
+							eb
+								.selectFrom('outcomes_intentions')
 								.select('outcomeId')
 								.whereRef('outcomes_intentions.outcomeId', '=', 'outcomes.id')
 						)
 					),
-					not(
-						exists(
-							selectFrom('outcome_verdicts')
+					eb.not(
+						eb.exists(
+							eb
+								.selectFrom('outcome_verdicts')
 								.select('outcomeId')
 								.whereRef('outcome_verdicts.outcomeId', '=', 'outcomes.id')
 						)
