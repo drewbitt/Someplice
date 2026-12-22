@@ -28,9 +28,12 @@ export class OidcAuthError extends Error {
 	}
 }
 
+const DISCOVERY_TTL_MS = 60 * 60 * 1000;
+
 interface CachedDiscovery {
 	key: string;
 	config: client.Configuration;
+	expiresAt: number;
 }
 
 let cachedDiscovery: CachedDiscovery | null = null;
@@ -51,7 +54,8 @@ export async function getOidcClientConfig(): Promise<{
 		throw new OidcAuthError('not_configured', 'OIDC is not configured.');
 	}
 	const key = `${env.issuer}|${env.clientId}|${env.clientSecret ?? ''}`;
-	if (!cachedDiscovery || cachedDiscovery.key !== key) {
+	const now = Date.now();
+	if (!cachedDiscovery || cachedDiscovery.key !== key || now >= cachedDiscovery.expiresAt) {
 		const options: client.DiscoveryRequestOptions = {};
 		if (env.issuer.startsWith('http://')) {
 			options.execute = [client.allowInsecureRequests];
@@ -63,7 +67,7 @@ export async function getOidcClientConfig(): Promise<{
 			undefined,
 			options
 		);
-		cachedDiscovery = { key, config };
+		cachedDiscovery = { key, config, expiresAt: now + DISCOVERY_TTL_MS };
 	}
 	return {
 		config: cachedDiscovery.config,
@@ -129,14 +133,17 @@ function normalizeUsername(raw: string): string {
 
 async function pickUniqueUsername(db: Kysely<DB>, candidate: string): Promise<string> {
 	const base = normalizeUsername(candidate);
-	for (let suffix = 0; suffix < 100; suffix++) {
-		const attempt = suffix === 0 ? base : `${base.slice(0, 26)}-${suffix}`;
-		const exists = await db
-			.selectFrom('users')
-			.select('id')
-			.where('username', '=', attempt)
-			.executeTakeFirst();
-		if (!exists) return attempt;
+	const prefix = base.slice(0, 26);
+	const existing = await db
+		.selectFrom('users')
+		.select('username')
+		.where((eb) => eb.or([eb('username', '=', base), eb('username', 'like', `${prefix}-%`)]))
+		.execute();
+	const taken = new Set(existing.map((r) => r.username));
+	if (!taken.has(base)) return base;
+	for (let suffix = 1; suffix < 100; suffix++) {
+		const attempt = `${prefix}-${suffix}`;
+		if (!taken.has(attempt)) return attempt;
 	}
 	return `user-${randomBytes(6).toString('hex')}`;
 }
@@ -243,7 +250,11 @@ export async function completeOidcCallback(
 
 		const anyUser = await trx.selectFrom('users').select('id').limit(1).executeTakeFirst();
 		const isFirstUser = !anyUser;
-		if (!isFirstUser && !isSignupAllowed() && !allowedGroup) {
+		const signupExplicitlyDisabled =
+			process.env.SOMEPLICE_ALLOW_SIGNUP?.trim().toLowerCase() === 'false';
+		const signupAllowed =
+			isFirstUser || isSignupAllowed() || (Boolean(allowedGroup) && !signupExplicitlyDisabled);
+		if (!signupAllowed) {
 			throw new OidcAuthError(
 				'signup_disabled',
 				'New account signups are disabled on this instance.'

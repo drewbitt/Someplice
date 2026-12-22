@@ -10,7 +10,7 @@ import { load } from './+page.server';
 
 const event = {
 	depends: vi.fn(),
-	locals: { user: DEFAULT_TEST_USER, sessionId: null, authMode: 'none', apiAuth: null }
+	locals: { user: DEFAULT_TEST_USER, sessionId: null, authMode: 'none' }
 } as unknown as Parameters<typeof load>[0];
 
 describe('Journey server load', () => {

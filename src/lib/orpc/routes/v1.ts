@@ -9,8 +9,8 @@ import { authed, scoped } from '../base.js';
 import type { Context } from '../context.js';
 import { INTENTION_STATUSES } from '../enums.js';
 import { goals } from './goals.js';
-import { intentions } from './intentions.js';
-import { priorities } from './priorities.js';
+import { intentions, IntentionsSchema } from './intentions.js';
+import { priorities, PrioritySchema } from './priorities.js';
 import { focus, TimerPreferences } from './focus.js';
 
 const internalRouter = { goals, intentions, priorities, focus };
@@ -26,26 +26,7 @@ const PUBLIC_INTENTION_COLUMNS = [
 	'date'
 ] as const;
 
-const PublicIntentionSchema = z.object({
-	id: z.number().int().nullable(),
-	goalId: z.number().int(),
-	orderNumber: z.number().int(),
-	status: z.enum(INTENTION_STATUSES),
-	text: z.string(),
-	subIntentionQualifier: z.string().nullable(),
-	date: z.string()
-});
-
-const PriorityOutputSchema = z.object({
-	id: z.number().int().nullable(),
-	goalId: z.number().int(),
-	text: z.string(),
-	description: z.string().nullable(),
-	checkInDate: z.string().nullable(),
-	createdAt: z.string(),
-	completedAt: z.string().nullable(),
-	reflection: z.string().nullable()
-});
+const PublicIntentionSchema = IntentionsSchema.extend({ date: z.string() });
 
 const GoalWithPrioritySchema = z.object({
 	id: z.number().int().nullable(),
@@ -54,7 +35,7 @@ const GoalWithPrioritySchema = z.object({
 	title: z.string(),
 	description: z.string().nullable(),
 	color: z.string(),
-	priority: PriorityOutputSchema.nullable()
+	priority: PrioritySchema.extend({ checkInDate: z.string().nullable() }).nullable()
 });
 
 const FocusSessionOutputSchema = z.object({

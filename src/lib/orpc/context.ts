@@ -13,6 +13,6 @@ export function createContext(event: RequestEvent): Context {
 	return {
 		user: event.locals?.user ?? null,
 		sessionId: event.locals?.sessionId ?? null,
-		scopes: event.locals?.apiAuth ? event.locals.apiAuth.scopes : null
+		scopes: null
 	};
 }

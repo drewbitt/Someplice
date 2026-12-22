@@ -42,12 +42,7 @@ function ensureInitialized(): Promise<void> {
 }
 
 function isPublicPage(pathname: string): boolean {
-	return (
-		pathname === '/login' ||
-		pathname === '/api/docs' ||
-		pathname === '/healthz' ||
-		pathname.startsWith('/auth/')
-	);
+	return pathname === '/login' || pathname === '/healthz' || pathname.startsWith('/auth/');
 }
 
 export const handle: Handle = async ({ event, resolve }) => {
@@ -55,7 +50,6 @@ export const handle: Handle = async ({ event, resolve }) => {
 	event.locals.authMode = authMode;
 	event.locals.user = null;
 	event.locals.sessionId = null;
-	event.locals.apiAuth = null;
 
 	if (building) {
 		return resolve(event);
@@ -67,6 +61,10 @@ export const handle: Handle = async ({ event, resolve }) => {
 
 	if (pathname === '/healthz') {
 		return resolve(event);
+	}
+
+	if (pathname === '/api/docs') {
+		return new Response(null, { status: 302, headers: { location: '/api/v1/docs' } });
 	}
 
 	// REST API v1 uses Bearer token authentication (no cookies, no CSRF) via oRPC OpenAPIHandler.

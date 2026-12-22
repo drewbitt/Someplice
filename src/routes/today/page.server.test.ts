@@ -7,7 +7,7 @@ import { load } from './+page.server';
 
 const mockEvent = () =>
 	({
-		locals: { user: DEFAULT_TEST_USER, sessionId: null, authMode: 'none', apiAuth: null }
+		locals: { user: DEFAULT_TEST_USER, sessionId: null, authMode: 'none' }
 	}) as unknown as Parameters<typeof load>[0];
 
 afterEach(async () => {

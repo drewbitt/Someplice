@@ -167,14 +167,14 @@
 		<div class="card-body gap-4">
 			<div class="flex items-center justify-between gap-2">
 				<h2 id="tokens-heading" class="card-title text-lg">API Tokens</h2>
-				<a
-					href="/api/v1/openapi.json"
-					target="_blank"
-					rel="noopener"
-					class="link link-primary text-xs"
-				>
-					OpenAPI 3.1 spec
-				</a>
+				<div class="flex items-center gap-3 text-xs">
+					<a href="/api/v1/docs" target="_blank" rel="noopener" class="link link-primary">
+						API Docs
+					</a>
+					<a href="/api/v1/openapi.json" target="_blank" rel="noopener" class="link link-primary">
+						OpenAPI 3.1
+					</a>
+				</div>
 			</div>
 
 			{#if form?.createdToken}
@@ -210,18 +210,29 @@
 				}}
 				class="flex flex-col gap-3"
 			>
-				<div class="flex flex-col gap-1">
-					<label for="token-name-input" class="text-sm font-medium">Token name</label>
-					<input
-						id="token-name-input"
-						type="text"
-						name="name"
-						placeholder="e.g. Raycast, Status Bar, Cron Script"
-						enterkeyhint="done"
-						class="input-bordered input w-full"
-						required
-						maxlength="80"
-					/>
+				<div class="flex flex-wrap gap-3">
+					<div class="flex min-w-48 flex-1 flex-col gap-1">
+						<label for="token-name-input" class="text-sm font-medium">Token name</label>
+						<input
+							id="token-name-input"
+							type="text"
+							name="name"
+							placeholder="e.g. Raycast, Status Bar, Cron Script"
+							enterkeyhint="done"
+							class="input-bordered input w-full"
+							required
+							maxlength="80"
+						/>
+					</div>
+					<div class="flex flex-col gap-1">
+						<label for="token-expiry-select" class="text-sm font-medium">Expiration</label>
+						<select id="token-expiry-select" name="expiresInDays" class="select-bordered select">
+							<option value="">Never</option>
+							<option value="30">30 days</option>
+							<option value="90">90 days</option>
+							<option value="365">1 year</option>
+						</select>
+					</div>
 				</div>
 				<fieldset class="flex flex-wrap gap-2">
 					<legend class="mb-1 text-xs font-semibold text-base-content/70">Scopes</legend>
@@ -263,7 +274,8 @@
 								<div class="text-xs text-base-content/50">
 									Created {formatTimestamp(token.createdAt)} · Last used {formatTimestamp(
 										token.lastUsedAt
-									)}
+									)}{#if token.expiresAt !== null}
+										· Expires {formatTimestamp(token.expiresAt)}{/if}
 								</div>
 							</div>
 							<form method="POST" action="?/revokeToken" use:enhance>
