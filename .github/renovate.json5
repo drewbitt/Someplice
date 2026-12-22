@@ -1,17 +1,19 @@
 {
 	$schema: 'https://docs.renovatebot.com/renovate-schema.json',
-	extends: ['config:best-practices', ':semanticCommits', ':approveMajorUpdates', 'group:vitePlus'],
-	// Keep manifest ranges and let regular updates refresh the lockfile.
-	ignorePresets: [':pinDevDependencies', ':maintainLockFilesWeekly'],
-	rangeStrategy: 'bump',
+	extends: [
+		'config:best-practices',
+		':approveMajorUpdates',
+		':noUnscheduledUpdates',
+		'group:vitePlus'
+	],
+	// Regular updates refresh pnpm-lock.yaml; skip the separate lockfile maintenance PR.
+	ignorePresets: [':maintainLockFilesWeekly'],
 	// Sync the 3-day cooldown from pnpm-workspace.yaml across Renovate and pnpm.
 	minimumReleaseAgePackageManagerSync: true,
 	// Use Renovate-managed automerge with GitHub auto-merge disabled.
 	platformAutomerge: false,
 	timezone: 'America/New_York',
-	// Open routine branches on Monday and avoid mid-week CI churn unless conflicted.
-	schedule: ['* * * * 1'],
-	rebaseWhen: 'conflicted',
+	schedule: ['at any time on monday'],
 	// Security fixes can open independently for review.
 	vulnerabilityAlerts: { automerge: false, minimumGroupSize: 1 },
 	customManagers: [
@@ -29,7 +31,6 @@
 			// Batch routine bumps. Toolchain changes below get dedicated reviews.
 			matchUpdateTypes: ['minor', 'patch', 'pin', 'digest'],
 			groupName: 'non-major updates',
-			groupSlug: 'non-major',
 			automerge: true
 		},
 		{
@@ -54,14 +55,12 @@
 			matchPackageNames: ['node', 'pnpm', 'pnpm/setup'],
 			matchUpdateTypes: ['minor', 'patch', 'pin', 'digest'],
 			groupName: 'Node and pnpm',
-			groupSlug: 'node-pnpm',
 			automerge: false
 		},
 		{
 			// Keep Vite+, its core alias, and Vitest pins grouped for manual review.
 			extends: ['packages:vitePlus'],
 			groupName: 'Vite+ packages',
-			groupSlug: 'vite-plus',
 			automerge: false
 		},
 		{
@@ -69,7 +68,6 @@
 			matchPackageNames: ['typescript', 'svelte-check', '@sveltejs/ts-content-mapper'],
 			matchUpdateTypes: ['major', 'minor', 'patch', 'pin', 'digest'],
 			groupName: 'TypeScript tooling',
-			groupSlug: 'typescript-tooling',
 			automerge: false
 		}
 	]

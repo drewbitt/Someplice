@@ -234,64 +234,64 @@ importers:
         version: 4.6.7
     devDependencies:
       '@commitlint/cli':
-        specifier: ^21.3.0
+        specifier: 21.3.0
         version: 21.3.0(conventional-commits-parser@7.1.5)(typescript@7.1.2)
       '@commitlint/config-conventional':
-        specifier: ^21.3.0
+        specifier: 21.3.0
         version: 21.3.0
       '@faker-js/faker':
-        specifier: ^10.6.0
+        specifier: 10.6.0
         version: 10.6.0
       '@iconify-json/lucide':
-        specifier: ^1.2.168
+        specifier: 1.2.168
         version: 1.2.168
       '@playwright/test':
         specifier: 1.66.1
         version: 1.66.1
       '@sveltejs/adapter-node':
-        specifier: ^6.0.7
+        specifier: 6.0.7
         version: 6.0.7(@sveltejs/kit@3.5.3(@sveltejs/vite-plugin-svelte@7.3.3(@voidzero-dev/vite-plus-core@8.4.4001(@types/node@26.6.12)(jiti@2.7.0)(typescript@7.1.2))(svelte@5.61.1))(@voidzero-dev/vite-plus-core@8.4.4001(@types/node@26.6.12)(jiti@2.7.0)(typescript@7.1.2))(svelte@5.61.1)(typescript@7.1.2))(@voidzero-dev/vite-plus-core@8.4.4001(@types/node@26.6.12)(jiti@2.7.0)(typescript@7.1.2))
       '@sveltejs/kit':
-        specifier: ^3.5.3
+        specifier: 3.5.3
         version: 3.5.3(@sveltejs/vite-plugin-svelte@7.3.3(@voidzero-dev/vite-plus-core@8.4.4001(@types/node@26.6.12)(jiti@2.7.0)(typescript@7.1.2))(svelte@5.61.1))(@voidzero-dev/vite-plus-core@8.4.4001(@types/node@26.6.12)(jiti@2.7.0)(typescript@7.1.2))(svelte@5.61.1)(typescript@7.1.2)
       '@sveltejs/ts-content-mapper':
-        specifier: ^0.2.1
+        specifier: 0.2.1
         version: 0.2.1(svelte@5.61.1)(typescript@7.1.2)
       '@sveltejs/vite-plugin-svelte':
-        specifier: ^7.3.3
+        specifier: 7.3.3
         version: 7.3.3(@voidzero-dev/vite-plus-core@8.4.4001(@types/node@26.6.12)(jiti@2.7.0)(typescript@7.1.2))(svelte@5.61.1)
       '@tailwindcss/vite':
-        specifier: ^4.3.5
+        specifier: 4.3.5
         version: 4.3.5(@voidzero-dev/vite-plus-core@8.4.4001(@types/node@26.6.12)(jiti@2.7.0)(typescript@7.1.2))
       '@types/node':
-        specifier: ^26.6.12
+        specifier: 26.6.12
         version: 26.6.12
       '@vitest/browser-playwright':
         specifier: 'catalog:'
         version: 5.1.2(@voidzero-dev/vite-plus-core@8.4.4001(@types/node@26.6.12)(jiti@2.7.0)(typescript@7.1.2))(playwright@1.66.1)(vitest@5.1.2)
       daisyui:
-        specifier: ^5.8.3
+        specifier: 5.8.3
         version: 5.8.3
       node:
         specifier: runtime:^26.15.1
         version: runtime:26.15.1
       svelte:
-        specifier: ^5.61.1
+        specifier: 5.61.1
         version: 5.61.1
       svelte-check:
-        specifier: ^4.8.1
+        specifier: 4.8.1
         version: 4.8.1(picomatch@4.0.7)(svelte@5.61.1)(typescript@7.1.2)
       svelte-dnd-action:
-        specifier: ^0.9.82
+        specifier: 0.9.82
         version: 0.9.82(svelte@5.61.1)
       tailwindcss:
-        specifier: ^4.3.5
+        specifier: 4.3.5
         version: 4.3.5
       typescript:
-        specifier: ^7.1.2
+        specifier: 7.1.2
         version: 7.1.2
       unplugin-icons:
-        specifier: ^24.0.1
+        specifier: 24.0.1
         version: 24.0.1(@voidzero-dev/vite-plus-core@8.4.4001(@types/node@26.6.12)(jiti@2.7.0)(typescript@7.1.2))(svelte@5.61.1)
       vite:
         specifier: 'catalog:'
@@ -303,7 +303,7 @@ importers:
         specifier: 5.1.2
         version: 5.1.2(@types/node@26.6.12)(@vitest/browser-playwright@5.1.2)(@vitest/browser-preview@5.1.2)(@vitest/ui@5.1.2)(@voidzero-dev/vite-plus-core@8.4.4001(@types/node@26.6.12)(jiti@2.7.0)(typescript@7.1.2))
       vitest-browser-svelte:
-        specifier: ^3.1.0
+        specifier: 3.1.0
         version: 3.1.0(svelte@5.61.1)(vitest@5.1.2)
 
 packages:
