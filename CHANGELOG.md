@@ -1,0 +1,20 @@
+# Changelog
+
+## [0.4.0](https://github.com/drewbitt/Someplice/compare/v0.3.5...v0.4.0) (2026-12-22)
+
+
+### Features
+
+* add multi-user OIDC auth, tenant-scoped storage, and REST API v1 ([7774aef](https://github.com/drewbitt/Someplice/commit/7774aef1640846900b3a2092d942548251c5fe37))
+* **focus:** polish timer UX, persistence, detected durations, and adjust ([938c553](https://github.com/drewbitt/Someplice/commit/938c55305dfa4f1c80311a6b9846e534713baf05))
+* migrate tRPC and REST API v1 to oRPC ([1dc4d42](https://github.com/drewbitt/Someplice/commit/1dc4d425132f870780ab35bf101ffb0984a31bb9))
+
+
+### Bug Fixes
+
+* address final review polish (redirect normalization, progress clamp, docs path) ([8f56ae0](https://github.com/drewbitt/Someplice/commit/8f56ae03a11e03c0466bd91de820b27b6ec47ea5))
+* harden OIDC/CSRF/SQLite concurrency, fix CI/Docker blockers, and optimize container ([c9bb4ca](https://github.com/drewbitt/Someplice/commit/c9bb4ca7ff5e24273d8f5ef143d7b2a01b7b2796))
+* **orpc:** harden CORS/caching, atomic v1 writes, and coalesced loads ([4d5c707](https://github.com/drewbitt/Someplice/commit/4d5c70740c5243e268e41a5d919f57eac188455f))
+* **orpc:** serialize Kysely UpdateResult/DeleteResult/InsertResult BigInt fields ([0c4a6eb](https://github.com/drewbitt/Someplice/commit/0c4a6eba7de06586c4c92da0723d68d40ab2daa4))
+* **ui:** keep logo visible and prevent header overflow on 320px viewports ([afc3920](https://github.com/drewbitt/Someplice/commit/afc39206950e05b6a87c7213daa7443925b9de54))
+* **ui:** open theme tooltip to the left so 320px viewports have zero overflow ([ebce511](https://github.com/drewbitt/Someplice/commit/ebce511e9a3b8367ede662a027c03b43fd3a5feb))
