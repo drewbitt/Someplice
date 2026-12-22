@@ -14,6 +14,7 @@ function client(baseURL: string) {
 		links: [
 			httpBatchLink({
 				url: `${baseURL}${endpoint}`,
+				headers: { Origin: baseURL },
 				transformer,
 				fetch: async (url, options) => {
 					const response = await fetch(url, options);
@@ -103,13 +104,19 @@ test('HTTP mixed batches retain successful queries and report individual validat
 test('HTTP uses 404 for missing rows and 400 for SQLite constraint failures', async ({
 	baseURL
 }) => {
+	seedIntention();
 	const { api, responses } = client(baseURL!);
 	await expect(api.intentions.delete.mutate(999)).rejects.toMatchObject({
 		data: { code: 'NOT_FOUND', httpStatus: 404 }
 	});
 	expect(responses.at(-1)?.status).toBe(404);
 	await expect(
-		api.priorities.upsert.mutate({ goalId: 999, text: 'Missing goal' })
+		api.intentions.edit.mutate({
+			id: 1,
+			status: 'pending',
+			text: 'Read',
+			subIntentionQualifier: 'INVALID'
+		})
 	).rejects.toMatchObject({
 		message: 'Invalid request',
 		data: { code: 'BAD_REQUEST', httpStatus: 400 }

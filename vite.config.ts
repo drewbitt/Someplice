@@ -1,20 +1,19 @@
 import { resolve } from 'node:path';
 import { playwright } from 'vite-plus/test/browser-playwright';
 import { defineConfig, lazyPlugins } from 'vite-plus';
-import pkg from './package.json' with { type: 'json' };
 
 const browserTests = 'src/**/*.browser.test.ts';
-const bundledDependencies = Object.keys(pkg.dependencies);
 
 export default defineConfig({
 	ssr: {
-		// All runtime dependencies are pure JS; bundling them eliminates node_modules in production.
-		noExternal: bundledDependencies
+		// All runtime and transitive dependencies are pure JS; bundling them all eliminates node_modules in production.
+		noExternal: [/.*/]
 	},
 	environments: {
 		ssr: {
 			build: {
-				minify: true
+				minify: true,
+				sourcemap: false
 			}
 		}
 	},

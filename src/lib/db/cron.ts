@@ -34,6 +34,11 @@ export async function checkMissingOutcomes(now: Date = new Date()) {
 
 	const db = getDb();
 	await pruneExpiredSessions(db, now.getTime());
+	try {
+		await sql`PRAGMA optimize`.execute(db);
+	} catch {
+		// Best-effort periodic planner stats maintenance.
+	}
 
 	const userRows = await db.selectFrom('intentions').select('userId').distinct().execute();
 	if (userRows.length === 0) {

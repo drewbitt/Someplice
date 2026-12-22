@@ -1,6 +1,11 @@
 import type { DatabaseSync, SQLInputValue } from 'node:sqlite';
-import { SqliteAdapter } from 'kysely';
-import { GenericSqliteDialect } from 'kysely-generic-sqlite';
+import {
+	CompiledQuery,
+	SqliteAdapter,
+	type DatabaseConnection,
+	type TransactionSettings
+} from 'kysely';
+import { BaseSqliteDialect, GenericSqliteDriver } from 'kysely-generic-sqlite';
 
 class NodeSqliteAdapter extends SqliteAdapter {
 	// SQLite DDL is transactional. Let the Migrator wrap migrations so a
@@ -10,7 +15,60 @@ class NodeSqliteAdapter extends SqliteAdapter {
 	}
 }
 
-class NodeSqliteDialect extends GenericSqliteDialect {
+/**
+ * Serializes connection acquisition across concurrent async transactions so two
+ * requests on the singleton SQLite connection never collide with
+ * "cannot start a transaction within a transaction".
+ */
+class ConnectionMutex {
+	#promise?: Promise<void>;
+	#resolve?: () => void;
+
+	async lock(): Promise<void> {
+		while (this.#promise) {
+			await this.#promise;
+		}
+		this.#promise = new Promise((resolve) => {
+			this.#resolve = resolve;
+		});
+	}
+
+	unlock(): void {
+		const resolve = this.#resolve;
+		this.#promise = undefined;
+		this.#resolve = undefined;
+		resolve?.();
+	}
+}
+
+class NodeSqliteDriver extends GenericSqliteDriver {
+	readonly #mutex = new ConnectionMutex();
+
+	override async acquireConnection(): Promise<DatabaseConnection> {
+		await this.#mutex.lock();
+		return super.acquireConnection();
+	}
+
+	override async releaseConnection(): Promise<void> {
+		this.#mutex.unlock();
+	}
+
+	override async beginTransaction(
+		connection: DatabaseConnection,
+		settings?: TransactionSettings
+	): Promise<void> {
+		// Use BEGIN IMMEDIATE for write transactions so WAL lock-upgrade contention
+		// honors busy_timeout instead of immediately throwing SQLITE_BUSY.
+		const statement = settings?.accessMode === 'read only' ? 'begin deferred' : 'begin immediate';
+		await connection.executeQuery(CompiledQuery.raw(statement));
+	}
+}
+
+class NodeSqliteDialect extends BaseSqliteDialect {
+	constructor(executor: ConstructorParameters<typeof GenericSqliteDriver>[0]) {
+		super(() => new NodeSqliteDriver(executor));
+	}
+
 	override createAdapter(): NodeSqliteAdapter {
 		return new NodeSqliteAdapter();
 	}

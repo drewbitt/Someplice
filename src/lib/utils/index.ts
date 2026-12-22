@@ -21,13 +21,49 @@ export const adjustToUTCStartAndEndOfDay = (start: Date, end: Date) => {
 	};
 };
 
-export const dayOfWeekFromDate = (date: Date) => {
-	const formatter = new Intl.DateTimeFormat('en-US', {
-		weekday: 'long',
-		timeZone: 'UTC'
-	});
-	return formatter.format(date);
-};
+const utcWeekdayFormatter = new Intl.DateTimeFormat('en-US', {
+	weekday: 'long',
+	timeZone: 'UTC'
+});
+
+const wallClockFormatters = new Map<string, Intl.DateTimeFormat>();
+const weekdayFormatters = new Map<string, Intl.DateTimeFormat>();
+const MAX_CACHED_FORMATTERS = 64;
+
+function getWallClockFormatter(timeZone: string): Intl.DateTimeFormat {
+	let formatter = wallClockFormatters.get(timeZone);
+	if (!formatter) {
+		if (wallClockFormatters.size >= MAX_CACHED_FORMATTERS) {
+			wallClockFormatters.clear();
+		}
+		formatter = new Intl.DateTimeFormat('en-US', {
+			timeZone,
+			year: 'numeric',
+			month: '2-digit',
+			day: '2-digit',
+			hour: '2-digit',
+			minute: '2-digit',
+			second: '2-digit',
+			hourCycle: 'h23'
+		});
+		wallClockFormatters.set(timeZone, formatter);
+	}
+	return formatter;
+}
+
+function getWeekdayFormatter(timeZone: string): Intl.DateTimeFormat {
+	let formatter = weekdayFormatters.get(timeZone);
+	if (!formatter) {
+		if (weekdayFormatters.size >= MAX_CACHED_FORMATTERS) {
+			weekdayFormatters.clear();
+		}
+		formatter = new Intl.DateTimeFormat('en-US', { weekday: 'long', timeZone });
+		weekdayFormatters.set(timeZone, formatter);
+	}
+	return formatter;
+}
+
+export const dayOfWeekFromDate = (date: Date) => utcWeekdayFormatter.format(date);
 
 /**
  * The instant's wall-clock fields in `timeZone`, expressed as a Date whose
@@ -35,16 +71,15 @@ export const dayOfWeekFromDate = (date: Date) => {
  * `toISOString()` reads back the zone-local wall time).
  */
 export const wallClockInZone = (timeZone: string, instant: Date = new Date()): Date => {
-	const parts = new Intl.DateTimeFormat('en-US', {
-		timeZone,
-		year: 'numeric',
-		month: '2-digit',
-		day: '2-digit',
-		hour: '2-digit',
-		minute: '2-digit',
-		second: '2-digit',
-		hourCycle: 'h23'
-	}).formatToParts(instant);
+	if (typeof Temporal !== 'undefined') {
+		const zdt = Temporal.Instant.fromEpochMilliseconds(instant.getTime()).toZonedDateTimeISO(
+			timeZone
+		);
+		return new Date(
+			Date.UTC(zdt.year, zdt.month - 1, zdt.day, zdt.hour, zdt.minute, zdt.second, zdt.millisecond)
+		);
+	}
+	const parts = getWallClockFormatter(timeZone).formatToParts(instant);
 	const part = (type: string) => Number(parts.find((p) => p.type === type)?.value ?? 0);
 	return new Date(
 		Date.UTC(
@@ -60,11 +95,21 @@ export const wallClockInZone = (timeZone: string, instant: Date = new Date()): D
 };
 
 /** `YYYY-MM-DD` day key for the instant in `timeZone`. */
-export const dateKeyInZone = (timeZone: string, instant: Date = new Date()): string =>
-	wallClockInZone(timeZone, instant).toISOString().slice(0, 10);
+export const dateKeyInZone = (timeZone: string, instant: Date = new Date()): string => {
+	if (typeof Temporal !== 'undefined') {
+		return Temporal.Instant.fromEpochMilliseconds(instant.getTime())
+			.toZonedDateTimeISO(timeZone)
+			.toPlainDate()
+			.toString();
+	}
+	return wallClockInZone(timeZone, instant).toISOString().slice(0, 10);
+};
 
 /** `YYYY-MM-DD` key for the day before `dateKey` (pure label math). */
 export const previousDateKey = (dateKey: string): string => {
+	if (typeof Temporal !== 'undefined') {
+		return Temporal.PlainDate.from(dateKey).subtract({ days: 1 }).toString();
+	}
 	const day = new Date(`${dateKey}T00:00:00.000Z`);
 	day.setUTCDate(day.getUTCDate() - 1);
 	return day.toISOString().slice(0, 10);
@@ -72,7 +117,7 @@ export const previousDateKey = (dateKey: string): string => {
 
 /** Long weekday name for the instant in `timeZone`. */
 export const dayOfWeekInZone = (timeZone: string, instant: Date = new Date()): string =>
-	new Intl.DateTimeFormat('en-US', { weekday: 'long', timeZone }).format(instant);
+	getWeekdayFormatter(timeZone).format(instant);
 
 export const lightenHSL = (color: string, amount: number): string =>
 	`hsl(from ${color} h s calc(l + (100 - l) * ${amount}))`;

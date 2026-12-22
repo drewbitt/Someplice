@@ -15,7 +15,8 @@
 	const today = $derived(page.route.id === '/today' || focusView);
 	const timer = createFocusTimer(
 		() => today,
-		() => page.data
+		() => page.data,
+		() => Boolean(data.user)
 	);
 	setContext(focusTimerContext, timer);
 

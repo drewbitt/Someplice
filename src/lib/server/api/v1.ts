@@ -180,15 +180,13 @@ export const TodayResponseSchema = z.object({
 			id: z.number().int(),
 			orderNumber: z.number().int(),
 			title: z.string(),
-			color: z.string(),
-			priority: z.string().nullable()
+			color: z.string()
 		})
 	),
 	intentions: z.array(
 		z.object({
 			id: z.number().int(),
 			goalId: z.number().int(),
-			goalOrderNumber: z.number().int(),
 			orderNumber: z.number().int(),
 			status: z.enum(INTENTION_STATUSES),
 			text: z.string(),
@@ -199,14 +197,17 @@ export const TodayResponseSchema = z.object({
 		.object({
 			id: z.number().int(),
 			goalId: z.number().int(),
-			goalOrderNumber: z.number().int(),
-			text: z.string()
+			orderNumber: z.number().int(),
+			status: z.enum(INTENTION_STATUSES),
+			text: z.string(),
+			subIntentionQualifier: z.string().nullable()
 		})
 		.nullable(),
 	timer: z
 		.object({
 			kind: z.enum(FOCUS_KINDS),
 			status: z.enum(['running', 'paused']),
+			startedOn: z.string(),
 			intentionId: z.number().int().nullable(),
 			intentionText: z.string().nullable(),
 			remainingSeconds: z.number().int(),
@@ -218,14 +219,14 @@ export const TodayResponseSchema = z.object({
 export const CreateGoalBody = z.object({
 	title: z.string().trim().min(1).max(120),
 	description: z.string().trim().max(500).nullable().optional().default(null),
-	color: z.string().trim().min(1).optional().default('#3b82f6')
+	color: z.string().trim().min(1).max(32).optional().default('#3b82f6')
 });
 
 export const CreateIntentionBody = z
 	.object({
 		goalId: z.number().int().positive().optional(),
 		goalOrderNumber: z.number().int().min(1).max(9).optional(),
-		text: z.string().trim().min(1),
+		text: z.string().trim().min(1).max(1000),
 		subIntentionQualifier: z
 			.string()
 			.regex(/^[a-z]{0,3}$/)

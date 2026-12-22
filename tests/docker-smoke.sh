@@ -50,11 +50,13 @@ check() {
     curl --fail --silent --show-error "$url/$page" >/dev/null
   done
   curl --fail --silent --show-error "$url/api/trpc/goals.list" | grep -q container-persistence-marker
+  curl --fail --silent --show-error "$url/api/v1/openapi.json" | grep -q '"openapi"'
+  test "$(curl --silent --show-error --output /dev/null --write-out '%{http_code}' "$url/auth/oidc/login")" = 303
   if [ -n "${2:-}" ]; then
     test "$(curl --silent --show-error --output /dev/null --write-out '%{http_code}' "$url/api/v1/today")" = 401
     curl --fail --silent --show-error -H "Authorization: Bearer $2" "$url/api/v1/today" | grep -q container-persistence-marker
   else
-    test "$(curl --silent --show-error --output /dev/null --write-out '%{http_code}' "$url/api/v1/today")" = 404
+    test "$(curl --silent --show-error --output /dev/null --write-out '%{http_code}' "$url/api/v1/today")" = 401
   fi
 }
 
