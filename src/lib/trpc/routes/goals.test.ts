@@ -145,29 +145,30 @@ describe('goals', () => {
 		const goal2 = result.find((goal) => goal.id === Number(added2.id));
 		expect(goal1).toBeDefined();
 		expect(goal2).toBeDefined();
-		if (goal1 && goal2) {
-			const goal1Logs = await db
-				.selectFrom('goal_logs')
-				.selectAll()
-				.where('goalId', '=', goal1.id)
-				.execute();
-			const goal2Logs = await db
-				.selectFrom('goal_logs')
-				.selectAll()
-				.where('goalId', '=', goal2.id)
-				.execute();
-			expect(goal1Logs).toHaveLength(1);
-			expect(goal2Logs).toHaveLength(1);
-			// compare date values
-			expect(new Date(goal1Logs[0].date).getTime()).toBeLessThan(
-				new Date(goal2Logs[0].date).getTime()
-			);
-
-			// Ensure they are in the right order in the array (most recent first)
-			const goal1Index = result.findIndex((goal) => goal.id === goal1.id);
-			const goal2Index = result.findIndex((goal) => goal.id === goal2.id);
-			expect(goal2Index).toBeLessThan(goal1Index);
+		if (!goal1 || !goal2) {
+			throw new Error('Expected both goals to be returned');
 		}
+		const goal1Logs = await db
+			.selectFrom('goal_logs')
+			.selectAll()
+			.where('goalId', '=', goal1.id)
+			.execute();
+		const goal2Logs = await db
+			.selectFrom('goal_logs')
+			.selectAll()
+			.where('goalId', '=', goal2.id)
+			.execute();
+		expect(goal1Logs).toHaveLength(1);
+		expect(goal2Logs).toHaveLength(1);
+		// compare date values
+		expect(new Date(goal1Logs[0].date).getTime()).toBeLessThan(
+			new Date(goal2Logs[0].date).getTime()
+		);
+
+		// Ensure they are in the right order in the array (most recent first)
+		const goal1Index = result.findIndex((goal) => goal.id === goal1.id);
+		const goal2Index = result.findIndex((goal) => goal.id === goal2.id);
+		expect(goal2Index).toBeLessThan(goal1Index);
 	});
 
 	// TODO: improve test

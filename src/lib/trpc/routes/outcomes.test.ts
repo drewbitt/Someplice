@@ -64,7 +64,7 @@ describe('outcomes', () => {
 			.selectAll()
 			.where('outcomeId', '=', result.outcomeId)
 			.execute();
-		expect(pairs.map((pair) => pair.intentionId).sort()).toEqual([1, 2]);
+		expect(pairs.map((pair) => pair.intentionId).sort((a, b) => a - b)).toEqual([1, 2]);
 	});
 
 	it('saveReview on an existing date updates reviewed without duplicating pairs', async () => {
