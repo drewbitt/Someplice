@@ -1,4 +1,4 @@
-import type { Goal, Intention } from '../trpc/types';
+import type { Goal, Intention } from '../orpc/types';
 
 export const adjustToUTCStartAndEndOfDay = (start: Date, end: Date) => {
 	const adjustDate = (

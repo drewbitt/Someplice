@@ -1,8 +1,8 @@
 <script lang="ts">
 	import { refreshAll } from '$app/navigation';
 	import { todayPageErrorStore } from '#lib/stores/errors.svelte.js';
-	import { trpc } from '#lib/trpc/client.js';
-	import type { Goal, Intention } from '#lib/trpc/types.js';
+	import { orpc } from '#lib/orpc/client.js';
+	import type { Goal, Intention } from '#lib/orpc/types.js';
 	import { goalColorForIntention, goalOrderNumberForId } from '#lib/utils/index.js';
 
 	let {
@@ -23,7 +23,7 @@
 	let appendText = async (text: string) => {
 		if (intention.id != null) {
 			try {
-				await trpc().intentions.appendText.mutate({ id: intention.id, text });
+				await orpc().intentions.appendText({ id: intention.id, text });
 				closeAppendModal();
 				await refreshAll();
 			} catch (error) {

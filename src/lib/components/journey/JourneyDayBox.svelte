@@ -9,7 +9,7 @@
 </script>
 
 <script lang="ts">
-	import type { Goal, Intention, OutcomeVerdict, Priority } from '#lib/trpc/types.js';
+	import type { Goal, Intention, OutcomeVerdict, Priority } from '#lib/orpc/types.js';
 	import { formatClock } from '#lib/focus.js';
 	import type { JourneyFocusSession } from './windows.js';
 	import IntentionsListBox from './IntentionsListBox.svelte';

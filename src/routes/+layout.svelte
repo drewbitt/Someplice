@@ -4,7 +4,7 @@
 	import theme from '#lib/stores/theme.js';
 	import { appTimeZone } from '#lib/stores/timezone.svelte.js';
 	import { refreshAll } from '$app/navigation';
-	import { trpc } from '#lib/trpc/client.js';
+	import { orpc } from '#lib/orpc/client.js';
 	import { onMount, setContext } from 'svelte';
 	import { page } from '$app/state';
 	import FocusTimer from '#lib/components/FocusTimer.svelte';
@@ -26,8 +26,8 @@
 	});
 	onMount(() => {
 		if (!data.needsBrowserTimeZone) return;
-		trpc()
-			.settings.ensureTimeZone.mutate({
+		orpc()
+			.settings.ensureTimeZone({
 				timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone
 			})
 			.then(async (zone) => {

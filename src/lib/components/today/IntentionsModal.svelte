@@ -1,7 +1,7 @@
 <script lang="ts">
 	import { refreshAll } from '$app/navigation';
-	import type { Goal, Intention } from '#lib/trpc/types.js';
-	import { trpc } from '#lib/trpc/client.js';
+	import type { Goal, Intention } from '#lib/orpc/types.js';
+	import { orpc } from '#lib/orpc/client.js';
 	import { todayPageErrorStore } from '#lib/stores/errors.svelte.js';
 	import { goalColorForIntention, goalOrderNumberForId } from '#lib/utils/index.js';
 	import CalendarX from 'virtual:icons/lucide/calendar-x';
@@ -57,7 +57,7 @@
 	const deleteIntention = async () => {
 		if (intention.id != null) {
 			try {
-				await trpc().intentions.delete.mutate(intention.id);
+				await orpc().intentions.delete(intention.id);
 				opened = false;
 				dialog?.close();
 				await refreshAll();
@@ -73,7 +73,7 @@
 		if (intention.id === null) return;
 		const status = intention.status === 'not_today' ? 'pending' : 'not_today';
 		try {
-			await trpc().intentions.setStatus.mutate({
+			await orpc().intentions.setStatus({
 				ids: [intention.id],
 				status
 			});

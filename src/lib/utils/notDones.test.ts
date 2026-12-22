@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vite-plus/test';
-import type { Intention } from '../trpc/types';
+import type { Intention } from '../orpc/types';
 import {
 	computeMissCount,
 	groupNotDones,

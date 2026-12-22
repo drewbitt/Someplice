@@ -1,0 +1,460 @@
+import { randomUUID } from 'node:crypto';
+import { createRouterClient, ORPCError } from '@orpc/server';
+import { z } from 'zod';
+import { getDb } from '#lib/db/db.js';
+import { configuredZoneNow, getConfiguredTimeZone } from '#lib/db/queries.js';
+import { elapsedSeconds, FOCUS_DEFAULTS, FOCUS_KINDS, MAX_FOCUS_MINUTES } from '#lib/focus.js';
+import { dateKeyInZone } from '#lib/utils/index.js';
+import { authed, scoped } from '../base.js';
+import { INTENTION_STATUSES } from '../enums.js';
+import { goals } from './goals.js';
+import { intentions } from './intentions.js';
+import { priorities } from './priorities.js';
+import { focus } from './focus.js';
+
+const internalRouter = { goals, intentions, priorities, focus };
+
+const PUBLIC_INTENTION_COLUMNS = [
+	'id',
+	'goalId',
+	'orderNumber',
+	'status',
+	'text',
+	'subIntentionQualifier',
+	'date'
+] as const;
+
+export const MeOutputSchema = z.object({
+	id: z.string(),
+	username: z.string(),
+	displayName: z.string().nullable(),
+	role: z.enum(['admin', 'user']),
+	timeZone: z.string(),
+	day: z.string(),
+	scopes: z.array(z.string())
+});
+
+export const TodayOutputSchema = z.object({
+	day: z.string(),
+	goals: z.array(
+		z.object({
+			id: z.number().int().nullable(),
+			title: z.string(),
+			color: z.string(),
+			orderNumber: z.number().int()
+		})
+	),
+	intentions: z.array(
+		z.object({
+			id: z.number().int().nullable(),
+			goalId: z.number().int(),
+			text: z.string(),
+			status: z.enum(INTENTION_STATUSES),
+			orderNumber: z.number().int(),
+			subIntentionQualifier: z.string().nullable()
+		})
+	),
+	nextAction: z
+		.object({
+			id: z.number().int().nullable(),
+			goalId: z.number().int(),
+			text: z.string(),
+			status: z.enum(INTENTION_STATUSES),
+			orderNumber: z.number().int(),
+			subIntentionQualifier: z.string().nullable()
+		})
+		.nullable(),
+	timer: z
+		.object({
+			kind: z.enum(FOCUS_KINDS),
+			status: z.string(),
+			startedOn: z.string(),
+			intentionId: z.number().int().nullable(),
+			intentionText: z.string().nullable(),
+			remainingSeconds: z.number().int(),
+			endsAt: z.string().nullable()
+		})
+		.nullable()
+});
+
+export type TodaySnapshot = z.output<typeof TodayOutputSchema>;
+
+export function formatTodayPlainText(data: TodaySnapshot): string {
+	const goalOrder = new Map(data.goals.map((g) => [g.id, g.orderNumber]));
+	const lines: string[] = [`Today (${data.day})`];
+
+	if (data.timer) {
+		const mins = Math.floor(data.timer.remainingSeconds / 60);
+		const secs = data.timer.remainingSeconds % 60;
+		const label = data.timer.intentionText ? ` — ${data.timer.intentionText}` : '';
+		lines.push(
+			`Timer: ${data.timer.kind} (${data.timer.status}, ${mins}m${String(secs).padStart(2, '0')}s left)${label}`
+		);
+	} else {
+		lines.push('Timer: idle');
+	}
+
+	lines.push('', 'Intentions:');
+	if (data.intentions.length === 0) {
+		lines.push('  (none)');
+	} else {
+		for (const item of data.intentions) {
+			const mark = item.status === 'done' ? '[x]' : item.status === 'not_today' ? '[-]' : '[ ]';
+			const slot = goalOrder.get(item.goalId);
+			const prefix = slot ? `${slot}) ` : '';
+			lines.push(`- ${mark} ${prefix}${item.text}`);
+		}
+	}
+
+	lines.push('', 'Goals:');
+	if (data.goals.length === 0) {
+		lines.push('  (none)');
+	} else {
+		for (const goal of data.goals) {
+			lines.push(`- ${goal.orderNumber}) ${goal.title}`);
+		}
+	}
+
+	return `${lines.join('\n')}\n`;
+}
+
+export const v1 = {
+	me: authed
+		.route({
+			method: 'GET',
+			path: '/me',
+			summary: 'Get authenticated user profile, timezone, and token scopes',
+			tags: ['Auth']
+		})
+		.output(MeOutputSchema)
+		.handler(async ({ context }) => {
+			const timeZone = await getConfiguredTimeZone(getDb(), context.user.id);
+			const day = dateKeyInZone(timeZone, new Date());
+			return {
+				id: context.user.id,
+				username: context.user.username,
+				displayName: context.user.displayName,
+				role: context.user.role,
+				timeZone,
+				day,
+				scopes: context.scopes ? [...context.scopes] : []
+			};
+		}),
+
+	today: scoped('today:read')
+		.route({
+			method: 'GET',
+			path: '/today',
+			summary:
+				"Get today's active goals, intentions, nextAction, and focus timer (supports Accept: text/plain or ?format=text)",
+			tags: ['Today']
+		})
+		.input(z.object({ format: z.enum(['json', 'text']).optional() }).optional())
+		.output(TodayOutputSchema)
+		.handler(async ({ context }) => {
+			const userId = context.user.id;
+			return await getDb()
+				.transaction()
+				.execute(async (db) => {
+					const now = Date.now();
+					const day = dateKeyInZone(await getConfiguredTimeZone(db, userId), new Date(now));
+					const [goalRows, intentionRows, active] = await Promise.all([
+						db
+							.selectFrom('goals')
+							.select(['id', 'title', 'color', 'orderNumber'])
+							.where('userId', '=', userId)
+							.where('active', '=', 1)
+							.orderBy('orderNumber')
+							.execute(),
+						db
+							.selectFrom('intentions')
+							.select(['id', 'goalId', 'text', 'status', 'orderNumber', 'subIntentionQualifier'])
+							.where('userId', '=', userId)
+							.where('date', '>=', `${day}T00:00:00.000Z`)
+							.where('date', '<=', `${day}T23:59:59.999Z`)
+							.orderBy('orderNumber')
+							.execute(),
+						db
+							.selectFrom('focus_sessions')
+							.select([
+								'kind',
+								'status',
+								'day',
+								'intentionId',
+								'intentionText',
+								'plannedSeconds',
+								'elapsedSeconds',
+								'lastStartedAt'
+							])
+							.where('userId', '=', userId)
+							.where('status', 'in', ['running', 'paused'])
+							.executeTakeFirst()
+					]);
+					const remaining = active ? active.plannedSeconds - elapsedSeconds(active, now) : 0;
+					const timer =
+						active && remaining > 0
+							? {
+									kind: active.kind,
+									status: active.status,
+									startedOn: active.day,
+									intentionId: active.intentionId,
+									intentionText: active.intentionText,
+									remainingSeconds: Math.ceil(remaining),
+									endsAt:
+										active.lastStartedAt === null
+											? null
+											: new Date(
+													active.lastStartedAt +
+														(active.plannedSeconds - active.elapsedSeconds) * 1000
+												).toISOString()
+								}
+							: null;
+					const nextAction = intentionRows.find((i) => i.status === 'pending') ?? null;
+					return { day, goals: goalRows, intentions: intentionRows, nextAction, timer };
+				});
+		}),
+
+	listGoals: scoped('goals:read')
+		.route({
+			method: 'GET',
+			path: '/goals',
+			summary: 'List goals with their active priority',
+			tags: ['Goals']
+		})
+		.input(z.object({ active: z.enum(['true', 'false', '1', '0']).optional() }).optional())
+		.handler(async ({ context, input }) => {
+			const active = input?.active === 'false' || input?.active === '0' ? 0 : 1;
+			const client = createRouterClient(internalRouter, { context });
+			const [goalRows, priorityRows] = await Promise.all([
+				client.goals.list(active),
+				client.priorities.list({ activeOnly: true })
+			]);
+			const priorityByGoalId = new Map(priorityRows.map((p) => [p.goalId, p]));
+			return {
+				goals: goalRows.map((goal) => ({
+					...goal,
+					priority: goal.id === null ? null : (priorityByGoalId.get(goal.id) ?? null)
+				}))
+			};
+		}),
+
+	createGoal: scoped('goals:write')
+		.route({
+			method: 'POST',
+			path: '/goals',
+			summary: 'Create a new active goal',
+			tags: ['Goals'],
+			successStatus: 201
+		})
+		.input(
+			z.object({
+				title: z.string().trim().min(1).max(120),
+				description: z.string().trim().max(500).nullable().optional().default(null),
+				color: z.string().trim().min(1).optional().default('#3b82f6')
+			})
+		)
+		.output(z.object({ id: z.number().int().nullable() }))
+		.handler(async ({ context, input }) => {
+			const client = createRouterClient(internalRouter, { context });
+			const created = await client.goals.add({
+				active: 1,
+				title: input.title,
+				description: input.description,
+				color: input.color
+			});
+			return { id: created.id };
+		}),
+
+	listIntentions: scoped('intentions:read')
+		.route({
+			method: 'GET',
+			path: '/intentions',
+			summary: 'List intentions for a day (defaults to today in user timezone)',
+			tags: ['Intentions']
+		})
+		.input(z.object({ date: z.iso.date().optional() }).optional())
+		.handler(async ({ context, input }) => {
+			const targetDate = input?.date
+				? new Date(`${input.date}T12:00:00.000Z`)
+				: await configuredZoneNow(getDb(), context.user.id);
+			const client = createRouterClient(internalRouter, { context });
+			const rows = await client.intentions.list({
+				startDate: targetDate,
+				endDate: targetDate
+			});
+			return { day: targetDate.toISOString().slice(0, 10), intentions: rows };
+		}),
+
+	createIntention: scoped('intentions:write')
+		.route({
+			method: 'POST',
+			path: '/intentions',
+			summary: "Add an intention to today's list",
+			tags: ['Intentions'],
+			successStatus: 201
+		})
+		.input(
+			z
+				.object({
+					goalId: z.number().int().positive().optional(),
+					goalOrderNumber: z.number().int().min(1).max(9).optional(),
+					text: z.string().trim().min(1),
+					subIntentionQualifier: z
+						.string()
+						.regex(/^[a-z]{0,3}$/)
+						.nullable()
+						.optional()
+						.default(null)
+				})
+				.refine((v) => v.goalId !== undefined || v.goalOrderNumber !== undefined, {
+					message: 'Provide either goalId or goalOrderNumber.'
+				})
+		)
+		.handler(async ({ context, input }) => {
+			const client = createRouterClient(internalRouter, { context });
+			const now = await configuredZoneNow(getDb(), context.user.id);
+
+			let goalId = input.goalId;
+			if (goalId === undefined && input.goalOrderNumber !== undefined) {
+				const activeGoals = await client.goals.list(1);
+				const matched = activeGoals.find((g) => g.orderNumber === input.goalOrderNumber);
+				if (!matched?.id) {
+					throw new ORPCError('NOT_FOUND', {
+						message: `No active goal found at orderNumber ${input.goalOrderNumber}.`
+					});
+				}
+				goalId = matched.id;
+			}
+
+			const existing = await client.intentions.list({ startDate: now, endDate: now });
+			const nextOrder = existing.reduce((max, item) => Math.max(max, item.orderNumber), 0) + 1;
+
+			const [created] = await client.intentions.updateIntentions({
+				intentions: [
+					{
+						id: null,
+						goalId: goalId!,
+						orderNumber: nextOrder,
+						status: 'pending',
+						text: input.text,
+						subIntentionQualifier: input.subIntentionQualifier,
+						date: now.toISOString()
+					}
+				]
+			});
+			return { intention: created };
+		}),
+
+	patchIntention: scoped('intentions:write')
+		.route({
+			method: 'PATCH',
+			path: '/intentions/{id}',
+			summary: 'Update an intention status or text',
+			tags: ['Intentions']
+		})
+		.input(
+			z
+				.object({
+					id: z.coerce.number().int().positive(),
+					status: z.enum(INTENTION_STATUSES).optional(),
+					text: z.string().trim().min(1).optional()
+				})
+				.refine((v) => v.status !== undefined || v.text !== undefined, {
+					message: 'Provide at least one field to update.'
+				})
+		)
+		.handler(async ({ context, input }) => {
+			const updates: { status?: (typeof INTENTION_STATUSES)[number]; text?: string } = {};
+			if (input.status !== undefined) updates.status = input.status;
+			if (input.text !== undefined) updates.text = input.text;
+
+			const updated = await getDb()
+				.updateTable('intentions')
+				.set(updates)
+				.where('id', '=', input.id)
+				.where('userId', '=', context.user.id)
+				.returning(PUBLIC_INTENTION_COLUMNS)
+				.executeTakeFirst();
+
+			if (!updated) {
+				throw new ORPCError('NOT_FOUND', { message: 'Intention not found.' });
+			}
+			return { intention: updated };
+		}),
+
+	deleteIntention: scoped('intentions:write')
+		.route({
+			method: 'DELETE',
+			path: '/intentions/{id}',
+			summary: 'Delete an intention by ID',
+			tags: ['Intentions'],
+			successStatus: 204
+		})
+		.input(z.object({ id: z.coerce.number().int().positive() }))
+		.handler(async ({ context, input }) => {
+			const client = createRouterClient(internalRouter, { context });
+			await client.intentions.delete(input.id);
+		}),
+
+	getFocus: scoped('focus:read')
+		.route({
+			method: 'GET',
+			path: '/focus',
+			summary: 'Get current focus timer status and today totals',
+			tags: ['Focus']
+		})
+		.handler(async ({ context }) => {
+			const client = createRouterClient(internalRouter, { context });
+			return await client.focus.state();
+		}),
+
+	controlFocus: scoped('focus:write')
+		.route({
+			method: 'POST',
+			path: '/focus',
+			summary: 'Start, pause, resume, stop, or cancel a focus timer',
+			tags: ['Focus']
+		})
+		.input(
+			z.discriminatedUnion('action', [
+				z.object({
+					action: z.literal('start'),
+					kind: z.enum(FOCUS_KINDS).default('pomodoro'),
+					minutes: z.number().int().min(1).max(MAX_FOCUS_MINUTES).optional(),
+					intentionId: z.number().int().positive().nullable().optional().default(null)
+				}),
+				z.object({
+					action: z.enum(['pause', 'resume', 'stop', 'cancel'])
+				})
+			])
+		)
+		.handler(async ({ context, input }) => {
+			const client = createRouterClient(internalRouter, { context });
+			if (input.action === 'start') {
+				const current = await client.focus.state();
+				const defaultMinutes =
+					input.kind === 'break'
+						? current.preferences.shortBreakMinutes
+						: input.kind === 'hourglass'
+							? current.preferences.hourglassMinutes
+							: current.preferences.workMinutes;
+				return await client.focus.start({
+					id: randomUUID(),
+					kind: input.kind,
+					intentionId: input.intentionId,
+					minutes: input.minutes ?? defaultMinutes ?? FOCUS_DEFAULTS.workMinutes,
+					preferences: current.preferences
+				});
+			}
+
+			const current = await client.focus.activity();
+			if (!current.active) {
+				throw new ORPCError('CONFLICT', { message: 'No active focus timer.' });
+			}
+			return await client.focus.control({
+				id: current.active.id,
+				revision: current.active.revision,
+				action: input.action
+			});
+		})
+};

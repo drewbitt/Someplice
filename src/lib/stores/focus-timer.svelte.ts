@@ -6,8 +6,8 @@ import {
 	MAX_FOCUS_MINUTES,
 	MAX_POMODOROS_PER_LONG_BREAK
 } from '#lib/focus.js';
-import { trpc } from '#lib/trpc/client.js';
-import type { RouterInputs, RouterOutputs } from '#lib/trpc/router.js';
+import { orpc } from '#lib/orpc/client.js';
+import type { RouterInputs, RouterOutputs } from '#lib/orpc/router.js';
 
 export type TimerSnapshot = RouterOutputs['focus']['state'];
 type Activity = RouterOutputs['focus']['activity'];
@@ -120,13 +120,13 @@ export function createFocusTimer(isToday: () => boolean, refreshKey: () => unkno
 		const version = revision;
 		try {
 			if (includeDetails) {
-				const next = await trpc().focus.state.query();
+				const next = await orpc().focus.state();
 				if (version === revision) acceptDetails(next);
 			} else {
-				const next = await trpc().focus.activity.query();
+				const next = await orpc().focus.activity();
 				if (version !== revision) return;
 				if (isToday() && (changed(active, next.active) || changed(activity?.latest, next.latest))) {
-					const snapshot = await trpc().focus.state.query();
+					const snapshot = await orpc().focus.state();
 					if (version === revision) acceptDetails(snapshot);
 				} else {
 					acceptActivity(next);
@@ -182,7 +182,7 @@ export function createFocusTimer(isToday: () => boolean, refreshKey: () => unkno
 		retryStart = request;
 		try {
 			await mutate(async () => {
-				acceptDetails(await trpc().focus.start.mutate(request));
+				acceptDetails(await orpc().focus.start(request));
 				retryStart = null;
 				announcement = `${timerLabels[kind]} started.`;
 			});
@@ -196,7 +196,7 @@ export function createFocusTimer(isToday: () => boolean, refreshKey: () => unkno
 		try {
 			await mutate(async () => {
 				acceptDetails(
-					await trpc().focus.control.mutate({ id: target.id, revision: target.revision, action })
+					await orpc().focus.control({ id: target.id, revision: target.revision, action })
 				);
 				if (action === 'pause') announcement = 'Hourglass paused.';
 				if (action === 'resume') announcement = 'Hourglass resumed.';

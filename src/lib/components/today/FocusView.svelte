@@ -3,8 +3,8 @@
 	import { invalidate } from '$app/navigation';
 	import FocusTimer, { type WorkPicker } from '../FocusTimer.svelte';
 	import FocusIntentionForm, { type FocusPlan } from './FocusIntentionForm.svelte';
-	import type { Intention } from '#lib/trpc/types.js';
-	import { trpc } from '#lib/trpc/client.js';
+	import type { Intention } from '#lib/orpc/types.js';
+	import { orpc } from '#lib/orpc/client.js';
 	import { formatClock } from '#lib/focus.js';
 	import {
 		timerLabels as kindLabel,
@@ -88,7 +88,7 @@
 		}
 		try {
 			await timer.mutate(async () => {
-				const [saved] = await trpc().intentions.updateIntentions.mutate({
+				const [saved] = await orpc().intentions.updateIntentions({
 					intentions: [
 						{
 							...intention,
@@ -133,9 +133,8 @@
 		if (id == null || pending) return;
 		try {
 			await timer.mutate(async () => {
-				if (status === 'done')
-					await trpc().intentions.setCompletion.mutate({ id, completed: true });
-				else await trpc().intentions.setStatus.mutate({ ids: [id], status });
+				if (status === 'done') await orpc().intentions.setCompletion({ id, completed: true });
+				else await orpc().intentions.setStatus({ ids: [id], status });
 				if (timerState) {
 					timer.details = {
 						...timerState,
@@ -179,7 +178,7 @@
 		assignmentError = '';
 		try {
 			await timer.mutate(async () => {
-				timer.acceptDetails(await trpc().focus.assign.mutate({ id, revision, intentionId }));
+				timer.acceptDetails(await orpc().focus.assign({ id, revision, intentionId }));
 				assignmentDialog.close();
 				timer.announcement = intentionId ? 'Focus time assigned.' : 'Focus time unassigned.';
 			});

@@ -1,10 +1,10 @@
 <script module lang="ts">
-	import type { Intention } from '#lib/trpc/types.js';
+	import type { Intention } from '#lib/orpc/types.js';
 	export type IntentionDraft = Pick<Intention, 'goalId' | 'text' | 'subIntentionQualifier'>;
 </script>
 
 <script lang="ts">
-	import type { Goal } from '#lib/trpc/types.js';
+	import type { Goal } from '#lib/orpc/types.js';
 	import { goalColorForIntention, goalOrderNumberForId } from '#lib/utils/index.js';
 	import { groupNotDones, intentionMatchKey, type NotDoneGroup } from '#lib/utils/notDones.js';
 	import { notDoneSkips } from '#lib/stores/notDoneSkips.svelte.js';

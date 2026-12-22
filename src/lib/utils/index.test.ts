@@ -10,7 +10,7 @@ import {
 	previousDateKey,
 	wallClockInZone
 } from './index.ts';
-import type { Goal, Intention } from '../trpc/types';
+import type { Goal, Intention } from '../orpc/types';
 
 const goal = (over: Partial<Goal>): Goal =>
 	({

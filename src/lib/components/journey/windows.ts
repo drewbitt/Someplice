@@ -1,16 +1,16 @@
-import type { inferRouterOutputs } from '@trpc/server';
-import type { intentions } from '#lib/trpc/routes/intentions.js';
-import type { outcomes } from '#lib/trpc/routes/outcomes.js';
-import type { priorities } from '#lib/trpc/routes/priorities.js';
-import type { Goal } from '#lib/trpc/types.js';
+import type { InferRouterOutputs } from '@orpc/server';
+import type { intentions } from '#lib/orpc/routes/intentions.js';
+import type { outcomes } from '#lib/orpc/routes/outcomes.js';
+import type { priorities } from '#lib/orpc/routes/priorities.js';
+import type { Goal } from '#lib/orpc/types.js';
 import { goalsForJourneyDay } from '#lib/utils/index.js';
 
 export interface JourneyWindow {
-	intentionsByDate: inferRouterOutputs<typeof intentions>['listByDate'];
+	intentionsByDate: InferRouterOutputs<typeof intentions>['listByDate'];
 	goalsByDate: Record<string, Goal[]>;
-	outcomes: inferRouterOutputs<typeof outcomes>['list'];
-	verdicts: inferRouterOutputs<typeof outcomes>['verdictsByOutcomeIds'];
-	completedPriorities: inferRouterOutputs<typeof priorities>['listCompleted'];
+	outcomes: InferRouterOutputs<typeof outcomes>['list'];
+	verdicts: InferRouterOutputs<typeof outcomes>['verdictsByOutcomeIds'];
+	completedPriorities: InferRouterOutputs<typeof priorities>['listCompleted'];
 	focusByDate: Record<string, JourneyFocusSession[]>;
 }
 

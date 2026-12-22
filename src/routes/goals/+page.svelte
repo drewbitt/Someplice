@@ -3,8 +3,8 @@
 	import GoalBoxComponent from '#lib/components/goals/GoalBox.svelte';
 	import NewGoalBoxComponent from '#lib/components/goals/NewGoalBox.svelte';
 	import { goalPageErrorStore } from '#lib/stores/errors.svelte.js';
-	import { trpc } from '#lib/trpc/client.js';
-	import { TRPCClientError } from '@trpc/client';
+	import { orpc } from '#lib/orpc/client.js';
+	import { ORPCError } from '@orpc/client';
 	import { dndzone, SOURCES, TRIGGERS, type DndEvent } from 'svelte-dnd-action';
 	import type { PageServerData } from './$types';
 
@@ -61,12 +61,12 @@
 		}
 		saving = true;
 		try {
-			goals = await trpc().goals.edit.mutate(changes);
+			goals = await orpc().goals.edit(changes);
 			closeEditor();
 			await refreshAll();
 		} catch (error) {
 			goalPageErrorStore.setError(error instanceof Error ? error.message : 'Failed to save goals');
-			if (error instanceof TRPCClientError && error.data?.code === 'CONFLICT') {
+			if (error instanceof ORPCError && error.code === 'CONFLICT') {
 				closeEditor();
 				await refreshAll().catch(() => {});
 			}
@@ -113,13 +113,13 @@
 		previewOrder(items);
 		saving = true;
 		try {
-			goals = await trpc().goals.reorder.mutate(ids);
+			goals = await orpc().goals.reorder(ids);
 			await refreshAll();
 		} catch (error) {
 			goalPageErrorStore.setError(
 				error instanceof Error ? error.message : 'Could not reorder goals.'
 			);
-			if (error instanceof TRPCClientError && error.data?.code === 'CONFLICT') {
+			if (error instanceof ORPCError && error.code === 'CONFLICT') {
 				await refreshAll().catch(() => {});
 			}
 		} finally {

@@ -1,5 +1,5 @@
 import { beforeNavigate } from '$app/navigation';
-import type { Intention, IntentionStatus, VerdictValue } from '#lib/trpc/types.js';
+import type { Intention, IntentionStatus, VerdictValue } from '#lib/orpc/types.js';
 
 type NewOutcome = Omit<Intention, 'id'>;
 export type VerdictEdit = { verdict: VerdictValue | null; note: string | null };

@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, expect, test, vi } from 'vite-plus/test';
 import { render } from 'vitest-browser-svelte';
 import { userEvent } from 'vite-plus/test/browser';
-import type { RouterOutputs } from '#lib/trpc/router.js';
+import type { RouterOutputs } from '#lib/orpc/router.js';
 import FocusTimer from './FocusTimerHarness.svelte';
 import '../../app.css';
 
@@ -11,7 +11,7 @@ const api = vi.hoisted(() => ({
 	start: { mutate: vi.fn() },
 	control: { mutate: vi.fn() }
 }));
-vi.mock('#lib/trpc/client.js', () => ({ trpc: () => ({ focus: api }) }));
+vi.mock('#lib/orpc/client.js', () => ({ trpc: () => ({ focus: api }) }));
 const invalidate = vi.hoisted(() => vi.fn());
 vi.mock('$app/navigation', () => ({ invalidate }));
 type Snapshot = RouterOutputs['focus']['state'];

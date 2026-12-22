@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { trpc } from '#lib/trpc/client.js';
+	import { orpc } from '#lib/orpc/client.js';
 	import { todayPageErrorStore } from '#lib/stores/errors.svelte.js';
 	import { goalColorForIntention, lightenHSL } from '#lib/utils/index.js';
 	import { intentionMatchKey, pendingMissDays } from '#lib/utils/notDones.js';
@@ -8,7 +8,7 @@
 	import { focusTimerContext, type FocusTimerState } from '#lib/stores/focus-timer.svelte.js';
 	import { dndzone, SOURCES, TRIGGERS, type DndEvent } from 'svelte-dnd-action';
 	import Menu from 'virtual:icons/lucide/menu';
-	import type { Goal, Intention } from '#lib/trpc/types.js';
+	import type { Goal, Intention } from '#lib/orpc/types.js';
 	import IntentionsModal from './IntentionsModal.svelte';
 
 	let {
@@ -87,7 +87,7 @@
 			(focused.id === `intention-text-${id}` || focused.id === `intention-${id}`);
 		saving = true;
 		try {
-			const updated = await trpc().intentions.setCompletion.mutate({
+			const updated = await orpc().intentions.setCompletion({
 				id,
 				completed: status === 'done'
 			});
@@ -132,7 +132,7 @@
 		displayedIntentions = event.detail.items;
 		saving = true;
 		try {
-			const updated = await trpc().intentions.reorder.mutate(
+			const updated = await orpc().intentions.reorder(
 				event.detail.items.map(({ id }, index) => ({ id: id!, orderNumber: index + 1 }))
 			);
 			if (today === requestDay) intentions = updated;

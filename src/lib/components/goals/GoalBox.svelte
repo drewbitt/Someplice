@@ -1,12 +1,12 @@
 <script lang="ts">
 	import { refreshAll } from '$app/navigation';
-	import { trpc } from '#lib/trpc/client.js';
+	import { orpc } from '#lib/orpc/client.js';
 	import GenericModal from '../shared/GenericModal.svelte';
 	import GoalDateDisplay from './GoalDateDisplay.svelte';
 	import GoalDescription from './GoalDescription.svelte';
 	import GoalTitleRow from './GoalTitleRow.svelte';
 	import PriorityModal from '../shared/PriorityModal.svelte';
-	import type { Goal, Priority } from '#lib/trpc/types.js';
+	import type { Goal, Priority } from '#lib/orpc/types.js';
 	import { goalPageErrorStore } from '#lib/stores/errors.svelte.js';
 	import { readableTextColor } from '#lib/utils/index.js';
 
@@ -38,7 +38,7 @@
 	const deleteGoal = async () => {
 		if (goal.id) {
 			try {
-				const deleteResult = await trpc().goals.delete.mutate(goal.id);
+				const deleteResult = await orpc().goals.delete(goal.id);
 				if (deleteResult.length > 0) {
 					await refreshAll();
 				}
@@ -57,7 +57,7 @@
 	const archiveGoal = async () => {
 		if (goal.id) {
 			try {
-				const archiveResult = await trpc().goals.archive.mutate(goal.id);
+				const archiveResult = await orpc().goals.archive(goal.id);
 				if (archiveResult[0]?.numUpdatedRows !== undefined && archiveResult[0].numUpdatedRows > 0) {
 					await refreshAll();
 				}
@@ -76,7 +76,7 @@
 	const restoreGoal = async () => {
 		if (goal.id) {
 			try {
-				await trpc().goals.restore.mutate(goal.id);
+				await orpc().goals.restore(goal.id);
 				await refreshAll();
 			} catch (error: unknown) {
 				if (error instanceof Error) {

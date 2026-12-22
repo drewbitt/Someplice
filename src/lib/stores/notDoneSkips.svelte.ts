@@ -1,4 +1,4 @@
-import type { Intention } from '#lib/trpc/types.js';
+import type { Intention } from '#lib/orpc/types.js';
 import { intentionMatchKey } from '#lib/utils/notDones.js';
 import { PersistedState } from 'runed';
 

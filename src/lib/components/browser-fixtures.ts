@@ -1,5 +1,5 @@
 import { beforeEach, vi } from 'vite-plus/test';
-import type { Goal, Intention } from '#lib/trpc/types.js';
+import type { Goal, Intention } from '#lib/orpc/types.js';
 import '../../app.css';
 
 export const api = {
@@ -28,24 +28,24 @@ export const navigation = {
 	beforeNavigate: vi.fn()
 };
 export const client = {
-	goal_logs: { getAllForGoal: { query: api.goalLogs } },
-	journey: { page: { query: api.journeyPage }, day: { query: api.journeyDay } },
+	goal_logs: { getAllForGoal: api.goalLogs },
+	journey: { page: api.journeyPage, day: api.journeyDay },
 	goals: {
-		add: { mutate: api.addGoal },
-		list: { query: api.listGoals },
-		delete: { mutate: api.deleteGoal },
-		edit: { mutate: api.editGoals },
-		listGoalsOnDate: { query: api.goalsOnDate }
+		add: api.addGoal,
+		list: api.listGoals,
+		delete: api.deleteGoal,
+		edit: api.editGoals,
+		listGoalsOnDate: api.goalsOnDate
 	},
 	intentions: {
-		list: { query: api.list },
-		setStatus: { mutate: api.setStatus },
-		setCompletion: { mutate: api.setCompletion },
-		reorder: { mutate: api.reorder },
-		updateIntentions: { mutate: api.updateIntentions }
+		list: api.list,
+		setStatus: api.setStatus,
+		setCompletion: api.setCompletion,
+		reorder: api.reorder,
+		updateIntentions: api.updateIntentions
 	},
-	priorities: { list: { query: api.priorities }, upsert: { mutate: api.savePriority } },
-	outcomes: { saveReview: { mutate: api.saveReview } }
+	priorities: { list: api.priorities, upsert: api.savePriority },
+	outcomes: { saveReview: api.saveReview }
 };
 
 export const goal: Goal = {

@@ -1,5 +1,5 @@
 <script lang="ts">
-	import type { Goal, Priority } from '#lib/trpc/types.js';
+	import type { Goal, Priority } from '#lib/orpc/types.js';
 	import { todayPageErrorStore } from '#lib/stores/errors.svelte.js';
 	import PriorityModal from '../shared/PriorityModal.svelte';
 

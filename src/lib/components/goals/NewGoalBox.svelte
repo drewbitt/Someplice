@@ -1,8 +1,8 @@
 <script lang="ts">
 	import { refreshAll } from '$app/navigation';
 	import { tick } from 'svelte';
-	import { trpc } from '#lib/trpc/client.js';
-	import type { Goal } from '#lib/trpc/types.js';
+	import { orpc } from '#lib/orpc/client.js';
+	import type { Goal } from '#lib/orpc/types.js';
 	import { colors } from './colors';
 	import GoalColorPalette from './GoalColorPalette.svelte';
 	import { goalPageErrorStore } from '#lib/stores/errors.svelte.js';
@@ -51,7 +51,7 @@
 		saving = true;
 		error = '';
 		try {
-			await trpc().goals.add.mutate({
+			await orpc().goals.add({
 				title: title.trim(),
 				color: goalColor,
 				active: 1,

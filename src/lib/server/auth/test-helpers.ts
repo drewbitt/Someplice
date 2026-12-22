@@ -1,6 +1,6 @@
 import type { Kysely } from 'kysely';
 import type { DB } from '#lib/types/data.js';
-import type { Context } from '#lib/trpc/context.js';
+import type { Context } from '#lib/orpc/context.js';
 import { asUserId, DEFAULT_USER_ID, type AuthUser, type UserId } from '#lib/types/auth.js';
 
 export const DEFAULT_TEST_USER: AuthUser = {
