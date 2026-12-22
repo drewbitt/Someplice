@@ -1,0 +1,16 @@
+{
+	"$schema": "https://raw.githubusercontent.com/googleapis/release-please/main/schemas/config.json",
+	"pull-request-title-pattern": "chore(release): prepare Someplice ${version}",
+	"bump-minor-pre-major": true,
+	"packages": {
+		".": {
+			"release-type": "node",
+			"changelog-sections": [
+				{ "type": "feat", "section": "Features" },
+				{ "type": "fix", "section": "Bug Fixes" },
+				{ "type": "perf", "section": "Performance Improvements" },
+				{ "type": "revert", "section": "Reverts" }
+			]
+		}
+	}
+}
