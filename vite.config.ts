@@ -6,6 +6,7 @@ const browserTests = 'src/**/*.browser.test.ts';
 
 export default defineConfig({
 	lint: {
+		// Enable options.typeAware once Oxlint supports TS 7.1 contentMappers (oxc-project/oxc#31011).
 		jsPlugins: [{ name: 'vite-plus', specifier: 'vite-plus/oxlint-plugin' }],
 		rules: {
 			'vite-plus/prefer-vite-plus-imports': 'error',

@@ -194,14 +194,18 @@
 		type="button"
 		class="btn min-h-11 rounded-lg border-transparent btn-soft"
 		disabled={pending}
-		onclick={() => finishFocus(id, 'done')}>Mark done</button
+		onclick={() => finishFocus(id, 'done')}
 	>
+		Mark done
+	</button>
 	<button
 		type="button"
 		class="btn min-h-11 rounded-lg border-transparent btn-soft"
 		disabled={pending}
-		onclick={() => finishFocus(id, 'not_today')}>Not today</button
+		onclick={() => finishFocus(id, 'not_today')}
 	>
+		Not today
+	</button>
 {/snippet}
 
 {#snippet runningView(active: TimerSession, activeControls: Snippet<[TimerSession, boolean]>)}
@@ -281,8 +285,10 @@
 					type="button"
 					class="btn min-h-11 rounded-lg border-transparent btn-soft"
 					disabled={pending}
-					onclick={() => chooseFocus(null)}>Choose another</button
+					onclick={() => chooseFocus(null)}
 				>
+					Choose another
+				</button>
 			</div>
 		{:else}
 			<div class="space-y-3">
