@@ -107,7 +107,7 @@
 				<span class="hidden sm:inline">Settings</span>
 			</a>
 		{/if}
-		<div class="tooltip tooltip-bottom" data-tip="{mod} + J">
+		<div class="tooltip tooltip-left" data-tip="{mod} + J">
 			<button
 				class="btn btn-square btn-ghost max-[400px]:btn-sm"
 				onclick={toggleTheme}
