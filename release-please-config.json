@@ -1,6 +1,8 @@
 {
 	"$schema": "https://raw.githubusercontent.com/googleapis/release-please/main/schemas/config.json",
-	"pull-request-title-pattern": "chore(release): prepare Someplice ${version}",
+	"bootstrap-sha": "3ae936d1e2210fa6b600f7613c29af9c16689696",
+	"include-component-in-tag": false,
+	"pull-request-title-pattern": "chore(release): prepare ${component} ${version}",
 	"bump-minor-pre-major": true,
 	"packages": {
 		".": {
