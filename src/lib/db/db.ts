@@ -1,7 +1,7 @@
 import { dbLogger } from '../utils/logger.ts';
 import { createNodeSqliteDialect } from './node-sqlite.ts';
 import { DatabaseSync, type SQLOutputValue } from 'node:sqlite';
-import { Kysely } from 'kysely';
+import { HandleEmptyInListsPlugin, Kysely, replaceWithNoncontingentExpression } from 'kysely';
 import type { DB } from '../types/data';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -12,6 +12,10 @@ const dbFilePath = () => process.env.DATABASE_PATH ?? './data/db.sqlite';
 // (the table has a CHECK that uses it)
 export const configureSqlite = (sqlite: DatabaseSync): void => {
 	sqlite.exec('PRAGMA journal_mode = WAL');
+	sqlite.exec('PRAGMA synchronous = NORMAL');
+	sqlite.exec('PRAGMA busy_timeout = 5000');
+	sqlite.exec('PRAGMA temp_store = MEMORY');
+	sqlite.exec('PRAGMA cache_size = -16000');
 	sqlite.exec('PRAGMA foreign_keys = ON');
 	sqlite.function(
 		'regexp',
@@ -43,7 +47,8 @@ export const createDb = (filePath: string): Kysely<DB> => {
 	configureSqlite(sqlite);
 
 	return new Kysely<DB>({
-		dialect: createNodeSqliteDialect(sqlite)
+		dialect: createNodeSqliteDialect(sqlite),
+		plugins: [new HandleEmptyInListsPlugin({ strategy: replaceWithNoncontingentExpression })]
 	});
 };
 

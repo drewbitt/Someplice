@@ -16,33 +16,35 @@ docker run -d --name someplice --restart unless-stopped --stop-timeout 35 \
 
 Open <http://localhost:3000>. To run a local build, use `docker build -t someplice .` and substitute `someplice` for the image name above.
 
-**There is no built-in authentication.** Keep access local or use an authenticated reverse proxy.
+By default, Someplice runs in single-user mode (`SOMEPLICE_AUTH_MODE=none`). Set `SOMEPLICE_OIDC_ISSUER` and `SOMEPLICE_OIDC_CLIENT_ID` (see [.env.example](.env.example)) to enable multi-user OpenID Connect authentication; otherwise keep access local or behind an authenticated reverse proxy.
 
 Your data is stored in the `someplice-data` volume. If you use a bind mount instead, its directory must be writable by UID/GID 1000.
 
 ## Configuration
 
-Pass environment variables with Docker's `-e`, or set them before starting the Node server.
+Pass environment variables with Docker's `-e`, or set them before starting the Node server. See [.env.example](.env.example) for all options.
 
-| Variable             | Purpose                                                                                                                           |
-| -------------------- | --------------------------------------------------------------------------------------------------------------------------------- |
-| `DATABASE_PATH`      | SQLite file; defaults to `./data/db.sqlite`, or `/app/data/db.sqlite` in Docker.                                                  |
-| `SOMEPLICE_TIMEZONE` | Initial IANA timezone, e.g. `America/New_York`; otherwise detected on the first browser visit. A stored setting takes precedence. |
-| `PORT`               | Node server port; defaults to `3000`.                                                                                             |
+| Variable                 | Purpose                                                                                                                                      |
+| ------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------- |
+| `DATABASE_PATH`          | SQLite file; defaults to `./data/db.sqlite`, or `/app/data/db.sqlite` in Docker.                                                             |
+| `SOMEPLICE_TIMEZONE`     | Initial IANA timezone, e.g. `America/New_York`; otherwise detected on first browser visit. Per-user settings in `/settings` take precedence. |
+| `SOMEPLICE_OIDC_ISSUER`  | OIDC issuer URL (e.g. Pocket ID, Authelia, Authentik, Keycloak). Enables multi-user OIDC mode when paired with `SOMEPLICE_OIDC_CLIENT_ID`.   |
+| `SOMEPLICE_ALLOW_SIGNUP` | Set `true` to allow additional users beyond the first admin (or gate via `SOMEPLICE_OIDC_ALLOWED_GROUP`). Defaults to `false`.               |
+| `ORIGIN`                 | Public origin when behind a reverse proxy (used for SvelteKit CSRF checks and OIDC callback URLs).                                           |
+| `PORT`                   | Node server port; defaults to `3000`.                                                                                                        |
 
-The database initializes automatically. Older development databases aren't migrated to the current schema.
+The database initializes and migrates automatically on startup.
 
-## Integration API
+## REST API
 
-Set `SOMEPLICE_API_TOKEN` to a randomly generated secret to enable `GET /api/v1/today`. The token grants read access to this installation's active goals, today's intentions, and the current timer. Send it in the `Authorization` header.
+Create per-user scoped Bearer tokens (`spl_...`) in `/settings` to access `/api/v1/*` (`me`, `today`, `goals`, `intentions`, `focus`). The OpenAPI 3.1 schema is served at `GET /api/v1/openapi.json`.
 
 ```bash
-curl -H "Authorization: Bearer $SOMEPLICE_API_TOKEN" http://localhost:3000/api/v1/today
+curl -H "Authorization: Bearer $TOKEN" http://localhost:3000/api/v1/today
+curl -H "Authorization: Bearer $TOKEN" -H "Accept: text/plain" http://localhost:3000/api/v1/today
 ```
 
-The JSON response includes the installation's current `day`, `goals`, `intentions`, and `timer`. `timer` is `null` when idle or expired. A running timer includes an ISO UTC `endsAt` timestamp. A paused timer has `endsAt: null` and retains its `remainingSeconds`. The API returns `404` while disabled and `401` for missing or invalid credentials.
-
-Use HTTPS when calling the API over a network. When using an authenticated reverse proxy, make sure it forwards the bearer header for this route. Continue to use the proxy to protect the app and `/api/trpc`.
+In single-user mode (`SOMEPLICE_AUTH_MODE=none`), a legacy `SOMEPLICE_API_TOKEN` environment variable is still accepted for `GET /api/v1/today`. Use HTTPS when calling the API over a network.
 
 ## Development
 

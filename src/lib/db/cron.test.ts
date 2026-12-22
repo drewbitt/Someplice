@@ -7,9 +7,12 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vite-plus/test'
 import { EventEmitter } from 'node:events';
 import { scheduledJobs } from 'croner';
 import { dateKeyInZone, previousDateKey } from '#lib/utils/index.js';
+import { DEFAULT_USER_ID } from '#lib/types/auth.js';
+import { seedTestUser } from '#lib/server/auth/test-helpers.js';
 import { createCronJobs, stopCronJobs, checkMissingOutcomes } from './cron';
 
 const TEST_GOAL = {
+	userId: DEFAULT_USER_ID,
 	active: 1,
 	title: 'Test Goal',
 	description: 'A goal for testing purposes.',
@@ -35,6 +38,7 @@ const insertIntention = async (
 	const intention = await db
 		.insertInto('intentions')
 		.values({
+			userId: DEFAULT_USER_ID,
 			goalId,
 			orderNumber,
 			status: 'pending',
@@ -54,6 +58,7 @@ describe('checkMissingOutcomes', () => {
 		setDb(createDb(':memory:'));
 		db = getDb();
 		await runMigrations(db);
+		await seedTestUser(db);
 	});
 
 	afterEach(async () => {
@@ -127,6 +132,7 @@ describe('checkMissingOutcomes', () => {
 			.insertInto('intentions')
 			.values(
 				Array.from({ length: 1001 }, (_, i) => ({
+					userId: DEFAULT_USER_ID,
 					goalId,
 					orderNumber: i + 1,
 					status: 'pending' as const,
@@ -148,7 +154,10 @@ describe('checkMissingOutcomes', () => {
 		const goalId = await insertGoal(db);
 		await insertIntention(db, goalId, '2023-07-01T00:00:00.000Z', 1);
 		await insertIntention(db, goalId, '2023-07-02T00:00:00.000Z', 1);
-		await db.insertInto('outcomes').values({ date: '2023-07-01', reviewed: 1 }).execute();
+		await db
+			.insertInto('outcomes')
+			.values({ userId: DEFAULT_USER_ID, date: '2023-07-01', reviewed: 1 })
+			.execute();
 		const history = await db.selectFrom('outcomes').selectAll().execute();
 		await sql`CREATE TRIGGER fail_links BEFORE INSERT ON outcomes_intentions
 			BEGIN SELECT RAISE(ABORT, 'blocked'); END`.execute(db);
@@ -161,7 +170,7 @@ describe('checkMissingOutcomes', () => {
 		const goalId = await insertGoal(db);
 		const outcome = await db
 			.insertInto('outcomes')
-			.values({ reviewed: 1, date: '2023-07-01' })
+			.values({ userId: DEFAULT_USER_ID, reviewed: 1, date: '2023-07-01' })
 			.returning('id')
 			.executeTakeFirstOrThrow();
 		const intentionId = await insertIntention(db, goalId, '2023-07-01T00:01:00.000Z', 1);
@@ -221,8 +230,8 @@ describe('checkMissingOutcomes', () => {
 	it('uses the stored timezone, not the server clock, for the day boundary', async () => {
 		const goalId = await insertGoal(db);
 		await db
-			.insertInto('settings')
-			.values({ key: 'timezone', value: 'Pacific/Kiritimati' })
+			.insertInto('user_settings')
+			.values({ userId: DEFAULT_USER_ID, key: 'timezone', value: 'Pacific/Kiritimati' })
 			.execute();
 
 		// UTC sees July 2 15:00; Kiritimati (UTC+14) is already July 3 05:00.

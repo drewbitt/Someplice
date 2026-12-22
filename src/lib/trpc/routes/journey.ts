@@ -2,8 +2,9 @@ import { z } from 'zod';
 import { sql } from 'kysely';
 import { getDb } from '#lib/db/db.js';
 import { configuredZoneNow } from '#lib/db/queries.js';
+import type { UserId } from '#lib/types/auth.js';
 import { loadJourneyGoals, type JourneyWindow } from '#lib/components/journey/windows.js';
-import { procedure, t } from '../t.js';
+import { authedProcedure, t } from '../t.js';
 import { getGoalsOnDate } from './goals.js';
 import { intentions } from './intentions.js';
 import { outcomes } from './outcomes.js';
@@ -12,9 +13,10 @@ import { priorities } from './priorities.js';
 const createCaller = t.createCallerFactory(t.router({ intentions, outcomes, priorities }));
 type JourneyCaller = ReturnType<typeof createCaller>;
 
-function completedWork() {
+function completedWork(userId: UserId) {
 	return getDb()
 		.selectFrom('focus_sessions')
+		.where('userId', '=', userId)
 		.where('status', '=', 'completed')
 		.where('elapsedSeconds', '>', 0)
 		.where('kind', 'in', ['pomodoro', 'hourglass']);
@@ -22,6 +24,7 @@ function completedWork() {
 
 async function loadWindow(
 	caller: JourneyCaller,
+	userId: UserId,
 	startDate: Date,
 	endDate: Date
 ): Promise<JourneyWindow> {
@@ -30,7 +33,7 @@ async function loadWindow(
 		caller.intentions.listByDate(range),
 		caller.outcomes.list({ ...range, order: 'desc', orderBy: 'date' }),
 		caller.priorities.listCompleted(range),
-		completedWork()
+		completedWork(userId)
 			.select(['id', 'day', 'intentionText', 'elapsedSeconds', 'kind'])
 			.where('day', '>=', startDate.toISOString().slice(0, 10))
 			.where('day', '<=', endDate.toISOString().slice(0, 10))
@@ -46,31 +49,38 @@ async function loadWindow(
 		if (kind !== 'break') (focusByDate[day] ??= []).push({ kind, ...session });
 	}
 	const rows = { intentionsByDate, outcomes, verdicts, completedPriorities, focusByDate };
-	return { ...rows, goalsByDate: await loadJourneyGoals(rows, getGoalsOnDate) };
+	return {
+		...rows,
+		goalsByDate: await loadJourneyGoals(rows, (date) => getGoalsOnDate(date, userId))
+	};
 }
 
 export const journey = t.router({
-	page: procedure
+	page: authedProcedure
 		.input(z.object({ before: z.iso.date() }).optional())
 		.query(async ({ ctx, input }) => {
 			const limit = 15;
+			const userId = ctx.user.id;
 			const before = input?.before;
-			const endDate = before ? new Date(before) : await configuredZoneNow();
-			if (before) endDate.setUTCDate(endDate.getUTCDate() - 1);
 			const db = getDb();
+			const endDate = before ? new Date(before) : await configuredZoneNow(db, userId);
+			if (before) endDate.setUTCDate(endDate.getUTCDate() - 1);
 			const dates = await db
 				.selectFrom(
 					db
 						.selectFrom('intentions')
 						.select(sql<string>`DATE(date)`.as('day'))
-						.union(db.selectFrom('outcomes').select('date as day'))
+						.where('userId', '=', userId)
+						.union(db.selectFrom('outcomes').select('date as day').where('userId', '=', userId))
 						.union(
 							db
 								.selectFrom('priorities')
-								.select(sql<string>`DATE(completedAt)`.as('day'))
-								.where('completedAt', 'is not', null)
+								.innerJoin('goals', 'goals.id', 'priorities.goalId')
+								.select(sql<string>`DATE(priorities.completedAt)`.as('day'))
+								.where('goals.userId', '=', userId)
+								.where('priorities.completedAt', 'is not', null)
 						)
-						.union(completedWork().select('day'))
+						.union(completedWork(userId).select('day'))
 						.as('journey_days')
 				)
 				.select('day')
@@ -81,17 +91,20 @@ export const journey = t.router({
 
 			const oldest = dates.slice(0, limit).at(-1)?.day;
 			const newest = dates[0] ? new Date(dates[0].day) : endDate;
-			// The first page includes today and any later intention day. Older pages
-			// include the entire span up to the cursor, including days without intentions.
 			const windowEnd = newest > endDate ? newest : endDate;
 			return {
-				window: await loadWindow(createCaller(ctx), oldest ? new Date(oldest) : endDate, windowEnd),
+				window: await loadWindow(
+					createCaller(ctx),
+					userId,
+					oldest ? new Date(oldest) : endDate,
+					windowEnd
+				),
 				oldestLoadedDate: oldest ?? before ?? endDate.toISOString().slice(0, 10),
 				hasMore: dates.length > limit
 			};
 		}),
-	day: procedure.input(z.iso.date()).query(({ ctx, input }) => {
+	day: authedProcedure.input(z.iso.date()).query(({ ctx, input }) => {
 		const date = new Date(input);
-		return loadWindow(createCaller(ctx), date, date);
+		return loadWindow(createCaller(ctx), ctx.user.id, date, date);
 	})
 });

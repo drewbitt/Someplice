@@ -1,8 +1,14 @@
 import type { RequestEvent } from '@sveltejs/kit';
-import type { inferAsyncReturnType } from '@trpc/server';
+import type { AuthUser, SessionIdHash } from '#lib/types/auth.js';
 
-export async function createContext(_event: RequestEvent) {
-	return {};
+export interface Context {
+	user: AuthUser | null;
+	sessionId: SessionIdHash | null;
 }
 
-export type Context = inferAsyncReturnType<typeof createContext>;
+export async function createContext(event: RequestEvent): Promise<Context> {
+	return {
+		user: event.locals?.user ?? null,
+		sessionId: event.locals?.sessionId ?? null
+	};
+}

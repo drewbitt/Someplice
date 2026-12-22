@@ -1,0 +1,283 @@
+<script lang="ts">
+	import { enhance } from '$app/forms';
+	import { onMount } from 'svelte';
+
+	let { data, form } = $props();
+
+	let timeZoneInput = $state('');
+	let browserTimeZone = $state<string | null>(null);
+	let savingTimeZone = $state(false);
+	let creatingToken = $state(false);
+	let copyState = $state<'idle' | 'copied' | 'failed'>('idle');
+	let copyTimer: ReturnType<typeof setTimeout> | undefined;
+
+	const supportedTimeZones: readonly string[] =
+		typeof Intl !== 'undefined' && typeof Intl.supportedValuesOf === 'function'
+			? Intl.supportedValuesOf('timeZone')
+			: [];
+
+	$effect(() => {
+		timeZoneInput = data.timeZone;
+	});
+
+	$effect(() => {
+		return () => {
+			if (copyTimer) clearTimeout(copyTimer);
+		};
+	});
+
+	onMount(() => {
+		browserTimeZone = Intl.DateTimeFormat().resolvedOptions().timeZone || null;
+	});
+
+	async function copyToken(token: string) {
+		if (copyTimer) clearTimeout(copyTimer);
+		try {
+			await navigator.clipboard.writeText(token);
+			copyState = 'copied';
+		} catch {
+			copyState = 'failed';
+		}
+		copyTimer = setTimeout(() => {
+			copyState = 'idle';
+		}, 2500);
+	}
+
+	function formatTimestamp(ms: number | null): string {
+		if (ms === null) return 'Never used';
+		return new Intl.DateTimeFormat(undefined, {
+			dateStyle: 'medium',
+			timeStyle: 'short'
+		}).format(new Date(ms));
+	}
+</script>
+
+<svelte:head>
+	<title>Settings — Someplice</title>
+</svelte:head>
+
+<div class="mx-auto flex max-w-2xl flex-col gap-6 py-4">
+	<div class="flex flex-wrap items-center justify-between gap-3">
+		<div>
+			<h1 class="text-2xl font-bold">Settings</h1>
+			<p class="mt-0.5 flex flex-wrap items-center gap-2 text-sm text-base-content/70">
+				<span>
+					Signed in as <strong>{data.user.displayName ?? data.user.username}</strong>
+					<span class="font-mono text-xs">({data.user.username})</span>
+				</span>
+				<span class="badge badge-outline badge-xs">{data.user.role}</span>
+			</p>
+		</div>
+		{#if data.authMode === 'oidc'}
+			<div class="flex flex-wrap items-center gap-2">
+				{#if data.otherSessionCount > 0}
+					<form method="POST" action="?/signOutOtherSessions" use:enhance>
+						<button type="submit" class="btn btn-ghost btn-sm">
+							Sign out {data.otherSessionCount} other
+							{data.otherSessionCount === 1 ? 'session' : 'sessions'}
+						</button>
+					</form>
+				{/if}
+				<form method="POST" action="/auth/logout">
+					<button type="submit" class="btn btn-outline btn-sm">Sign out</button>
+				</form>
+			</div>
+		{/if}
+	</div>
+
+	{#if form?.signedOutOthers}
+		<div role="status" class="alert text-sm alert-success">
+			<span>Signed out all other active sessions.</span>
+		</div>
+	{/if}
+
+	{#if form?.error}
+		<div role="alert" class="alert text-sm alert-error">
+			<span>{form.error}</span>
+		</div>
+	{/if}
+
+	<section class="card border border-base-300 bg-base-100 shadow-sm">
+		<div class="card-body gap-3">
+			<h2 id="timezone-heading" class="card-title text-lg">Timezone</h2>
+			<p id="timezone-help" class="text-xs text-base-content/70">
+				Controls day boundaries for Today, nightly outcome rollovers, and API queries.
+			</p>
+			<form
+				method="POST"
+				action="?/setTimeZone"
+				aria-labelledby="timezone-heading"
+				use:enhance={() => {
+					savingTimeZone = true;
+					return async ({ update }) => {
+						await update({ reset: false });
+						savingTimeZone = false;
+					};
+				}}
+				class="flex flex-col gap-2"
+			>
+				<label for="timezone-input" class="text-sm font-medium">IANA Timezone</label>
+				<div class="flex flex-wrap gap-2">
+					<input
+						id="timezone-input"
+						type="text"
+						name="timeZone"
+						list="iana-timezones"
+						bind:value={timeZoneInput}
+						aria-describedby="timezone-help"
+						autocorrect="off"
+						autocapitalize="none"
+						spellcheck="false"
+						enterkeyhint="done"
+						class="input-bordered input flex-1"
+						required
+					/>
+					<datalist id="iana-timezones">
+						{#each supportedTimeZones as zone (zone)}
+							<option value={zone}></option>
+						{/each}
+					</datalist>
+					<button type="submit" class="btn btn-primary" disabled={savingTimeZone}>
+						{savingTimeZone ? 'Saving…' : 'Save timezone'}
+					</button>
+				</div>
+				{#if browserTimeZone && browserTimeZone !== timeZoneInput}
+					<div>
+						<button
+							type="button"
+							class="btn btn-ghost btn-xs"
+							onclick={() => {
+								if (browserTimeZone) timeZoneInput = browserTimeZone;
+							}}
+						>
+							Use browser timezone ({browserTimeZone})
+						</button>
+					</div>
+				{/if}
+			</form>
+			{#if form?.savedTimeZone}
+				<p role="status" class="text-xs text-success">
+					Timezone updated to <span class="font-mono">{form.savedTimeZone}</span>.
+				</p>
+			{/if}
+		</div>
+	</section>
+
+	<section class="card border border-base-300 bg-base-100 shadow-sm">
+		<div class="card-body gap-4">
+			<div class="flex items-center justify-between gap-2">
+				<h2 id="tokens-heading" class="card-title text-lg">API Tokens</h2>
+				<a
+					href="/api/v1/openapi.json"
+					target="_blank"
+					rel="noopener"
+					class="link link-primary text-xs"
+				>
+					OpenAPI 3.1 spec
+				</a>
+			</div>
+
+			{#if form?.createdToken}
+				<div role="status" class="alert flex flex-col items-start gap-2 text-sm alert-success">
+					<span>Copy this token now — it will not be shown again:</span>
+					<div class="flex w-full items-center gap-2">
+						<code
+							class="flex-1 overflow-x-auto rounded bg-base-100 px-2 py-1 text-xs text-base-content select-all"
+						>
+							{form.createdToken.token}
+						</code>
+						<button
+							type="button"
+							class="btn btn-xs"
+							onclick={() => copyToken(form.createdToken.token)}
+						>
+							{copyState === 'copied' ? 'Copied' : copyState === 'failed' ? 'Copy failed' : 'Copy'}
+						</button>
+					</div>
+				</div>
+			{/if}
+
+			<form
+				method="POST"
+				action="?/createToken"
+				aria-labelledby="tokens-heading"
+				use:enhance={() => {
+					creatingToken = true;
+					return async ({ update }) => {
+						await update();
+						creatingToken = false;
+					};
+				}}
+				class="flex flex-col gap-3"
+			>
+				<div class="flex flex-col gap-1">
+					<label for="token-name-input" class="text-sm font-medium">Token name</label>
+					<input
+						id="token-name-input"
+						type="text"
+						name="name"
+						placeholder="e.g. Raycast, Status Bar, Cron Script"
+						enterkeyhint="done"
+						class="input-bordered input w-full"
+						required
+						maxlength="80"
+					/>
+				</div>
+				<fieldset class="flex flex-wrap gap-2">
+					<legend class="mb-1 text-xs font-semibold text-base-content/70">Scopes</legend>
+					{#each data.availableScopes as scope (scope)}
+						<label class="label cursor-pointer gap-1.5 rounded border border-base-300 px-2 py-1">
+							<input
+								type="checkbox"
+								name="scopes"
+								value={scope}
+								checked={scope === 'today:read'}
+								class="checkbox checkbox-xs"
+							/>
+							<span class="label-text font-mono text-xs">{scope}</span>
+						</label>
+					{/each}
+				</fieldset>
+				<div>
+					<button type="submit" class="btn btn-primary btn-sm" disabled={creatingToken}>
+						{creatingToken ? 'Creating…' : 'Create token'}
+					</button>
+				</div>
+			</form>
+
+			<div class="divider my-1"></div>
+			{#if data.tokens.length > 0}
+				<ul class="flex flex-col gap-2">
+					{#each data.tokens as token (token.id)}
+						<li
+							class="flex flex-wrap items-center justify-between gap-2 rounded border border-base-300 px-3 py-2 text-sm"
+						>
+							<div class="flex flex-col gap-0.5">
+								<div class="font-medium">
+									{token.name}
+									<code class="ml-1 text-xs text-base-content/60">{token.tokenPrefix}…</code>
+								</div>
+								<div class="font-mono text-xs text-base-content/60">
+									{token.scopes.join(', ')}
+								</div>
+								<div class="text-xs text-base-content/50">
+									Created {formatTimestamp(token.createdAt)} · Last used {formatTimestamp(
+										token.lastUsedAt
+									)}
+								</div>
+							</div>
+							<form method="POST" action="?/revokeToken" use:enhance>
+								<input type="hidden" name="tokenId" value={token.id} />
+								<button type="submit" class="btn btn-ghost text-error btn-xs">Revoke</button>
+							</form>
+						</li>
+					{/each}
+				</ul>
+			{:else}
+				<p class="text-xs text-base-content/60">
+					No personal API tokens yet. Create one above to access <code>/api/v1/*</code>.
+				</p>
+			{/if}
+		</div>
+	</section>
+</div>

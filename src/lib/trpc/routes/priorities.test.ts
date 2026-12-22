@@ -5,6 +5,7 @@ import type { Kysely } from 'kysely';
 import { afterEach, beforeEach, describe, expect, it } from 'vite-plus/test';
 import type { Goal, Priority } from '../types';
 import { createCallerFactory, router } from '../router';
+import { seedTestUser, testContext } from '#lib/server/auth/test-helpers.js';
 
 interface GoalResult {
 	id: number | null;
@@ -21,12 +22,13 @@ const TEST_GOAL: GoalInput = {
 describe('priorities', () => {
 	let db: Kysely<DB>;
 	const createCaller = createCallerFactory(router);
-	const caller = createCaller({});
+	const caller = createCaller(testContext());
 
 	beforeEach(async () => {
 		setDb(createDb(':memory:'));
 		db = getDb();
 		await runMigrations(db);
+		await seedTestUser(db);
 	});
 
 	afterEach(async () => {

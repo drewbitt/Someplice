@@ -4,14 +4,26 @@ import { createDb } from './db.ts';
 import { runMigrations } from './migrate-to-latest.ts';
 import { INTENTION_STATUSES, VERDICTS } from '../trpc/enums.ts';
 import { FOCUS_KINDS, FOCUS_STATUSES } from '../focus.ts';
+import { USER_ROLES } from '../types/auth.ts';
 
 const OUT_FILE = './src/lib/types/data.d.ts';
 
 const COLUMN_OVERRIDES: Record<string, string> = {
+	'api_tokens.userId': 'UserId',
 	'focus_sessions.kind': FOCUS_KINDS.map((kind) => `'${kind}'`).join(' | '),
 	'focus_sessions.status': FOCUS_STATUSES.map((status) => `'${status}'`).join(' | '),
+	'focus_sessions.userId': 'UserId',
+	'goals.userId': 'UserId',
 	'intentions.status': INTENTION_STATUSES.map((status) => `'${status}'`).join(' | '),
-	'outcome_verdicts.verdict': VERDICTS.map((verdict) => `'${verdict}'`).join(' | ')
+	'intentions.userId': 'UserId',
+	'oauth_accounts.userId': 'UserId',
+	'outcome_verdicts.verdict': VERDICTS.map((verdict) => `'${verdict}'`).join(' | '),
+	'outcomes.userId': 'UserId',
+	'sessions.id': 'SessionIdHash',
+	'sessions.userId': 'UserId',
+	'user_settings.userId': 'UserId',
+	'users.id': 'UserId',
+	'users.role': USER_ROLES.map((role) => `'${role}'`).join(' | ')
 };
 
 function toPascalCase(name: string): string {
@@ -74,6 +86,7 @@ export async function generateDbTypes(verify: boolean): Promise<void> {
 			' */',
 			'',
 			"import type { ColumnType } from 'kysely';",
+			"import type { SessionIdHash, UserId } from './auth';",
 			'',
 			'export type Generated<T> = T extends ColumnType<infer S, infer I, infer U>',
 			'	? ColumnType<S, I | undefined, U>',

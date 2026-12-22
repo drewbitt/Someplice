@@ -4,10 +4,23 @@
  */
 
 import type { ColumnType } from 'kysely';
+import type { SessionIdHash, UserId } from './auth';
 
 export type Generated<T> = T extends ColumnType<infer S, infer I, infer U>
 	? ColumnType<S, I | undefined, U>
 	: ColumnType<T, T | undefined, T>;
+
+export interface ApiTokens {
+	createdAt: number;
+	expiresAt: number | null;
+	id: string;
+	lastUsedAt: number | null;
+	name: string;
+	scopes: string;
+	tokenHash: string;
+	tokenPrefix: string;
+	userId: UserId;
+}
 
 export interface FocusSessions {
 	day: string;
@@ -22,6 +35,7 @@ export interface FocusSessions {
 	revision: Generated<number>;
 	startedAt: number;
 	status: 'running' | 'paused' | 'completed' | 'cancelled';
+	userId: UserId;
 }
 
 export interface GoalLogs {
@@ -39,6 +53,7 @@ export interface Goals {
 	id: Generated<number | null>;
 	orderNumber: number;
 	title: string;
+	userId: UserId;
 }
 
 export interface Intentions {
@@ -49,6 +64,14 @@ export interface Intentions {
 	status: 'pending' | 'done' | 'not_today';
 	subIntentionQualifier: string | null;
 	text: string;
+	userId: UserId;
+}
+
+export interface OauthAccounts {
+	createdAt: string;
+	provider: string;
+	providerUserId: string;
+	userId: UserId;
 }
 
 export interface OutcomeVerdicts {
@@ -63,6 +86,7 @@ export interface Outcomes {
 	date: string;
 	id: Generated<number | null>;
 	reviewed: number;
+	userId: UserId;
 }
 
 export interface OutcomesIntentions {
@@ -81,19 +105,46 @@ export interface Priorities {
 	text: string;
 }
 
+export interface Sessions {
+	createdAt: number;
+	expiresAt: number;
+	id: SessionIdHash;
+	lastUsedAt: number;
+	userId: UserId;
+}
+
 export interface Settings {
 	key: string;
 	value: string;
 }
 
+export interface UserSettings {
+	key: string;
+	userId: UserId;
+	value: string;
+}
+
+export interface Users {
+	createdAt: string;
+	displayName: string | null;
+	id: UserId;
+	role: 'admin' | 'user';
+	username: string;
+}
+
 export interface DB {
+	api_tokens: ApiTokens;
 	focus_sessions: FocusSessions;
 	goal_logs: GoalLogs;
 	goals: Goals;
 	intentions: Intentions;
+	oauth_accounts: OauthAccounts;
 	outcome_verdicts: OutcomeVerdicts;
 	outcomes: Outcomes;
 	outcomes_intentions: OutcomesIntentions;
 	priorities: Priorities;
+	sessions: Sessions;
 	settings: Settings;
+	user_settings: UserSettings;
+	users: Users;
 }

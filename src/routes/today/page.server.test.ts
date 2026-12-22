@@ -1,7 +1,14 @@
 import { createDb, getDb, setDb } from '#lib/db/db.js';
 import { runMigrations } from '#lib/db/migrate-to-latest.js';
+import { DEFAULT_USER_ID } from '#lib/types/auth.js';
+import { DEFAULT_TEST_USER, seedTestUser } from '#lib/server/auth/test-helpers.js';
 import { afterEach, expect, test, vi } from 'vite-plus/test';
 import { load } from './+page.server';
+
+const mockEvent = () =>
+	({
+		locals: { user: DEFAULT_TEST_USER, sessionId: null, authMode: 'none', apiAuth: null }
+	}) as unknown as Parameters<typeof load>[0];
 
 afterEach(async () => {
 	vi.useRealTimers();
@@ -14,17 +21,30 @@ test.each(['UTC', 'America/New_York'])(
 		setDb(createDb(':memory:'));
 		const db = getDb();
 		await runMigrations(db);
+		await seedTestUser(db);
 		vi.useFakeTimers({ toFake: ['Date'] });
 		vi.setSystemTime(new Date('2026-10-19T04:05:00.000Z'));
-		await db.insertInto('settings').values({ key: 'timezone', value: timeZone }).execute();
+		await db
+			.insertInto('user_settings')
+			.values({ userId: DEFAULT_USER_ID, key: 'timezone', value: timeZone })
+			.execute();
 		await db
 			.insertInto('goals')
-			.values({ id: 1, title: 'Read', description: '', color: 'navy', active: 1, orderNumber: 1 })
+			.values({
+				id: 1,
+				userId: DEFAULT_USER_ID,
+				title: 'Read',
+				description: '',
+				color: 'navy',
+				active: 1,
+				orderNumber: 1
+			})
 			.execute();
 		await db
 			.insertInto('intentions')
 			.values(
 				['2026-10-18', '2026-10-19'].map((date) => ({
+					userId: DEFAULT_USER_ID,
 					goalId: 1,
 					orderNumber: 1,
 					status: 'pending' as const,
@@ -34,14 +54,17 @@ test.each(['UTC', 'America/New_York'])(
 			)
 			.execute();
 
-		const event = {} as Parameters<typeof load>[0];
+		const event = mockEvent();
 		const data = await load(event);
 		expect(data.today).toBe('2026-10-19');
 		expect(data.intentions.map((row) => row.date.slice(0, 10))).toEqual(['2026-10-19']);
 		expect(data.intentionsOnLatestDate.map((row) => row.date.slice(0, 10))).toEqual(['2026-10-18']);
 		expect(data.hasOutstandingOutcome).toBe(true);
 
-		await db.insertInto('outcomes').values({ date: '2026-10-18', reviewed: 1 }).execute();
+		await db
+			.insertInto('outcomes')
+			.values({ userId: DEFAULT_USER_ID, date: '2026-10-18', reviewed: 1 })
+			.execute();
 		expect((await load(event)).hasOutstandingOutcome).toBe(false);
 	}
 );
@@ -66,12 +89,24 @@ test.each([
 		setDb(createDb(':memory:'));
 		const db = getDb();
 		await runMigrations(db);
+		await seedTestUser(db);
 		vi.useFakeTimers({ toFake: ['Date'] });
 		vi.setSystemTime(new Date(instant));
-		await db.insertInto('settings').values({ key: 'timezone', value: timeZone }).execute();
+		await db
+			.insertInto('user_settings')
+			.values({ userId: DEFAULT_USER_ID, key: 'timezone', value: timeZone })
+			.execute();
 		await db
 			.insertInto('goals')
-			.values({ id: 1, title: 'Read', description: '', color: 'navy', active: 1, orderNumber: 1 })
+			.values({
+				id: 1,
+				userId: DEFAULT_USER_ID,
+				title: 'Read',
+				description: '',
+				color: 'navy',
+				active: 1,
+				orderNumber: 1
+			})
 			.execute();
 		const tooOld = new Date(`${expectedDays[0]}T00:00:00.000Z`);
 		tooOld.setUTCDate(tooOld.getUTCDate() - 1);
@@ -86,6 +121,7 @@ test.each([
 			.insertInto('intentions')
 			.values(
 				dates.map((date, index) => ({
+					userId: DEFAULT_USER_ID,
 					goalId: 1,
 					orderNumber: 1,
 					status: (['pending', 'pending', 'not_today', 'done', 'pending'] as const)[index],
@@ -94,7 +130,7 @@ test.each([
 				}))
 			)
 			.execute();
-		const event = {} as Parameters<typeof load>[0];
+		const event = mockEvent();
 		const data = await load(event);
 		expect(data.today).toBe(today);
 		expect(data.recentIntentions.map((i) => i.date.slice(0, 10)).sort()).toEqual([...expectedDays]);
@@ -103,7 +139,6 @@ test.each([
 			'not_today',
 			'pending'
 		]);
-		// Reloading after a review returns fresh status in the same data payload.
 		await db
 			.updateTable('intentions')
 			.set({ status: 'done' })

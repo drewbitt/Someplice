@@ -1,10 +1,11 @@
+import { getDb } from '#lib/db/db.js';
 import { configuredZoneNow } from '#lib/db/queries.js';
 import type { PageServerLoad } from './$types';
 import { recentIntentions } from '#lib/server/today.js';
 import { trpcLoad } from '#lib/trpc/middleware/trpc-load.js';
 
 export const load = (async (event) => {
-	const now = await configuredZoneNow();
+	const now = await configuredZoneNow(getDb(), event.locals.user?.id);
 	const startOfZoneDay = new Date(
 		Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate())
 	);
