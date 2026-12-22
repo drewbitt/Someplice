@@ -30,7 +30,7 @@ Pass environment variables with Docker's `-e`, or set them before starting the N
 | `SOMEPLICE_TIMEZONE`     | Initial IANA timezone, e.g. `America/New_York`; otherwise detected on first browser visit. Per-user settings in `/settings` take precedence. |
 | `SOMEPLICE_OIDC_ISSUER`  | OIDC issuer URL (e.g. Pocket ID, Authelia, Authentik, Keycloak). Enables multi-user OIDC mode when paired with `SOMEPLICE_OIDC_CLIENT_ID`.   |
 | `SOMEPLICE_ALLOW_SIGNUP` | Set `true` to allow additional users beyond the first admin (or gate via `SOMEPLICE_OIDC_ALLOWED_GROUP`). Defaults to `false`.               |
-| `ORIGIN`                    | Public origin when behind a reverse proxy (used for SvelteKit CSRF checks and OIDC callback URLs).                                           |
+| `ORIGIN`                    | Public origin (`https://...` behind a reverse proxy, or `http://...` on plain-HTTP LAN/OIDC installs; used for CSRF and OIDC callbacks).     |
 | `SOMEPLICE_API_CORS_ORIGIN` | Optional comma-separated list of allowed CORS origins (or `*`) for `/api/v1/*` browser/companion clients.                                    |
 | `PORT`                      | Node server port; defaults to `3000`.                                                                                                        |
 

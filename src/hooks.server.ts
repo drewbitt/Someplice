@@ -115,7 +115,8 @@ export const handle: Handle = async ({ event, resolve }) => {
 	}
 
 	if (!event.locals.user && !isPublicPage(pathname)) {
-		const next = `${pathname}${event.url.search}`;
+		const targetPath = pathname.replace(/\/__data\.json$/, '') || '/';
+		const next = `${targetPath}${event.url.search}`;
 		return new Response(null, {
 			status: 303,
 			headers: { location: `/login?next=${encodeURIComponent(next)}` }

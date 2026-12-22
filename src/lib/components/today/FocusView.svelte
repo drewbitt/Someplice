@@ -234,7 +234,7 @@
 		>
 			<div
 				class="h-full rounded-full {active.kind === 'break' ? 'bg-secondary' : 'bg-primary'}"
-				style:width={`${(remaining / active.plannedSeconds) * 100}%`}
+				style:width={`${Math.max(0, Math.min(100, (remaining / active.plannedSeconds) * 100))}%`}
 			></div>
 		</div>
 		{#if active.kind !== 'break'}

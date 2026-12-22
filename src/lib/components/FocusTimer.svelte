@@ -352,7 +352,10 @@
 {/if}
 
 <dialog bind:this={settingsDialog} class="modal" aria-labelledby="{headingId}-settings">
-	<form class="modal-box space-y-4" onsubmit={applySettings}>
+	<form
+		class="modal-box space-y-4 border border-base-300 bg-base-100 shadow-xl"
+		onsubmit={applySettings}
+	>
 		<h2 id="{headingId}-settings" class="text-lg font-bold">Timer settings</h2>
 		<label class="flex flex-col gap-1.5 text-sm">
 			Mode
