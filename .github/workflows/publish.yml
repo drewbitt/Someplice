@@ -2,6 +2,17 @@ name: Publish container
 
 on:
   workflow_dispatch:
+  workflow_call:
+    inputs:
+      tag:
+        description: Release tag created by Release Please (e.g. v0.3.6)
+        required: true
+        type: string
+      prerelease:
+        description: Whether the release is a prerelease
+        required: false
+        type: boolean
+        default: false
   release:
     types: [published]
 
@@ -9,7 +20,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: publish-${{ github.ref }}
+  group: publish-${{ inputs.tag || github.ref }}
   cancel-in-progress: false
 
 jobs:
@@ -29,8 +40,8 @@ jobs:
       - name: Validate publishing ref
         env:
           EVENT_NAME: ${{ github.event_name }}
-          RELEASE_TAG: ${{ github.event.release.tag_name }}
-          PRERELEASE: ${{ github.event.release.prerelease }}
+          RELEASE_TAG: ${{ inputs.tag || github.event.release.tag_name }}
+          PRERELEASE: ${{ inputs.tag != '' && format('{0}', inputs.prerelease) || format('{0}', github.event.release.prerelease) }}
         run: |
           if [ "$EVENT_NAME" = workflow_dispatch ]; then
             test "$GITHUB_REF" = refs/heads/master
@@ -61,8 +72,8 @@ jobs:
           tags: |
             type=sha,format=long
             type=edge
-            type=semver,pattern={{version}}
-            type=semver,pattern={{major}}.{{minor}}
+            type=semver,pattern={{version}}${{ inputs.tag != '' && format(',value={0}', inputs.tag) || '' }}
+            type=semver,pattern={{major}}.{{minor}}${{ inputs.tag != '' && format(',value={0}', inputs.tag) || '' }}
 
   test:
     needs: validate
