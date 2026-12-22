@@ -1,5 +1,5 @@
-import { expect, test, type Page } from '@playwright/test';
-import { openTestDb, resetTestDb } from './fixtures';
+import type { Page } from '@playwright/test';
+import { expect, openTestDb, resetTestDb, test } from './fixtures';
 import { createNetworkSwitch } from './network';
 import { dateKeyInZone, dayOfWeekFromDate, previousDateKey } from '../src/lib/utils/index';
 
@@ -104,12 +104,69 @@ test('Today renders the same goal codes and configured date before and after hyd
 
 test('theme toggle persists dark mode across reload', async ({ page }) => {
 	await page.goto('/');
+	const readPalette = () =>
+		page.evaluate(() => {
+			const styles = getComputedStyle(document.documentElement);
+			return { backgroundColor: styles.backgroundColor, color: styles.color };
+		});
+	const lightPalette = await readPalette();
+
 	await page.getByRole('button', { name: 'Toggle theme' }).click();
 	await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
 	expect(await page.evaluate(() => localStorage.getItem('theme'))).toBe('dark');
+	const darkPalette = await readPalette();
+	expect(darkPalette.backgroundColor).not.toBe(lightPalette.backgroundColor);
+	expect(darkPalette.color).not.toBe(lightPalette.color);
 
 	await page.reload();
 	await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
+	expect(await readPalette()).toEqual(darkPalette);
+});
+
+test('Tailwind and DaisyUI layout keeps pages and modals within the viewport', async ({ page }) => {
+	const db = openTestDb();
+	try {
+		db.prepare(
+			"INSERT INTO goals(id,active,orderNumber,title,color) VALUES(1,1,1,'Read','navy')"
+		).run();
+		db.prepare(
+			"INSERT INTO intentions(id,goalId,orderNumber,status,text,date) VALUES(1,1,1,'pending','Read a chapter',?)"
+		).run(`${new Date().toISOString().slice(0, 10)}T12:00:00.000Z`);
+	} finally {
+		db.close();
+	}
+
+	for (const viewport of [
+		{ width: 320, height: 720 },
+		{ width: 1280, height: 800 }
+	]) {
+		await page.setViewportSize(viewport);
+		for (const route of ['/today', '/goals']) {
+			await page.goto(route);
+			const overflow = await page.evaluate(
+				() => document.documentElement.scrollWidth - window.innerWidth
+			);
+			expect(
+				overflow,
+				`${route} at ${viewport.width}px should not overflow horizontally`
+			).toBeLessThanOrEqual(0);
+		}
+	}
+
+	await page.setViewportSize({ width: 390, height: 844 });
+	await page.goto('/today');
+	await page.getByRole('button', { name: 'Timer settings' }).click();
+	const dialog = page.locator('dialog[open]');
+	await expect(dialog).toBeVisible();
+	expect(await dialog.evaluate((el) => el.matches(':modal'))).toBe(true);
+	const box = await dialog.locator('.modal-box').boundingBox();
+	expect(box).not.toBeNull();
+	expect(box!.width).toBeGreaterThan(200);
+	expect(box!.height).toBeGreaterThan(100);
+	expect(box!.x).toBeGreaterThanOrEqual(0);
+	expect(box!.y).toBeGreaterThanOrEqual(0);
+	expect(box!.x + box!.width).toBeLessThanOrEqual(390);
+	expect(box!.y + box!.height).toBeLessThanOrEqual(844);
 });
 
 test('a new goal stays unsaved until submission and cancellation leaves no history', async ({
@@ -307,7 +364,11 @@ test('Today loads missed intentions in the stored timezone on a fresh browser vi
 	}
 });
 
-test('failed goal saves preserve the draft for retry or cancellation', async ({ page }) => {
+test('failed goal saves preserve the draft for retry or cancellation', async ({
+	page,
+	allowExpectedErrors
+}) => {
+	allowExpectedErrors(/^console\.error:/);
 	await createGoal(page);
 	await page.getByRole('button', { name: 'Edit', exact: true }).click();
 	const title = page.locator('.goal-box-title-editable input').last();
@@ -351,8 +412,10 @@ test.describe('Goals reordering', () => {
 
 	test('reordering goals preserves a rename from another tab and rolls back a failed drop', async ({
 		page,
-		context
+		context,
+		allowExpectedErrors
 	}) => {
+		allowExpectedErrors(/^console\.error:/);
 		await createGoal(page, 'Read');
 		await createGoal(page, 'Write');
 		const other = await context.newPage();
@@ -580,8 +643,11 @@ test('Journey refreshes server and paginated days without duplicating milestones
 });
 
 test('failed additional intention saves retry the corrected draft without rewriting existing rows', async ({
-	page
+	page,
+	allowExpectedErrors
 }) => {
+	allowExpectedErrors(/^console\.error:/);
+	allowExpectedErrors(/^http 500:.*intentions\.updateIntentions/);
 	const db = openTestDb();
 	const timestamp = new Date().toISOString();
 	try {
@@ -629,8 +695,10 @@ test('failed additional intention saves retry the corrected draft without rewrit
 test('controlled worker serves assets offline but never dynamic pages, data or APIs', async ({
 	page,
 	context,
-	baseURL
+	baseURL,
+	allowExpectedErrors
 }) => {
+	allowExpectedErrors(/^console\.error:/);
 	// Firefox's setOffline also blocks worker responses, so fail real network connections.
 	const network = await createNetworkSwitch(baseURL!);
 	try {

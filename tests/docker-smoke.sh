@@ -22,9 +22,13 @@ cleanup() {
 trap cleanup EXIT
 
 start() {
+  local extra_env=()
+  if [ -n "${2:-}" ]; then
+    extra_env=(-e "SOMEPLICE_API_TOKEN=$2")
+  fi
   docker run -d --name "$name" "${run_options[@]}" \
     --mount "type=volume,source=$1,target=/app/data" \
-    -e SOMEPLICE_TIMEZONE=UTC -p 127.0.0.1::3000 "$image" >/dev/null
+    -e SOMEPLICE_TIMEZONE=UTC "${extra_env[@]}" -p 127.0.0.1::3000 "$image" >/dev/null
   port=$(docker port "$name" 3000/tcp | cut -d: -f2)
   url="http://127.0.0.1:$port"
   for _ in {1..90}; do
@@ -46,6 +50,12 @@ check() {
     curl --fail --silent --show-error "$url/$page" >/dev/null
   done
   curl --fail --silent --show-error "$url/api/trpc/goals.list" | grep -q container-persistence-marker
+  if [ -n "${2:-}" ]; then
+    test "$(curl --silent --show-error --output /dev/null --write-out '%{http_code}' "$url/api/v1/today")" = 401
+    curl --fail --silent --show-error -H "Authorization: Bearer $2" "$url/api/v1/today" | grep -q container-persistence-marker
+  else
+    test "$(curl --silent --show-error --output /dev/null --write-out '%{http_code}' "$url/api/v1/today")" = 404
+  fi
 }
 
 start "$volume"
@@ -56,6 +66,6 @@ docker cp "$name:/app/data/." - | docker run --rm -i "${run_options[@]}" \
   --mount "type=volume,source=$restore_volume,target=/app/data" \
   --entrypoint tar "$image" --no-same-owner -x -C /app/data
 docker rm "$name" >/dev/null
-start "$restore_volume"
-check restore
+start "$restore_volume" container-smoke-token
+check restore container-smoke-token
 echo "Container smoke test passed: $platform"
