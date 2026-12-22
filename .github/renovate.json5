@@ -1,26 +1,30 @@
 {
 	$schema: 'https://docs.renovatebot.com/renovate-schema.json',
-	extends: ['config:best-practices', ':semanticCommits', ':approveMajorUpdates'],
+	extends: ['config:best-practices', ':semanticCommits', ':approveMajorUpdates', 'group:vitePlus'],
 	// Keep manifest ranges and let regular updates refresh the lockfile.
 	ignorePresets: [':pinDevDependencies', ':maintainLockFilesWeekly'],
 	rangeStrategy: 'bump',
-	// Read pnpm's install cooldown from the workspace. Keep the longer observation
-	// window on proposed npm bumps so it does not also apply to the existing lockfile.
+	// Sync the 3-day cooldown from pnpm-workspace.yaml across Renovate and pnpm.
 	minimumReleaseAgePackageManagerSync: true,
 	// Use Renovate-managed automerge with GitHub auto-merge disabled.
 	platformAutomerge: false,
 	timezone: 'America/New_York',
-	// Open routine branches on Monday and let existing PRs refresh between windows.
+	// Open routine branches on Monday and avoid mid-week CI churn unless conflicted.
 	schedule: ['* * * * 1'],
+	rebaseWhen: 'conflicted',
 	// Security fixes can open independently for review.
 	vulnerabilityAlerts: { automerge: false, minimumGroupSize: 1 },
-	packageRules: [
+	customManagers: [
 		{
-			// The inherited npm preset sets three days for version updates.
-			matchDatasources: ['npm'],
-			matchUpdateTypes: ['major', 'minor', 'patch'],
-			minimumReleaseAge: '7 days'
-		},
+			customType: 'regex',
+			managerFilePatterns: ['/\\.github/workflows/container\\.yml$/'],
+			matchStrings: [
+				'(?<depName>aquasec/trivy):(?<currentValue>[^@\\s]+)@(?<currentDigest>sha256:[a-f0-9]+)'
+			],
+			datasourceTemplate: 'docker'
+		}
+	],
+	packageRules: [
 		{
 			// Batch routine bumps. Toolchain changes below get dedicated reviews.
 			matchUpdateTypes: ['minor', 'patch', 'pin', 'digest'],
@@ -54,22 +58,16 @@
 			automerge: false
 		},
 		{
-			// Vite+ releases determine these pins. Sync them with vp migrate on Vite+ PRs.
-			matchManagers: ['npm'],
-			matchFileNames: ['pnpm-workspace.yaml'],
-			matchDepNames: ['vite', 'vitest', '@vitest/browser-playwright'],
-			enabled: false
-		},
-		{
-			matchPackageNames: ['vite-plus'],
-			groupName: null,
-			groupSlug: null,
+			// Keep Vite+, its core alias, and Vitest pins grouped for manual review.
+			extends: ['packages:vitePlus'],
+			groupName: 'Vite+ packages',
+			groupSlug: 'vite-plus',
 			automerge: false
 		},
 		{
-			// Review TypeScript and Svelte diagnostics together when their peers change.
-			matchPackageNames: ['typescript', 'svelte-check'],
-			matchUpdateTypes: ['minor', 'patch', 'pin', 'digest'],
+			// Review TypeScript and Svelte diagnostics together across minor and major bumps.
+			matchPackageNames: ['typescript', 'svelte-check', '@sveltejs/ts-content-mapper'],
+			matchUpdateTypes: ['major', 'minor', 'patch', 'pin', 'digest'],
 			groupName: 'TypeScript tooling',
 			groupSlug: 'typescript-tooling',
 			automerge: false
