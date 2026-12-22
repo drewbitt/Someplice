@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vite-plus/test';
-import type { Goal } from '#lib/trpc/types.js';
+import type { Goal } from '#lib/orpc/types.js';
 import {
 	journeyDates,
 	loadJourneyGoals,

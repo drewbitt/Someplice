@@ -1,9 +1,9 @@
 <script lang="ts">
-	import { trpc } from '#lib/trpc/client.js';
+	import { orpc } from '#lib/orpc/client.js';
 	import { lightenHSL } from '#lib/utils/index.js';
 	import { appLogger } from '#lib/utils/app-logger.js';
 	import { onMount } from 'svelte';
-	import type { Goal } from '#lib/trpc/types.js';
+	import type { Goal } from '#lib/orpc/types.js';
 
 	let { goal }: { goal: Goal } = $props();
 	let startDate = $state('');
@@ -13,7 +13,7 @@
 		if (!goal.id) return;
 
 		try {
-			const goalLogs = await trpc().goal_logs.getAllForGoal.query(goal.id);
+			const goalLogs = await orpc().goal_logs.getAllForGoal(goal.id);
 			if (goalLogs.length > 0) {
 				const startDates = goalLogs
 					.filter((log) => log.type === 'start')

@@ -1,5 +1,5 @@
 <script lang="ts">
-	import type { Goal, Intention, Priority, VerdictValue } from '#lib/trpc/types.js';
+	import type { Goal, Intention, Priority, VerdictValue } from '#lib/orpc/types.js';
 	import { lightenHSL, readableTextColor } from '#lib/utils/index.js';
 	import CalendarX from 'virtual:icons/lucide/calendar-x';
 	import Plus from 'virtual:icons/lucide/plus';

@@ -1,6 +1,6 @@
 import { createDb, getDb, setDb } from '#lib/db/db.js';
 import { runMigrations } from '#lib/db/migrate-to-latest.js';
-import { createCallerFactory, router } from '#lib/trpc/router.js';
+import { createServerClient } from '#lib/orpc/router.js';
 import type { DB } from '#lib/types/data.js';
 import { DEFAULT_USER_ID } from '#lib/types/auth.js';
 import { DEFAULT_TEST_USER, seedTestUser, testContext } from '#lib/server/auth/test-helpers.js';
@@ -10,7 +10,7 @@ import { load } from './+page.server';
 
 const event = {
 	depends: vi.fn(),
-	locals: { user: DEFAULT_TEST_USER, sessionId: null, authMode: 'none', apiAuth: null }
+	locals: { user: DEFAULT_TEST_USER, sessionId: null, authMode: 'none' }
 } as unknown as Parameters<typeof load>[0];
 
 describe('Journey server load', () => {
@@ -126,7 +126,7 @@ describe('Journey server load', () => {
 		expect(data.outcomes.at(-1)?.date).toBe('2026-10-06');
 		expect(data.oldestLoadedDate).toBe('2026-10-06');
 
-		const caller = createCallerFactory(router)(testContext());
+		const caller = createServerClient(testContext());
 		const older = await caller.journey.page({ before: data.oldestLoadedDate });
 		expect(older.window.outcomes.map((outcome) => outcome.date)).toEqual([
 			'2026-10-05',
@@ -181,7 +181,7 @@ describe('Journey server load', () => {
 		const first = await load(event);
 		expect(first.hasMore).toBe(true);
 		expect(first.focusByDate).toEqual({});
-		const older = await createCallerFactory(router)(testContext()).journey.page({
+		const older = await createServerClient(testContext()).journey.page({
 			before: first.oldestLoadedDate
 		});
 		expect(older.hasMore).toBe(false);

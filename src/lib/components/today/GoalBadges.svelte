@@ -1,5 +1,5 @@
 <script lang="ts">
-	import type { Goal } from '#lib/trpc/types.js';
+	import type { Goal } from '#lib/orpc/types.js';
 	import { readableTextColor } from '#lib/utils/index.js';
 
 	let { goals }: { goals: Goal[] } = $props();

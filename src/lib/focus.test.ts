@@ -1,5 +1,5 @@
 import { afterEach, expect, it, vi } from 'vite-plus/test';
-import { createSessionId, elapsedSeconds, formatClock } from './focus.js';
+import { createSessionId, detectDurationMinutes, elapsedSeconds, formatClock } from './focus.js';
 
 afterEach(() => vi.unstubAllGlobals());
 
@@ -17,4 +17,12 @@ it('clamps clock skew and oversleep while rounding display time upwards', () => 
 	expect(elapsedSeconds(session, 100_000)).toBe(60);
 	expect(formatClock(59.1)).toBe('01:00');
 	expect(formatClock(-1)).toBe('00:00');
+});
+
+it('detects bounded duration mentions in intention text', () => {
+	expect(detectDurationMinutes('Do yoga for 15 minutes')).toBe(15);
+	expect(detectDurationMinutes('Read 1.5 hours')).toBe(90);
+	expect(detectDurationMinutes('Quick 10m triage')).toBe(10);
+	expect(detectDurationMinutes('Fix 404 error')).toBeNull();
+	expect(detectDurationMinutes('Run 500 minutes')).toBeNull();
 });

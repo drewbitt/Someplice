@@ -75,8 +75,9 @@ export function safeRedirectPath(raw: string | null | undefined, fallback = '/to
 	if (parsed.origin !== PLACEHOLDER_ORIGIN) {
 		return fallback;
 	}
-	if (parsed.pathname === '/login' || parsed.pathname.startsWith('/auth/')) {
+	const pathname = parsed.pathname.replace(/\/__data\.json$/, '') || '/';
+	if (pathname === '/login' || pathname.startsWith('/auth/')) {
 		return fallback;
 	}
-	return `${parsed.pathname}${parsed.search}${parsed.hash}`;
+	return `${pathname}${parsed.search}${parsed.hash}`;
 }

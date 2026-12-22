@@ -3,7 +3,8 @@ import { generateKeyPairSync, sign } from 'node:crypto';
 import { afterEach, describe, expect, it, vi } from 'vite-plus/test';
 import { createDb, setDb } from '#lib/db/db.js';
 import { runMigrations } from '#lib/db/migrate-to-latest.js';
-import { createCallerFactory, router } from '#lib/trpc/router.js';
+import { createServerClient } from '#lib/orpc/router.js';
+import { handleApiV1Request } from '#lib/orpc/openapi.js';
 import {
 	createSession,
 	hashSessionToken,
@@ -24,19 +25,11 @@ import {
 } from './oidc.js';
 import { createTestUser, seedTestUser, testContext } from './test-helpers.js';
 import { DEFAULT_USER_ID } from '#lib/types/auth.js';
-import { GET as getToday } from '../../../routes/api/v1/today/+server.js';
-import { GET as getMe } from '../../../routes/api/v1/me/+server.js';
-import { GET as getOpenApi } from '../../../routes/api/v1/openapi.json/+server.js';
-import { POST as postGoal, GET as getGoals } from '../../../routes/api/v1/goals/+server.js';
-import {
-	GET as getIntentions,
-	POST as postIntention
-} from '../../../routes/api/v1/intentions/+server.js';
-import {
-	PATCH as patchIntention,
-	DELETE as deleteIntention
-} from '../../../routes/api/v1/intentions/[id]/+server.js';
-import { POST as postFocus } from '../../../routes/api/v1/focus/+server.js';
+
+function apiV1(path: string, init?: RequestInit) {
+	const url = new URL(path, 'http://localhost');
+	return handleApiV1Request(new Request(url, init), url);
+}
 
 afterEach(() => {
 	vi.unstubAllEnvs();
@@ -82,34 +75,34 @@ describe('sessions (Copenhagen Book)', () => {
 
 describe('CSRF Fetch Metadata guard', () => {
 	it('allows safe methods and same-origin, blocks cross-site and same-site', () => {
-		const getReq = new Request('https://app.example.com/api/trpc/goals.list', { method: 'GET' });
+		const getReq = new Request('https://app.example.com/api/rpc/goals/list', { method: 'GET' });
 		expect(isCsrfSafe(getReq, 'https://app.example.com')).toBe(true);
 
-		const sameOrigin = new Request('https://app.example.com/api/trpc/goals.add', {
+		const sameOrigin = new Request('https://app.example.com/api/rpc/goals/add', {
 			method: 'POST',
 			headers: { 'sec-fetch-site': 'same-origin' }
 		});
 		expect(isCsrfSafe(sameOrigin, 'https://app.example.com')).toBe(true);
 
-		const crossSite = new Request('https://app.example.com/api/trpc/goals.add', {
+		const crossSite = new Request('https://app.example.com/api/rpc/goals/add', {
 			method: 'POST',
 			headers: { 'sec-fetch-site': 'cross-site' }
 		});
 		expect(isCsrfSafe(crossSite, 'https://app.example.com')).toBe(false);
 
-		const siblingSubdomain = new Request('https://app.example.com/api/trpc/goals.add', {
+		const siblingSubdomain = new Request('https://app.example.com/api/rpc/goals/add', {
 			method: 'POST',
 			headers: { 'sec-fetch-site': 'same-site' }
 		});
 		expect(isCsrfSafe(siblingSubdomain, 'https://app.example.com')).toBe(false);
 
-		const originFallbackOk = new Request('https://app.example.com/api/trpc/goals.add', {
+		const originFallbackOk = new Request('https://app.example.com/api/rpc/goals/add', {
 			method: 'POST',
 			headers: { origin: 'https://app.example.com' }
 		});
 		expect(isCsrfSafe(originFallbackOk, 'https://app.example.com')).toBe(true);
 
-		const originFallbackBad = new Request('https://app.example.com/api/trpc/goals.add', {
+		const originFallbackBad = new Request('https://app.example.com/api/rpc/goals/add', {
 			method: 'POST',
 			headers: { origin: 'https://evil.example.com' }
 		});
@@ -273,7 +266,7 @@ describe('OIDC flow (openid-client v6)', () => {
 });
 
 describe('multi-user tenant isolation and REST API v1', () => {
-	it('isolates data between users across tRPC and /api/v1/* with scoped tokens', async () => {
+	it('isolates data between users across oRPC and /api/v1/* with scoped tokens', async () => {
 		const db = createDb(':memory:');
 		setDb(db);
 		await runMigrations(db);
@@ -281,12 +274,11 @@ describe('multi-user tenant isolation and REST API v1', () => {
 			const alice = await seedTestUser(db, createTestUser('alice-id', 'alice'));
 			const bob = await seedTestUser(db, createTestUser('bob-id', 'bob'));
 
-			const createCaller = createCallerFactory(router);
-			const aliceCaller = createCaller(testContext(alice));
-			const bobCaller = createCaller(testContext(bob));
-			const anonCaller = createCaller({ user: null, sessionId: null });
+			const aliceCaller = createServerClient(testContext(alice));
+			const bobCaller = createServerClient(testContext(bob));
+			const anonCaller = createServerClient({ user: null, sessionId: null });
 
-			// Unauthenticated tRPC is rejected
+			// Unauthenticated oRPC is rejected
 			await expect(anonCaller.goals.list(1)).rejects.toThrow('Authentication required');
 
 			// Both users can have goal orderNumber 1 simultaneously
@@ -325,140 +317,106 @@ describe('multi-user tenant isolation and REST API v1', () => {
 			const authHeader = `Bearer ${aliceToken.token}`;
 
 			// /api/v1/me
-			const meRes = await getMe({
-				request: new Request('http://localhost/api/v1/me', {
-					headers: { authorization: authHeader }
-				})
-			} as Parameters<typeof getMe>[0]);
+			const meRes = await apiV1('/api/v1/me', { headers: { authorization: authHeader } });
 			expect(meRes.status).toBe(200);
 			expect(await meRes.json()).toMatchObject({ username: 'alice' });
 
 			// /api/v1/goals POST & GET only sees Alice's goals
-			const createGoalRes = await postGoal({
-				request: new Request('http://localhost/api/v1/goals', {
-					method: 'POST',
-					headers: { authorization: authHeader, 'content-type': 'application/json' },
-					body: JSON.stringify({ title: 'Alice Second Goal', color: 'green' })
-				})
-			} as Parameters<typeof postGoal>[0]);
+			const createGoalRes = await apiV1('/api/v1/goals', {
+				method: 'POST',
+				headers: { authorization: authHeader, 'content-type': 'application/json' },
+				body: JSON.stringify({ title: 'Alice Second Goal', color: 'green' })
+			});
 			expect(createGoalRes.status).toBe(201);
 
-			const goalsRes = await getGoals({
-				request: new Request('http://localhost/api/v1/goals', {
-					headers: { authorization: authHeader }
-				}),
-				url: new URL('http://localhost/api/v1/goals')
-			} as Parameters<typeof getGoals>[0]);
+			const goalsRes = await apiV1('/api/v1/goals', { headers: { authorization: authHeader } });
 			const goalsJson = (await goalsRes.json()) as { goals: Array<{ title: string }> };
 			expect(goalsJson.goals.map((g) => g.title)).toEqual(['Alice Goal', 'Alice Second Goal']);
 			expect(bobGoal.id).not.toBeNull();
 
 			// /api/v1/intentions POST using goalOrderNumber
-			const intRes = await postIntention({
-				request: new Request('http://localhost/api/v1/intentions', {
-					method: 'POST',
-					headers: { authorization: authHeader, 'content-type': 'application/json' },
-					body: JSON.stringify({ goalOrderNumber: 1, text: 'Ship multi-user auth' })
-				})
-			} as Parameters<typeof postIntention>[0]);
+			const intRes = await apiV1('/api/v1/intentions', {
+				method: 'POST',
+				headers: { authorization: authHeader, 'content-type': 'application/json' },
+				body: JSON.stringify({ goalOrderNumber: 1, text: 'Ship multi-user auth' })
+			});
 			expect(intRes.status).toBe(201);
 			const createdIntention = (
 				(await intRes.json()) as { intention: { id: number; text: string } }
 			).intention;
 
 			// PATCH /api/v1/intentions/:id updates without leaking internal userId
-			const patchRes = await patchIntention({
-				params: { id: String(createdIntention.id) },
-				request: new Request(`http://localhost/api/v1/intentions/${createdIntention.id}`, {
-					method: 'PATCH',
-					headers: { authorization: authHeader, 'content-type': 'application/json' },
-					body: JSON.stringify({ status: 'done' })
-				})
-			} as Parameters<typeof patchIntention>[0]);
+			const patchRes = await apiV1(`/api/v1/intentions/${createdIntention.id}`, {
+				method: 'PATCH',
+				headers: { authorization: authHeader, 'content-type': 'application/json' },
+				body: JSON.stringify({ status: 'done' })
+			});
 			expect(patchRes.status).toBe(200);
 			const patched = (await patchRes.json()) as { intention: Record<string, unknown> };
 			expect(patched.intention.status).toBe('done');
 			expect(patched.intention).not.toHaveProperty('userId');
 
 			// GET /api/v1/intentions rejects rollover calendar dates like 2026-02-30
-			const badDateRes = await getIntentions({
-				request: new Request('http://localhost/api/v1/intentions?date=2026-02-30', {
-					headers: { authorization: authHeader }
-				}),
-				url: new URL('http://localhost/api/v1/intentions?date=2026-02-30')
-			} as Parameters<typeof getIntentions>[0]);
+			const badDateRes = await apiV1('/api/v1/intentions?date=2026-02-30', {
+				headers: { authorization: authHeader }
+			});
 			expect(badDateRes.status).toBe(400);
 
 			// /api/v1/focus headless start + cancel
-			const focusRes = await postFocus({
-				request: new Request('http://localhost/api/v1/focus', {
-					method: 'POST',
-					headers: { authorization: authHeader, 'content-type': 'application/json' },
-					body: JSON.stringify({ action: 'start', kind: 'pomodoro', minutes: 25 })
-				})
-			} as Parameters<typeof postFocus>[0]);
+			const focusRes = await apiV1('/api/v1/focus', {
+				method: 'POST',
+				headers: { authorization: authHeader, 'content-type': 'application/json' },
+				body: JSON.stringify({ action: 'start', kind: 'pomodoro', minutes: 25 })
+			});
 			expect(focusRes.status).toBe(200);
 
 			// /api/v1/today plain text format
-			const textRes = await getToday({
-				request: new Request('http://localhost/api/v1/today', {
-					headers: { authorization: authHeader, accept: 'text/plain' }
-				}),
-				url: new URL('http://localhost/api/v1/today')
-			} as Parameters<typeof getToday>[0]);
+			const textRes = await apiV1('/api/v1/today', {
+				headers: { authorization: authHeader, accept: 'text/plain' }
+			});
 			expect(textRes.status).toBe(200);
 			const textBody = await textRes.text();
 			expect(textBody).toContain('Ship multi-user auth');
 			expect(textBody).toContain('Timer: pomodoro (running');
 
-			const cancelRes = await postFocus({
-				request: new Request('http://localhost/api/v1/focus', {
-					method: 'POST',
-					headers: { authorization: authHeader, 'content-type': 'application/json' },
-					body: JSON.stringify({ action: 'cancel' })
-				})
-			} as Parameters<typeof postFocus>[0]);
+			const cancelRes = await apiV1('/api/v1/focus', {
+				method: 'POST',
+				headers: { authorization: authHeader, 'content-type': 'application/json' },
+				body: JSON.stringify({ action: 'cancel' })
+			});
 			expect(cancelRes.status).toBe(200);
 
 			// DELETE /api/v1/intentions/:id removes Alice's intention
-			const deleteRes = await deleteIntention({
-				params: { id: String(createdIntention.id) },
-				request: new Request(`http://localhost/api/v1/intentions/${createdIntention.id}`, {
-					method: 'DELETE',
-					headers: { authorization: authHeader }
-				})
-			} as Parameters<typeof deleteIntention>[0]);
+			const deleteRes = await apiV1(`/api/v1/intentions/${createdIntention.id}`, {
+				method: 'DELETE',
+				headers: { authorization: authHeader }
+			});
 			expect(deleteRes.status).toBe(204);
 
-			// OpenAPI 3.1 spec includes typed request and response schemas
-			const specRes = await getOpenApi({
-				url: new URL('http://localhost/api/v1/openapi.json')
-			} as Parameters<typeof getOpenApi>[0]);
+			// OpenAPI 3.1 spec generated automatically by oRPC OpenAPIGenerator
+			const specRes = await apiV1('/api/v1/openapi.json');
 			const spec = (await specRes.json()) as {
 				openapi: string;
-				components: { schemas: Record<string, unknown> };
 				paths: Record<string, unknown>;
 			};
-			expect(spec.openapi).toBe('3.1.0');
-			expect(spec.paths['/api/v1/today']).toBeDefined();
-			expect(spec.components.schemas.TodayResponse).toBeDefined();
-			expect(spec.components.schemas.MeResponse).toBeDefined();
+			expect(spec.openapi).toMatch(/^3\.1\./);
+			expect(spec.paths['/today']).toBeDefined();
+			expect(spec.paths['/me']).toBeDefined();
+			expect(spec.paths['/intentions/{id}']).toBeDefined();
 
 			// Token with insufficient scope gets 403
 			const readOnlyToken = await createApiToken(db, alice.id, {
 				name: 'Read Only',
 				scopes: ['today:read']
 			});
-			const forbiddenRes = await postGoal({
-				request: new Request('http://localhost/api/v1/goals', {
-					method: 'POST',
-					headers: {
-						authorization: `Bearer ${readOnlyToken.token}`,
-						'content-type': 'application/json'
-					},
-					body: JSON.stringify({ title: 'Should Fail' })
-				})
-			} as Parameters<typeof postGoal>[0]);
+			const forbiddenRes = await apiV1('/api/v1/goals', {
+				method: 'POST',
+				headers: {
+					authorization: `Bearer ${readOnlyToken.token}`,
+					'content-type': 'application/json'
+				},
+				body: JSON.stringify({ title: 'Should Fail' })
+			});
 			expect(forbiddenRes.status).toBe(403);
 
 			// Expired token is rejected

@@ -1,12 +1,12 @@
 <script lang="ts">
-	import { trpc } from '#lib/trpc/client.js';
+	import { orpc } from '#lib/orpc/client.js';
 	import type {
 		Goal,
 		Intention,
 		IntentionStatus,
 		Priority,
 		VerdictValue
-	} from '#lib/trpc/types.js';
+	} from '#lib/orpc/types.js';
 	import theme from '#lib/stores/theme.js';
 	import ReviewGoalBox from '../../goals/review-outcomes/ReviewGoalBox.svelte';
 	import PriorityModal from '../../shared/PriorityModal.svelte';
@@ -94,9 +94,9 @@
 				const [goalsResult, inactiveResult, intentionsResult, prioritiesResult] = await Promise.all(
 					[
 						listGoalsOnDate(targetDate),
-						trpc().goals.listGoalsOnDate.query({ active: 0, date: targetDate }),
+						orpc().goals.listGoalsOnDate({ active: 0, date: targetDate }),
 						listIntentionsOnDate(targetDate),
-						trpc().priorities.list.query({ activeOnly: true })
+						orpc().priorities.list({ activeOnly: true })
 					]
 				);
 				if (cancelled) return;
@@ -123,12 +123,12 @@
 	});
 
 	const listGoalsOnDate = async (date: Date) => {
-		const goals = await trpc().goals.listGoalsOnDate.query({ active: 1, date });
+		const goals = await orpc().goals.listGoalsOnDate({ active: 1, date });
 
 		return goals;
 	};
 	const listIntentionsOnDate = async (date: Date) => {
-		const intentions = await trpc().intentions.list.query({
+		const intentions = await orpc().intentions.list({
 			startDate: date,
 			endDate: date
 		});
@@ -146,7 +146,7 @@
 		if (saving || !loaded) return;
 		saving = true;
 		try {
-			await trpc().outcomes.saveReview.mutate(
+			await orpc().outcomes.saveReview(
 				reviewPayload(
 					intentionDate.toISOString().slice(0, 10),
 					newIntentionsToInsert,
@@ -279,7 +279,7 @@
 		bind:showModal={showPriorityModal}
 		goal={priorityModalGoal}
 		onSaved={async () => {
-			prioritiesOnDate = await trpc().priorities.list.query({ activeOnly: true });
+			prioritiesOnDate = await orpc().priorities.list({ activeOnly: true });
 		}}
 		onError={(message) => todayPageErrorStore.setError(message)}
 	/>

@@ -1,5 +1,5 @@
 <script lang="ts">
-	import type { Goal, Intention } from '#lib/trpc/types.js';
+	import type { Goal, Intention } from '#lib/orpc/types.js';
 	import { goalColorForIntention, goalOrderNumberForId } from '#lib/utils/index.js';
 
 	let { goals, intentions }: { goals: Goal[]; intentions: Intention[] } = $props();

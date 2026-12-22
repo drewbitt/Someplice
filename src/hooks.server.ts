@@ -1,12 +1,10 @@
 import type { Handle } from '@sveltejs/kit/hooks';
 import { building } from '$app/env';
-import { createContext } from '#lib/trpc/context.js';
-import { router } from '#lib/trpc/router.js';
-import { fetchRequestHandler } from '@trpc/server/adapters/fetch';
+import { createContext } from '#lib/orpc/context.js';
+import { handleApiV1Request, rpcHandler } from '#lib/orpc/openapi.js';
 import { checkMissingOutcomes, createCronJobs } from '#lib/db/cron.js';
 import { getDb } from '#lib/db/db.js';
 import { runMigrations } from '#lib/db/migrate-to-latest.js';
-import { trpcLogger } from '#lib/utils/logger.js';
 import { getAuthMode, getPublicOrigin } from '#lib/server/auth/config.js';
 import {
 	clearSessionCookie,
@@ -15,10 +13,9 @@ import {
 	setSessionCookie,
 	validateSession
 } from '#lib/server/auth/session.js';
-import { authenticateBearerToken } from '#lib/server/auth/api-token.js';
 import { isCsrfSafe } from '#lib/server/auth/csrf.js';
 
-const trpcEndpoint = '/api/trpc';
+const rpcPrefix = '/api/rpc';
 const apiV1Prefix = '/api/v1/';
 
 // Database and cron work must not run at module import: this file is imported during
@@ -45,12 +42,7 @@ function ensureInitialized(): Promise<void> {
 }
 
 function isPublicPage(pathname: string): boolean {
-	return (
-		pathname === '/login' ||
-		pathname === '/api/docs' ||
-		pathname === '/healthz' ||
-		pathname.startsWith('/auth/')
-	);
+	return pathname === '/login' || pathname === '/healthz' || pathname.startsWith('/auth/');
 }
 
 export const handle: Handle = async ({ event, resolve }) => {
@@ -58,7 +50,6 @@ export const handle: Handle = async ({ event, resolve }) => {
 	event.locals.authMode = authMode;
 	event.locals.user = null;
 	event.locals.sessionId = null;
-	event.locals.apiAuth = null;
 
 	if (building) {
 		return resolve(event);
@@ -72,17 +63,13 @@ export const handle: Handle = async ({ event, resolve }) => {
 		return resolve(event);
 	}
 
-	// REST API v1 uses Bearer token authentication (no cookies, no CSRF).
+	if (pathname === '/api/docs') {
+		return new Response(null, { status: 302, headers: { location: '/api/v1/docs' } });
+	}
+
+	// REST API v1 uses Bearer token authentication (no cookies, no CSRF) via oRPC OpenAPIHandler.
 	if (pathname.startsWith(apiV1Prefix)) {
-		if (pathname !== '/api/v1/openapi.json') {
-			const apiAuth = await authenticateBearerToken(
-				getDb(),
-				event.request.headers.get('authorization')
-			);
-			event.locals.apiAuth = apiAuth;
-			event.locals.user = apiAuth?.user ?? null;
-		}
-		return resolve(event);
+		return handleApiV1Request(event.request, event.url);
 	}
 
 	const isSecure = getPublicOrigin(event.url.origin).startsWith('https://');
@@ -104,7 +91,7 @@ export const handle: Handle = async ({ event, resolve }) => {
 		}
 	}
 
-	if (pathname === trpcEndpoint || pathname.startsWith(`${trpcEndpoint}/`)) {
+	if (pathname === rpcPrefix || pathname.startsWith(`${rpcPrefix}/`)) {
 		if (!isCsrfSafe(event.request, event.url.origin)) {
 			return new Response(
 				JSON.stringify({ error: 'forbidden', message: 'Cross-site request blocked' }),
@@ -114,26 +101,22 @@ export const handle: Handle = async ({ event, resolve }) => {
 				}
 			);
 		}
-		return fetchRequestHandler({
-			endpoint: trpcEndpoint,
-			req: event.request,
-			router,
-			createContext: () => createContext(event),
-			onError({ type, path, error }) {
-				const payload = {
-					'Encountered error while trying to process request in trpcHandle': { type, path, error }
-				};
-				if (error.code !== 'INTERNAL_SERVER_ERROR') {
-					trpcLogger.warn(payload);
-				} else {
-					trpcLogger.error(payload);
-				}
-			}
+		const { matched, response } = await rpcHandler.handle(event.request, {
+			prefix: rpcPrefix,
+			context: createContext(event)
+		});
+		if (matched) {
+			return response;
+		}
+		return new Response(JSON.stringify({ error: 'not_found', message: 'Procedure not found' }), {
+			status: 404,
+			headers: { 'content-type': 'application/json' }
 		});
 	}
 
 	if (!event.locals.user && !isPublicPage(pathname)) {
-		const next = `${pathname}${event.url.search}`;
+		const targetPath = pathname.replace(/\/__data\.json$/, '') || '/';
+		const next = `${targetPath}${event.url.search}`;
 		return new Response(null, {
 			status: 303,
 			headers: { location: `/login?next=${encodeURIComponent(next)}` }

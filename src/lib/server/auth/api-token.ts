@@ -173,7 +173,3 @@ export async function authenticateBearerToken(
 
 	return null;
 }
-
-export function hasScope(scopes: readonly ApiScope[], required: ApiScope): boolean {
-	return scopes.includes(required);
-}

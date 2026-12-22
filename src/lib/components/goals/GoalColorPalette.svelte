@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { trpc } from '#lib/trpc/client.js';
+	import { orpc } from '#lib/orpc/client.js';
 	import { lightenHSL } from '#lib/utils/index.js';
 	import { colors } from './colors';
 
@@ -22,8 +22,8 @@
 	let availableColorsPromise = $state<Promise<string[]> | undefined>(undefined);
 
 	function loadColors() {
-		availableColorsPromise = trpc()
-			.goals.list.query(1)
+		availableColorsPromise = orpc()
+			.goals.list(1)
 			.then((allGoals) => {
 				const usedColors = new Set(
 					allGoals.filter((goal) => goalId == null || goal.id !== goalId).map((goal) => goal.color)

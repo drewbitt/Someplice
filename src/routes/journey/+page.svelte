@@ -3,7 +3,7 @@
 	import GoalBadges from '#lib/components/today/GoalBadges.svelte';
 	import type { PageServerData } from './$types';
 	import { invalidate } from '$app/navigation';
-	import { trpc } from '#lib/trpc/client.js';
+	import { orpc } from '#lib/orpc/client.js';
 	import {
 		journeyDates,
 		mergeWindows,
@@ -13,7 +13,7 @@
 	} from '#lib/components/journey/windows.js';
 	import { journeyPageErrorStore } from '#lib/stores/errors.svelte.js';
 	import { untrack } from 'svelte';
-	import type { OutcomeVerdict, Priority } from '#lib/trpc/types.js';
+	import type { OutcomeVerdict, Priority } from '#lib/orpc/types.js';
 
 	let { data }: { data: PageServerData } = $props();
 	let activePriorities = $derived(data.priorities);
@@ -83,7 +83,7 @@
 		if (isLoadingMore || !before) return;
 		isLoadingMore = true;
 		try {
-			const page = await trpc().journey.page.query({ before });
+			const page = await orpc().journey.page({ before });
 			mergeWindow(page.window);
 			olderCursor = page.hasMore ? page.oldestLoadedDate : null;
 		} catch (error) {
@@ -101,7 +101,7 @@
 				await invalidate('app:journey');
 				return;
 			}
-			const window = await trpc().journey.day.query(dateKey);
+			const window = await orpc().journey.day(dateKey);
 			window.intentionsByDate[dateKey] ??= [];
 			mergeWindow(window);
 		} catch (error) {

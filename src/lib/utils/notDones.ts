@@ -1,4 +1,4 @@
-import type { Intention, IntentionStatus } from '../trpc/types';
+import type { Intention, IntentionStatus } from '../orpc/types';
 
 export const intentionMatchKey = (goalId: number, text: string) =>
 	`${goalId}|${text

@@ -6,11 +6,11 @@
 		OutcomeVerdict,
 		Priority,
 		VerdictValue
-	} from '#lib/trpc/types.js';
+	} from '#lib/orpc/types.js';
 	import ReviewGoalBox from '../goals/review-outcomes/ReviewGoalBox.svelte';
 	import PriorityModal from '../shared/PriorityModal.svelte';
 	import { journeyPageErrorStore } from '#lib/stores/errors.svelte.js';
-	import { trpc } from '#lib/trpc/client.js';
+	import { orpc } from '#lib/orpc/client.js';
 	import { SvelteMap } from 'svelte/reactivity';
 
 	import {
@@ -120,7 +120,7 @@
 		if (saving) return;
 		saving = true;
 		try {
-			await trpc().outcomes.saveReview.mutate(
+			await orpc().outcomes.saveReview(
 				reviewPayload(dateWithoutTime, newIntentionsToInsert, statusOverrides, verdictEdits)
 			);
 			saveRevision += 1;
@@ -195,7 +195,7 @@
 		bind:showModal={showPriorityModal}
 		goal={priorityModalGoal}
 		onSaved={async () => {
-			onPrioritiesChanged(await trpc().priorities.list.query({ activeOnly: true }));
+			onPrioritiesChanged(await orpc().priorities.list({ activeOnly: true }));
 		}}
 		onError={(message) => journeyPageErrorStore.setError(message)}
 	/>

@@ -1,5 +1,5 @@
 <script lang="ts">
-	import type { Goal, Intention } from '#lib/trpc/types.js';
+	import type { Goal, Intention } from '#lib/orpc/types.js';
 	import Editor from './actions-input/Editor.svelte';
 	import NotDonesPanel from './NotDonesPanel.svelte';
 	import { todaysIntentions } from '#lib/stores/todaysIntentions.js';

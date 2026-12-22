@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, expect, test, vi } from 'vite-plus/test';
 import { render } from 'vitest-browser-svelte';
 import { userEvent } from 'vite-plus/test/browser';
-import type { Intention } from '#lib/trpc/types.js';
+import type { Intention } from '#lib/orpc/types.js';
 import { api, goal, intention } from '../browser-fixtures.js';
 import NotDonesPanel from './NotDonesPanel.svelte';
 import ActionsDisplay from './ActionsDisplay.svelte';
@@ -10,15 +10,15 @@ import Review from './review-outcomes/Review.svelte';
 import { appTimeZone } from '#lib/stores/timezone.svelte.js';
 import TodayPage from '../../../routes/today/+page.svelte';
 import { todaysIntentions } from '#lib/stores/todaysIntentions.js';
-import { TRPCClientError } from '@trpc/client';
+import { ORPCError } from '@orpc/client';
 import { dateKeyInZone } from '#lib/utils/index.js';
 import { todayPageErrorStore } from '#lib/stores/errors.svelte.js';
 
 vi.mock('$app/navigation', () =>
 	import('../browser-fixtures.js').then(({ navigation }) => navigation)
 );
-vi.mock('#lib/trpc/client.js', () =>
-	import('../browser-fixtures.js').then(({ client }) => ({ trpc: () => client }))
+vi.mock('#lib/orpc/client.js', () =>
+	import('../browser-fixtures.js').then(({ client }) => ({ orpc: () => client }))
 );
 
 beforeEach(() => {
@@ -81,13 +81,7 @@ test.each([false, true])(
 			screen.rerender({ data: { ...data, intentions: refreshedIntentions } })
 		);
 		api.updateIntentions.mockRejectedValueOnce(
-			TRPCClientError.from({
-				error: {
-					code: -32009,
-					message: 'Changed elsewhere',
-					data: { code: 'CONFLICT', httpStatus: 409 }
-				}
-			})
+			new ORPCError('CONFLICT', { message: 'Changed elsewhere' })
 		);
 		// A successful save in another tab clears the shared draft, not this editor.
 		todaysIntentions.current = null;

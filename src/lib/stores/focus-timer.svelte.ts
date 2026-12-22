@@ -3,11 +3,12 @@ import {
 	createSessionId,
 	elapsedSeconds,
 	FOCUS_DEFAULTS,
+	formatClock,
 	MAX_FOCUS_MINUTES,
 	MAX_POMODOROS_PER_LONG_BREAK
 } from '#lib/focus.js';
-import { trpc } from '#lib/trpc/client.js';
-import type { RouterInputs, RouterOutputs } from '#lib/trpc/router.js';
+import { orpc } from '#lib/orpc/client.js';
+import type { RouterInputs, RouterOutputs } from '#lib/orpc/router.js';
 
 export type TimerSnapshot = RouterOutputs['focus']['state'];
 type Activity = RouterOutputs['focus']['activity'];
@@ -31,6 +32,37 @@ function changed(previous: TimerSession | null | undefined, next: TimerSession |
 	return previous?.id !== next?.id || previous?.revision !== next?.revision;
 }
 
+function playCompletionChime() {
+	if (typeof window === 'undefined') return;
+	const AudioCtx =
+		window.AudioContext ??
+		(window as typeof window & { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+	if (!AudioCtx) return;
+	try {
+		const ctx = new AudioCtx();
+		const now = ctx.currentTime;
+		for (const [offset, freq] of [
+			[0, 523.25],
+			[0.16, 659.25]
+		] as const) {
+			const osc = ctx.createOscillator();
+			const gain = ctx.createGain();
+			osc.type = 'sine';
+			osc.frequency.setValueAtTime(freq, now + offset);
+			gain.gain.setValueAtTime(0.0001, now + offset);
+			gain.gain.exponentialRampToValueAtTime(0.12, now + offset + 0.02);
+			gain.gain.exponentialRampToValueAtTime(0.0001, now + offset + 0.35);
+			osc.connect(gain);
+			gain.connect(ctx.destination);
+			osc.start(now + offset);
+			osc.stop(now + offset + 0.36);
+		}
+		window.setTimeout(() => void ctx.close(), 600);
+	} catch {
+		/* audio playback may be blocked in headless or restricted contexts */
+	}
+}
+
 export function createFocusTimer(
 	isToday: () => boolean,
 	refreshKey: () => unknown,
@@ -39,7 +71,7 @@ export function createFocusTimer(
 	let activity = $state.raw<Activity>();
 	let details = $state.raw<TimerSnapshot>();
 	let preferences = $state({ ...FOCUS_DEFAULTS });
-	let mode = $state<TimerMode>('pomodoro');
+	let mode = $state<TimerMode>(FOCUS_DEFAULTS.defaultMode);
 	// Plan defaults to the first pending intention until a choice is made.
 	const selections = $state<{ plan: number | null | undefined; focus: number | null }>({
 		plan: undefined,
@@ -74,12 +106,28 @@ export function createFocusTimer(
 			!!details?.totals.pomodoros &&
 			details.totals.pomodoros % preferences.longBreakEvery === 0
 	);
+	let breakMinutes = $derived(
+		longBreakDue ? preferences.longBreakMinutes : preferences.shortBreakMinutes
+	);
+	let startLabel = $derived(`Start ${timerLabels[mode]} · ${workMinutes}m`);
+	let breakLabel = $derived(`Take ${longBreakDue ? 'long ' : ''}break · ${breakMinutes}m`);
 
 	let revision = 0;
 	let reading = false;
 	let refreshQueued = false;
 	let lastDetailsAt = 0;
 	let retryStart: Start | null = null;
+	let channel: BroadcastChannel | null = null;
+	let baseTitle: string | null = null;
+	let lastAppliedTitle: string | null = null;
+
+	function broadcastSnapshot(snapshot: TimerSnapshot) {
+		try {
+			channel?.postMessage(snapshot);
+		} catch {
+			/* ignore non-cloneable or closed channel */
+		}
+	}
 
 	function acceptActivity(next: Activity) {
 		const previous = activity?.active;
@@ -89,8 +137,10 @@ export function createFocusTimer(
 					previous.kind === 'hourglass'
 						? 'Hourglass time saved.'
 						: `${timerLabels[previous.kind]} complete.`;
+				if (preferences.soundEnabled) playCompletionChime();
 			} else {
-				announcement = previous.kind === 'break' ? 'Break skipped.' : 'Pomodoro cancelled.';
+				announcement =
+					previous.kind === 'break' ? 'Break skipped.' : `${timerLabels[previous.kind]} cancelled.`;
 			}
 		}
 		activity = next;
@@ -99,11 +149,21 @@ export function createFocusTimer(
 		loadError = '';
 	}
 
-	function acceptDetails(next: TimerSnapshot) {
+	function acceptDetails(next: TimerSnapshot, broadcast = false) {
+		const syncMode = !details || mode === details.preferences.defaultMode;
 		for (const { key } of timerSettings) {
 			if (!details || preferences[key] === details.preferences[key]) {
 				preferences[key] = next.preferences[key];
 			}
+		}
+		if (!details || preferences.defaultMode === details.preferences.defaultMode) {
+			preferences.defaultMode = next.preferences.defaultMode;
+		}
+		if (!details || preferences.soundEnabled === details.preferences.soundEnabled) {
+			preferences.soundEnabled = next.preferences.soundEnabled;
+		}
+		if (syncMode) {
+			mode = next.preferences.defaultMode;
 		}
 		const available = (selected: number) => next.intentions.some(({ id }) => id === selected);
 		if (selections.plan != null && !next.active && !available(selections.plan)) {
@@ -113,6 +173,7 @@ export function createFocusTimer(
 		details = next;
 		lastDetailsAt = Date.now();
 		acceptActivity({ now: next.now, active: next.active, latest: next.latest });
+		if (broadcast) broadcastSnapshot(next);
 	}
 
 	async function refresh({ includeDetails = isToday(), queue = true } = {}) {
@@ -125,13 +186,13 @@ export function createFocusTimer(
 		const version = revision;
 		try {
 			if (includeDetails) {
-				const next = await trpc().focus.state.query();
+				const next = await orpc().focus.state();
 				if (version === revision) acceptDetails(next);
 			} else {
-				const next = await trpc().focus.activity.query();
+				const next = await orpc().focus.activity();
 				if (version !== revision) return;
 				if (isToday() && (changed(active, next.active) || changed(activity?.latest, next.latest))) {
-					const snapshot = await trpc().focus.state.query();
+					const snapshot = await orpc().focus.state();
 					if (version === revision) acceptDetails(snapshot);
 				} else {
 					acceptActivity(next);
@@ -167,6 +228,21 @@ export function createFocusTimer(
 		}
 	}
 
+	async function savePreferences(next: typeof FOCUS_DEFAULTS) {
+		preferences = { ...next };
+		mode = next.defaultMode;
+		const save = orpc().focus.savePreferences;
+		if (pending || typeof save !== 'function') return;
+		try {
+			await mutate(async () => {
+				const saved = await save({ ...next });
+				if (saved) acceptDetails(saved, true);
+			});
+		} catch (cause) {
+			error = cause instanceof Error ? cause.message : 'Could not save timer settings.';
+		}
+	}
+
 	async function start(kind: Start['kind'], minutes: number, intentionId: number | null) {
 		if (pending || active) return;
 		const invalid = timerSettings.find(({ key, max }) => {
@@ -177,7 +253,12 @@ export function createFocusTimer(
 			error = `${invalid.label} must be a whole number from 1 to ${invalid.max}.`;
 			return;
 		}
-		const payload = { kind, minutes, intentionId, preferences: { ...preferences } };
+		const payload = {
+			kind,
+			minutes,
+			intentionId,
+			preferences: { ...preferences, defaultMode: mode }
+		};
 		// Reuse the request ID when retrying the same start after a lost response.
 		const prior = retryStart;
 		const request =
@@ -187,7 +268,7 @@ export function createFocusTimer(
 		retryStart = request;
 		try {
 			await mutate(async () => {
-				acceptDetails(await trpc().focus.start.mutate(request));
+				acceptDetails(await orpc().focus.start(request), true);
 				retryStart = null;
 				announcement = `${timerLabels[kind]} started.`;
 			});
@@ -196,12 +277,31 @@ export function createFocusTimer(
 		}
 	}
 
+	async function adjust(deltaMinutes: number, target = active) {
+		if (!target || target.kind !== 'hourglass' || pending) return;
+		try {
+			await mutate(async () => {
+				acceptDetails(
+					await orpc().focus.adjust({ id: target.id, revision: target.revision, deltaMinutes }),
+					true
+				);
+				announcement =
+					deltaMinutes > 0
+						? `Added ${deltaMinutes} min to Hourglass.`
+						: `Removed ${Math.abs(deltaMinutes)} min from Hourglass.`;
+			});
+		} catch (cause) {
+			error = cause instanceof Error ? cause.message : 'Could not adjust timer.';
+		}
+	}
+
 	async function control(action: RouterInputs['focus']['control']['action'], target = active) {
 		if (!target || pending) return;
 		try {
 			await mutate(async () => {
 				acceptDetails(
-					await trpc().focus.control.mutate({ id: target.id, revision: target.revision, action })
+					await orpc().focus.control({ id: target.id, revision: target.revision, action }),
+					true
 				);
 				if (action === 'pause') announcement = 'Hourglass paused.';
 				if (action === 'resume') announcement = 'Hourglass resumed.';
@@ -226,8 +326,37 @@ export function createFocusTimer(
 		return () => window.clearInterval(tick);
 	});
 
+	$effect(() => {
+		if (typeof document === 'undefined') return;
+		if (!active) {
+			if (baseTitle !== null && document.title === lastAppliedTitle) {
+				document.title = baseTitle;
+			}
+			baseTitle = null;
+			lastAppliedTitle = null;
+			return;
+		}
+		if (baseTitle === null || document.title !== lastAppliedTitle) {
+			baseTitle = document.title;
+		}
+		const label = active.status === 'paused' ? 'Paused' : timerLabels[active.kind];
+		const nextTitle = baseTitle
+			? `${formatClock(remaining)} · ${label} — ${baseTitle}`
+			: `${formatClock(remaining)} · ${label}`;
+		document.title = nextTitle;
+		lastAppliedTitle = nextTitle;
+	});
+
 	onMount(() => {
 		let lastPollAt = Date.now();
+		if (typeof BroadcastChannel !== 'undefined') {
+			channel = new BroadcastChannel('someplice:focus');
+			channel.onmessage = (event: MessageEvent<TimerSnapshot>) => {
+				if (!pending && isEnabled() && event.data && typeof event.data === 'object') {
+					acceptDetails(event.data);
+				}
+			};
+		}
 		const onReturn = () => {
 			if (isEnabled() && document.visibilityState === 'visible') {
 				lastPollAt = Date.now();
@@ -249,6 +378,15 @@ export function createFocusTimer(
 			window.clearInterval(poll);
 			document.removeEventListener('visibilitychange', onReturn);
 			window.removeEventListener('online', onReturn);
+			channel?.close();
+			channel = null;
+			if (
+				typeof document !== 'undefined' &&
+				baseTitle !== null &&
+				document.title === lastAppliedTitle
+			) {
+				document.title = baseTitle;
+			}
 		};
 	});
 
@@ -309,14 +447,22 @@ export function createFocusTimer(
 			return longBreakDue;
 		},
 		get breakMinutes() {
-			return longBreakDue ? preferences.longBreakMinutes : preferences.shortBreakMinutes;
+			return breakMinutes;
+		},
+		get startLabel() {
+			return startLabel;
+		},
+		get breakLabel() {
+			return breakLabel;
 		},
 		get latestToday() {
 			return latestToday;
 		},
 		refresh,
 		mutate,
+		savePreferences,
 		start,
+		adjust,
 		control,
 		acceptDetails
 	};

@@ -1,14 +1,14 @@
 import { expect, test, vi } from 'vite-plus/test';
 import { render } from 'vitest-browser-svelte';
-import type { Priority } from '#lib/trpc/types.js';
+import type { Priority } from '#lib/orpc/types.js';
 import { api, goal, intention } from '../browser-fixtures.js';
 import JourneyPage from '../../../routes/journey/+page.svelte';
 
 vi.mock('$app/navigation', () =>
 	import('../browser-fixtures.js').then(({ navigation }) => navigation)
 );
-vi.mock('#lib/trpc/client.js', () =>
-	import('../browser-fixtures.js').then(({ client }) => ({ trpc: () => client }))
+vi.mock('#lib/orpc/client.js', () =>
+	import('../browser-fixtures.js').then(({ client }) => ({ orpc: () => client }))
 );
 
 test.each([0, 1])(

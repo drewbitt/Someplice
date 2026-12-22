@@ -1,5 +1,5 @@
 <script module lang="ts">
-	import type { Goal, Intention } from '#lib/trpc/types.js';
+	import type { Goal, Intention } from '#lib/orpc/types.js';
 
 	export interface FocusPlan {
 		today: string;

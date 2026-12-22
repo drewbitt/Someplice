@@ -5,7 +5,7 @@
 	import GoalBadges from '#lib/components/today/GoalBadges.svelte';
 	import PriorityCards from '#lib/components/today/PriorityCards.svelte';
 	import Review from '#lib/components/today/review-outcomes/Review.svelte';
-	import { trpc } from '#lib/trpc/client.js';
+	import { orpc } from '#lib/orpc/client.js';
 	import {
 		dateKeyInZone,
 		dayOfWeekFromDate,
@@ -18,7 +18,7 @@
 	import { todaysIntentions } from '#lib/stores/todaysIntentions.js';
 	import { onMount } from 'svelte';
 	import { appLogger } from '#lib/utils/app-logger.js';
-	import { TRPCClientError } from '@trpc/client';
+	import { ORPCError } from '@orpc/client';
 
 	let { data }: { data: PageServerData } = $props();
 	let weekday = $derived(dayOfWeekFromDate(new Date(data.today)));
@@ -116,7 +116,7 @@
 		saving = true;
 		try {
 			if (rows.length > 0) {
-				await trpc().intentions.updateIntentions.mutate({ intentions: rows });
+				await orpc().intentions.updateIntentions({ intentions: rows });
 			}
 			todaysIntentions.current = null;
 			handleHideAdditionalIntentionsTextArea();
@@ -124,7 +124,7 @@
 			draft = '';
 		} catch (error) {
 			appLogger.error('Error saving intentions', error);
-			if (error instanceof TRPCClientError && error.data?.code === 'CONFLICT') {
+			if (error instanceof ORPCError && error.code === 'CONFLICT') {
 				saveError = error.message;
 				await refreshAll();
 				showAdditionalIntentionsTextArea = true;

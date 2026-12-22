@@ -1,5 +1,5 @@
 <script lang="ts">
-	import type { Goal } from '#lib/trpc/types.js';
+	import type { Goal } from '#lib/orpc/types.js';
 
 	let {
 		goal,

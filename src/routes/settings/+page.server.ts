@@ -17,25 +17,26 @@ export const load: PageServerLoad = async ({ locals }) => {
 	}
 	const db = getDb();
 	const now = Date.now();
-	const [timeZone, tokens, activeSessions] = await Promise.all([
+	const [timeZone, tokens, otherSessionCount] = await Promise.all([
 		getConfiguredTimeZone(db, locals.user.id),
 		listApiTokens(db, locals.user.id),
 		locals.sessionId
 			? db
 					.selectFrom('sessions')
-					.select('id')
+					.select((eb) => eb.fn.countAll<number>().as('count'))
 					.where('userId', '=', locals.user.id)
 					.where('expiresAt', '>', now)
 					.where('id', '!=', locals.sessionId)
-					.execute()
-			: Promise.resolve([])
+					.executeTakeFirstOrThrow()
+					.then((r) => Number(r.count))
+			: Promise.resolve(0)
 	]);
 	return {
 		user: locals.user,
 		authMode: locals.authMode,
 		timeZone,
 		tokens,
-		otherSessionCount: activeSessions.length,
+		otherSessionCount,
 		availableScopes: [...API_SCOPES]
 	};
 };
@@ -44,6 +45,8 @@ function formText(formData: FormData, key: string): string {
 	const value = formData.get(key);
 	return typeof value === 'string' ? value.trim() : '';
 }
+
+const VALID_EXPIRY_DAYS = new Set(['30', '90', '365']);
 
 export const actions: Actions = {
 	setTimeZone: async ({ request, locals }) => {
@@ -71,9 +74,15 @@ export const actions: Actions = {
 		if (validScopes.length === 0) {
 			return fail(400, { error: 'Select at least one API scope.' });
 		}
+		const expiryRaw = formText(formData, 'expiresInDays');
+		if (expiryRaw && !VALID_EXPIRY_DAYS.has(expiryRaw)) {
+			return fail(400, { error: 'Invalid token expiration period.' });
+		}
+		const expiresAt = expiryRaw ? Date.now() + Number(expiryRaw) * 24 * 60 * 60 * 1000 : null;
 		const created = await createApiToken(getDb(), locals.user.id, {
 			name,
-			scopes: validScopes
+			scopes: validScopes,
+			expiresAt
 		});
 		return { createdToken: created };
 	},

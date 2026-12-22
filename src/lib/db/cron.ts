@@ -94,19 +94,14 @@ export async function checkMissingOutcomes(now: Date = new Date()) {
 								.onRef('outcomes.userId', '=', 'intentions.userId')
 								.onRef('outcomes.date', '=', day)
 						)
-						.leftJoin('outcomes_intentions as link', (join) =>
-							join
-								.onRef('link.outcomeId', '=', 'outcomes.id')
-								.onRef('link.intentionId', '=', 'intentions.id')
-						)
 						.select((eb) => [
 							eb.ref('outcomes.id').$notNull().as('outcomeId'),
 							eb.ref('intentions.id').$notNull().as('intentionId')
 						])
 						.where('intentions.userId', '=', userId)
 						.where(day, '<', today)
-						.where('link.intentionId', 'is', null)
 				)
+				.onConflict((oc) => oc.doNothing())
 				.executeTakeFirst();
 
 			totalLinks += links.numInsertedOrUpdatedRows ?? 0n;

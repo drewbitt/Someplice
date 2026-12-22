@@ -1,4 +1,4 @@
-import type { Kysely } from 'kysely';
+import { sql, type Kysely } from 'kysely';
 import type { DB } from '../types/data';
 import { DEFAULT_USER_ID, type UserId } from '../types/auth';
 import { getDb } from './db';
@@ -32,35 +32,32 @@ export const deleteOrphanedOutcomes = async (
 	userId?: UserId
 ): Promise<void> => {
 	const ids = [...new Set(outcomeIds)];
-	// Keep bound parameters below SQLite's limit, including for large histories.
-	const batchSize = 900;
-	for (let offset = 0; offset < ids.length; offset += batchSize) {
-		await db
-			.deleteFrom('outcomes')
-			.where('id', 'in', ids.slice(offset, offset + batchSize))
-			.$if(userId !== undefined, (qb) => qb.where('userId', '=', userId!))
-			.where((eb) =>
-				eb.and([
-					eb.not(
-						eb.exists(
-							eb
-								.selectFrom('outcomes_intentions')
-								.select('outcomeId')
-								.whereRef('outcomes_intentions.outcomeId', '=', 'outcomes.id')
-						)
-					),
-					eb.not(
-						eb.exists(
-							eb
-								.selectFrom('outcome_verdicts')
-								.select('outcomeId')
-								.whereRef('outcome_verdicts.outcomeId', '=', 'outcomes.id')
-						)
+	if (ids.length === 0) return;
+	await db
+		.deleteFrom('outcomes')
+		.where(sql<boolean>`"id" IN (SELECT value FROM json_each(${JSON.stringify(ids)}))`)
+		.$if(userId !== undefined, (qb) => qb.where('userId', '=', userId!))
+		.where((eb) =>
+			eb.and([
+				eb.not(
+					eb.exists(
+						eb
+							.selectFrom('outcomes_intentions')
+							.select('outcomeId')
+							.whereRef('outcomes_intentions.outcomeId', '=', 'outcomes.id')
 					)
-				])
-			)
-			.execute();
-	}
+				),
+				eb.not(
+					eb.exists(
+						eb
+							.selectFrom('outcome_verdicts')
+							.select('outcomeId')
+							.whereRef('outcome_verdicts.outcomeId', '=', 'outcomes.id')
+					)
+				)
+			])
+		)
+		.execute();
 };
 
 export const isValidTimeZone = (timeZone: string): boolean => {
@@ -166,11 +163,17 @@ export const getConfiguredTimeZone = async (
 	userId: UserId = DEFAULT_USER_ID
 ): Promise<string> => (await resolveTimeZone(db, userId)).timeZone;
 
-/** node:sqlite throws plain Errors for constraint violations — detect the unique kind. */
-export const isUniqueViolation = (error: unknown): boolean =>
-	error instanceof Error &&
-	(error.message.includes('UNIQUE constraint failed') ||
-		(error as { errcode?: number }).errcode === 2067);
+/** node:sqlite throws plain Errors for constraint violations — detect unique/PK kinds. */
+export const isUniqueViolation = (error: unknown): boolean => {
+	if (!(error instanceof Error)) return false;
+	const errcode = (error as { errcode?: number }).errcode;
+	return (
+		errcode === 2067 ||
+		errcode === 1555 ||
+		error.message.includes('UNIQUE constraint failed') ||
+		error.message.includes('PRIMARY KEY constraint failed')
+	);
+};
 
 /** Wall-clock "now" in the user's configured zone (fake-Z Date convention). */
 export const configuredZoneNow = async (

@@ -246,7 +246,7 @@ test('intention text activates with mouse and keyboard, and row reordering persi
 	await firstRow.press('Enter');
 	await expect(first).toBeDisabled();
 	const reordered = page.waitForResponse((response) =>
-		response.url().includes('/api/trpc/intentions.reorder')
+		response.url().includes('/api/rpc/intentions/reorder')
 	);
 	await firstRow.press('ArrowUp');
 	expect((await reordered).ok()).toBe(true);
@@ -379,7 +379,7 @@ test('failed goal saves preserve the draft for retry or cancellation', async ({
 	await title.fill('Draft preserved after failure');
 	await description.fill('Unsaved description');
 
-	await page.route('**/api/trpc/goals.edit*', (route) => route.abort('failed'));
+	await page.route('**/api/rpc/goals/edit*', (route) => route.abort('failed'));
 	await page.getByRole('button', { name: 'Save', exact: true }).click();
 	await expect(page.locator('.alert-error')).toBeVisible();
 	await expect(page.getByRole('button', { name: 'Cancel', exact: true })).toBeVisible();
@@ -392,14 +392,14 @@ test('failed goal saves preserve the draft for retry or cancellation', async ({
 	await title.fill('Retry persisted');
 	await description.fill('Retry description');
 	const failedRetry = page.waitForEvent('requestfailed', {
-		predicate: (request) => request.url().includes('/api/trpc/goals.edit')
+		predicate: (request) => request.url().includes('/api/rpc/goals/edit')
 	});
 	await page.getByRole('button', { name: 'Save', exact: true }).click();
 	await failedRetry;
 	await expect(title).toHaveValue('Retry persisted');
 	await expect(page.getByRole('button', { name: 'Cancel', exact: true })).toBeVisible();
 
-	await page.unroute('**/api/trpc/goals.edit*');
+	await page.unroute('**/api/rpc/goals/edit*');
 	await page.getByRole('button', { name: 'Save', exact: true }).click();
 	await expect(page.getByRole('button', { name: 'Edit', exact: true })).toBeVisible();
 	await expect(page.locator('.goal-box-title').last()).toHaveText('Retry persisted');
@@ -438,11 +438,11 @@ test.describe('Goals reordering', () => {
 			await page.keyboard.press('Space');
 		};
 
-		await page.route('**/api/trpc/goals.reorder*', (route) => route.abort('failed'));
+		await page.route('**/api/rpc/goals/reorder*', (route) => route.abort('failed'));
 		await moveFirstGoal();
 		await expect(page.locator('.alert-error')).toBeVisible();
 		await expect(titles).toHaveText(['Read', 'Write']);
-		await page.unroute('**/api/trpc/goals.reorder*');
+		await page.unroute('**/api/rpc/goals/reorder*');
 
 		await moveFirstGoal();
 		await expect(titles).toHaveText(['Write', 'Read fiction']);
@@ -594,11 +594,7 @@ test('Journey refreshes server and paginated days without duplicating milestones
 	function refreshKind(url: string) {
 		const path = new URL(url).pathname;
 		if (path === '/journey/__data.json') return 'window';
-		if (
-			path.startsWith('/api/trpc/') &&
-			path.slice('/api/trpc/'.length).split(',').includes('journey.day')
-		)
-			return 'day';
+		if (path === '/api/rpc/journey/day') return 'day';
 	}
 
 	const refreshes: string[] = [];
@@ -649,7 +645,7 @@ test('failed additional intention saves retry the corrected draft without rewrit
 	allowExpectedErrors
 }) => {
 	allowExpectedErrors(/^console\.error:/);
-	allowExpectedErrors(/^http 500:.*intentions\.updateIntentions/);
+	allowExpectedErrors(/^http 500:.*intentions\/updateIntentions/);
 	const db = openTestDb();
 	const timestamp = new Date().toISOString();
 	try {
@@ -672,13 +668,13 @@ test('failed additional intention saves retry the corrected draft without rewrit
 	await page.getByRole('button', { name: /^Add more \w+ intentions$/ }).click();
 	const editor = page.getByRole('textbox', { name: 'Daily intentions' });
 	await editor.fill('1) Stale draft');
-	await page.route('**/api/trpc/intentions.updateIntentions*', (route) =>
+	await page.route('**/api/rpc/intentions/updateIntentions*', (route) =>
 		route.fulfill({ status: 500, body: 'offline' })
 	);
 	await page.getByRole('button', { name: /^Set \w+ intentions$/ }).click();
 	await expect(page.getByText('Error saving intentions', { exact: true })).toBeVisible();
 	await editor.fill('1) Corrected draft');
-	await page.unroute('**/api/trpc/intentions.updateIntentions*');
+	await page.unroute('**/api/rpc/intentions/updateIntentions*');
 	await page.getByRole('button', { name: /^Set \w+ intentions$/ }).click();
 	await expect(editor).not.toBeVisible();
 	const saved = openTestDb();
@@ -720,12 +716,12 @@ test('controlled worker serves assets offline but never dynamic pages, data or A
 		expect(cached.length).toBeGreaterThan(0);
 		expect(cached.some((path) => path.startsWith('/_app/immutable/'))).toBe(true);
 		expect(cached).not.toContain('/today');
-		expect(cached.some((path) => path.startsWith('/api/trpc'))).toBe(false);
+		expect(cached.some((path) => path.startsWith('/api/rpc'))).toBe(false);
 		const script = cached.find(
 			(path) => path.startsWith('/_app/immutable/') && path.endsWith('.js')
 		);
 		expect(script).toBeDefined();
-		const dynamicPaths = ['/today', '/today/__data.json', '/api/trpc/settings.getTimeZone'];
+		const dynamicPaths = ['/today', '/today/__data.json', '/api/rpc/settings/getTimeZone'];
 		const statuses = await page.evaluate(
 			async (paths) =>
 				Promise.all(paths.map(async (path) => (await fetch(path, { cache: 'no-store' })).status)),
@@ -857,7 +853,7 @@ test('NotDones is server rendered and hydrates persisted skips without a client 
 	const historyRequests: string[] = [];
 	const hydrationErrors: string[] = [];
 	page.on('request', (request) => {
-		if (/\/api\/trpc\/[^?]*intentions\.list(?:,|\?|$)/.test(request.url()))
+		if (/\/api\/rpc\/intentions\/list(?:\?|$)/.test(request.url()))
 			historyRequests.push(request.url());
 	});
 	page.on('console', (message) => {

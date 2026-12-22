@@ -3,14 +3,14 @@ import { render } from 'vitest-browser-svelte';
 import { api, goal, intention } from '../browser-fixtures.js';
 import ReviewGoalBox from './review-outcomes/ReviewGoalBox.svelte';
 import GoalsPage from '../../../routes/goals/+page.svelte';
-import { TRPCClientError } from '@trpc/client';
+import { ORPCError } from '@orpc/client';
 import { userEvent } from 'vite-plus/test/browser';
 
 vi.mock('$app/navigation', () =>
 	import('../browser-fixtures.js').then(({ navigation }) => navigation)
 );
-vi.mock('#lib/trpc/client.js', () =>
-	import('../browser-fixtures.js').then(({ client }) => ({ trpc: () => client }))
+vi.mock('#lib/orpc/client.js', () =>
+	import('../browser-fixtures.js').then(({ client }) => ({ orpc: () => client }))
 );
 
 test('New Goal focuses an empty draft and Cancel or Escape never creates a goal', async () => {
@@ -206,15 +206,7 @@ test('goal conflicts resync using the error code, not message text', async () =>
 	const screen = await render(GoalsPage, {
 		data: { goals: [goal], inactiveGoals: [], priorities: [] }
 	});
-	api.editGoals.mockRejectedValueOnce(
-		TRPCClientError.from({
-			error: {
-				code: -32009,
-				message: 'Changed elsewhere',
-				data: { code: 'CONFLICT', httpStatus: 409 }
-			}
-		})
-	);
+	api.editGoals.mockRejectedValueOnce(new ORPCError('CONFLICT', { message: 'Changed elsewhere' }));
 	await screen.getByRole('button', { name: 'Edit', exact: true }).click();
 	await screen.getByRole('textbox', { name: 'Goal title' }).fill('Changed title');
 	await screen.getByRole('button', { name: 'Save', exact: true }).click();

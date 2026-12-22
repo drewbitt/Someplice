@@ -1,7 +1,7 @@
 <script lang="ts">
 	import { refreshAll } from '$app/navigation';
-	import { trpc } from '#lib/trpc/client.js';
-	import type { Goal, Priority } from '#lib/trpc/types.js';
+	import { orpc } from '#lib/orpc/client.js';
+	import type { Goal, Priority } from '#lib/orpc/types.js';
 	import { appLogger } from '#lib/utils/app-logger.js';
 
 	let {
@@ -54,7 +54,7 @@
 		if (!text.trim()) return;
 		try {
 			if (goal.id) {
-				await trpc().priorities.upsert.mutate({
+				await orpc().priorities.upsert({
 					goalId: goal.id,
 					text: text.trim(),
 					description: description || null,
@@ -72,7 +72,7 @@
 	const handleClear = async () => {
 		if (!goal.id) return;
 		try {
-			await trpc().priorities.clear.mutate({ goalId: goal.id });
+			await orpc().priorities.clear({ goalId: goal.id });
 			showModal = false;
 			if (onSaved) await onSaved();
 			else await refreshAll();
@@ -84,7 +84,7 @@
 	const handleComplete = async () => {
 		if (!priority?.id) return;
 		try {
-			await trpc().priorities.complete.mutate({
+			await orpc().priorities.complete({
 				id: priority.id,
 				reflection: reflection || null
 			});
