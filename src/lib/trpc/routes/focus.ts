@@ -2,7 +2,12 @@ import { TRPCError } from '@trpc/server';
 import { sql, type Kysely } from 'kysely';
 import { z } from 'zod';
 import { getDb } from '#lib/db/db.js';
-import { getConfiguredTimeZone, getSetting, isUniqueViolation } from '#lib/db/queries.js';
+import {
+	getConfiguredTimeZone,
+	getUserSetting,
+	isUniqueViolation,
+	setUserSetting
+} from '#lib/db/queries.js';
 import {
 	elapsedSeconds,
 	FOCUS_DEFAULTS,
@@ -13,10 +18,11 @@ import {
 } from '#lib/focus.js';
 import { dateKeyInZone } from '#lib/utils/index.js';
 import type { DB } from '#lib/types/data.js';
-import { procedure, t } from '../t.js';
+import type { UserId } from '#lib/types/auth.js';
+import { authedProcedure, t } from '../t.js';
 
 const minutes = z.number().int().min(1).max(MAX_FOCUS_MINUTES);
-const TimerPreferences = z.object({
+export const TimerPreferences = z.object({
 	workMinutes: minutes.default(FOCUS_DEFAULTS.workMinutes),
 	hourglassMinutes: minutes.default(FOCUS_DEFAULTS.hourglassMinutes),
 	shortBreakMinutes: minutes.default(FOCUS_DEFAULTS.shortBreakMinutes),
@@ -36,13 +42,26 @@ const StartTimer = z.object({
 	preferences: TimerPreferences
 });
 
-// Reconcile at the original deadline, not the time the browser woke up.
-// The conditional update and single row make repeated expiry checks harmless.
-async function reconcile(db: Kysely<DB>, now: number) {
+const focusSessionColumns = [
+	'id',
+	'kind',
+	'status',
+	'day',
+	'intentionId',
+	'intentionText',
+	'plannedSeconds',
+	'elapsedSeconds',
+	'startedAt',
+	'lastStartedAt',
+	'endedAt',
+	'revision'
+] as const;
+
+export async function reconcileFocusSession(db: Kysely<DB>, userId: UserId, now: number) {
 	const active = await db
 		.selectFrom('focus_sessions')
-		.selectAll()
-		// Match the partial index predicate so SQLite can use it for an idle lookup.
+		.select(focusSessionColumns)
+		.where('userId', '=', userId)
 		.where(sql<boolean>`status IN ('running', 'paused')`)
 		.executeTakeFirst();
 	if (active?.status !== 'running' || elapsedSeconds(active, now) < active.plannedSeconds) {
@@ -58,28 +77,31 @@ async function reconcile(db: Kysely<DB>, now: number) {
 			revision: active.revision + 1
 		})
 		.where('id', '=', active.id)
+		.where('userId', '=', userId)
 		.where('revision', '=', active.revision)
 		.execute();
 	return null;
 }
 
-async function timerActivity(db: Kysely<DB>, now: number) {
-	const active = await reconcile(db, now);
+async function timerActivity(db: Kysely<DB>, userId: UserId, now: number) {
+	const active = await reconcileFocusSession(db, userId, now);
 	const latest = await db
 		.selectFrom('focus_sessions')
-		.selectAll()
+		.select(focusSessionColumns)
+		.where('userId', '=', userId)
 		.orderBy('startedAt', 'desc')
 		.orderBy(sql`rowid`, 'desc')
 		.executeTakeFirst();
 	return { now, active, latest: latest ?? null };
 }
 
-async function snapshot(db: Kysely<DB>, now: number) {
-	const activity = await timerActivity(db, now);
-	const day = dateKeyInZone(await getConfiguredTimeZone(db), new Date(now));
+async function snapshot(db: Kysely<DB>, userId: UserId, now: number) {
+	const activity = await timerActivity(db, userId, now);
+	const day = dateKeyInZone(await getConfiguredTimeZone(db, userId), new Date(now));
 	const recent = await db
 		.selectFrom('focus_sessions')
-		.selectAll()
+		.select(focusSessionColumns)
+		.where('userId', '=', userId)
 		.where('day', '=', day)
 		.where('status', 'in', ['completed', 'cancelled'])
 		.orderBy('startedAt', 'desc')
@@ -93,6 +115,7 @@ async function snapshot(db: Kysely<DB>, now: number) {
 			sql<number>`SUM(CASE WHEN kind = 'pomodoro' THEN 1 ELSE 0 END)`.as('pomodoros'),
 			sql<number>`SUM(elapsedSeconds)`.as('seconds')
 		])
+		.where('userId', '=', userId)
 		.where('day', '=', day)
 		.where('status', '=', 'completed')
 		.where('kind', '!=', 'break')
@@ -117,11 +140,12 @@ async function snapshot(db: Kysely<DB>, now: number) {
 			'goals.color as goalColor',
 			'goals.active'
 		])
+		.where('intentions.userId', '=', userId)
 		.where(sql`DATE(intentions.date)`, '=', day)
 		.orderBy('intentions.orderNumber')
 		.execute();
 	let preferences = TimerPreferences.parse({});
-	const stored = await getSetting(db, 'timer.preferences');
+	const stored = await getUserSetting(db, userId, 'timer.preferences');
 	if (stored) {
 		try {
 			preferences = TimerPreferences.parse(JSON.parse(stored));
@@ -156,31 +180,33 @@ const conflict = () =>
 	});
 
 export const focus = t.router({
-	activity: procedure.query(() =>
+	activity: authedProcedure.query(({ ctx }) =>
 		getDb()
 			.transaction()
-			.execute((db) => timerActivity(db, Date.now()))
+			.execute((db) => timerActivity(db, ctx.user.id, Date.now()))
 	),
-	state: procedure.query(() =>
+	state: authedProcedure.query(({ ctx }) =>
 		getDb()
 			.transaction()
-			.execute((db) => snapshot(db, Date.now()))
+			.execute((db) => snapshot(db, ctx.user.id, Date.now()))
 	),
-	start: procedure.input(StartTimer).mutation(async ({ input }) => {
+	start: authedProcedure.input(StartTimer).mutation(async ({ ctx, input }) => {
+		const userId = ctx.user.id;
 		try {
 			return await getDb()
 				.transaction()
 				.execute(async (db) => {
 					const now = Date.now();
-					const active = await reconcile(db, now);
+					const active = await reconcileFocusSession(db, userId, now);
 					const existing = await db
 						.selectFrom('focus_sessions')
 						.select('id')
 						.where('id', '=', input.id)
+						.where('userId', '=', userId)
 						.executeTakeFirst();
-					if (existing) return snapshot(db, now); // retry after a lost response
+					if (existing) return snapshot(db, userId, now);
 					if (active) throw conflict();
-					const day = dateKeyInZone(await getConfiguredTimeZone(db), new Date(now));
+					const day = dateKeyInZone(await getConfiguredTimeZone(db, userId), new Date(now));
 					let intentionText: string | null = null;
 					if (input.kind !== 'break' && input.intentionId !== null) {
 						const intention = await db
@@ -188,6 +214,7 @@ export const focus = t.router({
 							.innerJoin('goals', 'goals.id', 'intentions.goalId')
 							.select('intentions.text')
 							.where('intentions.id', '=', input.intentionId)
+							.where('intentions.userId', '=', userId)
 							.where('intentions.status', '=', 'pending')
 							.where('goals.active', '=', 1)
 							.where(sql`DATE(intentions.date)`, '=', day)
@@ -203,6 +230,7 @@ export const focus = t.router({
 						.insertInto('focus_sessions')
 						.values({
 							id: input.id,
+							userId,
 							kind: input.kind,
 							status: 'running',
 							day,
@@ -214,21 +242,15 @@ export const focus = t.router({
 							endedAt: null
 						})
 						.execute();
-					await db
-						.insertInto('settings')
-						.values({ key: 'timer.preferences', value: JSON.stringify(input.preferences) })
-						.onConflict((oc) =>
-							oc.column('key').doUpdateSet({ value: JSON.stringify(input.preferences) })
-						)
-						.execute();
-					return snapshot(db, now);
+					await setUserSetting(db, userId, 'timer.preferences', JSON.stringify(input.preferences));
+					return snapshot(db, userId, now);
 				});
 		} catch (error) {
 			if (isUniqueViolation(error)) throw conflict();
 			throw error;
 		}
 	}),
-	assign: procedure
+	assign: authedProcedure
 		.input(
 			z.object({
 				id: z.uuid(),
@@ -236,16 +258,18 @@ export const focus = t.router({
 				intentionId: z.number().int().positive().nullable()
 			})
 		)
-		.mutation(({ input }) =>
-			getDb()
+		.mutation(({ ctx, input }) => {
+			const userId = ctx.user.id;
+			return getDb()
 				.transaction()
 				.execute(async (db) => {
 					const now = Date.now();
-					await reconcile(db, now);
+					await reconcileFocusSession(db, userId, now);
 					const session = await db
 						.selectFrom('focus_sessions')
-						.selectAll()
+						.select(focusSessionColumns)
 						.where('id', '=', input.id)
+						.where('userId', '=', userId)
 						.executeTakeFirst();
 					if (!session || session.status !== 'completed' || session.kind === 'break') {
 						throw new TRPCError({
@@ -257,7 +281,7 @@ export const focus = t.router({
 						session.intentionId === input.intentionId &&
 						(input.intentionId !== null || session.intentionText === null)
 					) {
-						return snapshot(db, now);
+						return snapshot(db, userId, now);
 					}
 					if (session.revision !== input.revision) {
 						throw new TRPCError({
@@ -271,6 +295,7 @@ export const focus = t.router({
 							.selectFrom('intentions')
 							.select('text')
 							.where('id', '=', input.intentionId)
+							.where('userId', '=', userId)
 							.where(sql`DATE(date)`, '=', session.day)
 							.executeTakeFirst();
 						if (!intention) {
@@ -285,11 +310,12 @@ export const focus = t.router({
 						.updateTable('focus_sessions')
 						.set({ intentionId: input.intentionId, intentionText, revision: session.revision + 1 })
 						.where('id', '=', session.id)
+						.where('userId', '=', userId)
 						.execute();
-					return snapshot(db, now);
-				})
-		),
-	control: procedure
+					return snapshot(db, userId, now);
+				});
+		}),
+	control: authedProcedure
 		.input(
 			z.object({
 				id: z.uuid(),
@@ -297,20 +323,21 @@ export const focus = t.router({
 				action: z.enum(['pause', 'resume', 'stop', 'cancel'])
 			})
 		)
-		.mutation(({ input }) =>
-			getDb()
+		.mutation(({ ctx, input }) => {
+			const userId = ctx.user.id;
+			return getDb()
 				.transaction()
 				.execute(async (db) => {
 					const now = Date.now();
-					await reconcile(db, now);
+					await reconcileFocusSession(db, userId, now);
 					const session = await db
 						.selectFrom('focus_sessions')
-						.selectAll()
+						.select(focusSessionColumns)
 						.where('id', '=', input.id)
+						.where('userId', '=', userId)
 						.executeTakeFirstOrThrow();
-					// A retry cannot affect a later session, nor duplicate recorded time.
 					if (session.status === 'completed' || session.status === 'cancelled')
-						return snapshot(db, now);
+						return snapshot(db, userId, now);
 					if (session.revision !== input.revision) throw conflict();
 					const elapsed = Math.floor(elapsedSeconds(session, now));
 					const revision = session.revision + 1;
@@ -323,12 +350,14 @@ export const focus = t.router({
 							.updateTable('focus_sessions')
 							.set({ status: 'paused', elapsedSeconds: elapsed, lastStartedAt: null, revision })
 							.where('id', '=', session.id)
+							.where('userId', '=', userId)
 							.execute();
 					} else if (input.action === 'resume' && session.status === 'paused') {
 						await db
 							.updateTable('focus_sessions')
 							.set({ status: 'running', lastStartedAt: now, revision })
 							.where('id', '=', session.id)
+							.where('userId', '=', userId)
 							.execute();
 					} else if (
 						(input.action === 'stop' && session.kind === 'hourglass') ||
@@ -344,6 +373,7 @@ export const focus = t.router({
 								revision
 							})
 							.where('id', '=', session.id)
+							.where('userId', '=', userId)
 							.execute();
 					} else {
 						throw new TRPCError({
@@ -351,7 +381,7 @@ export const focus = t.router({
 							message: 'That action is not available for this timer.'
 						});
 					}
-					return snapshot(db, now);
-				})
-		)
+					return snapshot(db, userId, now);
+				});
+		})
 });

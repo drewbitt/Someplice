@@ -1,5 +1,7 @@
 import { createDb, getDb, setDb } from '#lib/db/db.js';
 import { runMigrations } from '#lib/db/migrate-to-latest.js';
+import { seedTestUser, testContext } from '#lib/server/auth/test-helpers.js';
+import { DEFAULT_USER_ID } from '#lib/types/auth.js';
 import type { DB } from '#lib/types/data.js';
 import type { Kysely } from 'kysely';
 import { afterEach, beforeEach, describe, expect, it } from 'vite-plus/test';
@@ -21,12 +23,13 @@ const TEST_GOAL: GoalInput = {
 describe('goals', () => {
 	let db: Kysely<DB>;
 	const createCaller = createCallerFactory(router);
-	const caller = createCaller({});
+	const caller = createCaller(testContext());
 
 	beforeEach(async () => {
 		setDb(createDb(':memory:'));
 		db = getDb();
 		await runMigrations(db);
+		await seedTestUser(db);
 	});
 
 	afterEach(async () => {
@@ -112,7 +115,7 @@ describe('goals', () => {
 		const { id } = await caller.goals.add(TEST_GOAL);
 		const outcome = await db
 			.insertInto('outcomes')
-			.values({ date: '2026-10-01', reviewed: 1 })
+			.values({ userId: DEFAULT_USER_ID, date: '2026-10-01', reviewed: 1 })
 			.returning('id')
 			.executeTakeFirstOrThrow();
 		await db
@@ -251,7 +254,7 @@ describe('goals', () => {
 		const legacy = { title: 'x'.repeat(130), description: 'd'.repeat(600), color: 'red' };
 		const [{ id }] = await db
 			.insertInto('goals')
-			.values({ ...legacy, active: 1, orderNumber: 1 })
+			.values({ ...legacy, userId: DEFAULT_USER_ID, active: 1, orderNumber: 1 })
 			.returning('id')
 			.execute();
 		await caller.goals.updateGoals({

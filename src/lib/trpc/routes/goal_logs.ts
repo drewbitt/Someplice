@@ -1,5 +1,5 @@
 import { logger } from '#lib/trpc/middleware/logger.js';
-import { procedure, t } from '#lib/trpc/t.js';
+import { authedProcedure, t } from '#lib/trpc/t.js';
 import { getDb } from '#lib/db/db.js';
 import { z } from 'zod';
 
@@ -13,20 +13,17 @@ export const GoalLogSchema = z.object({
 
 export const goal_logs = t.router({
 	/**
-	 * Get all goal logs for a goal.
-	 * @param input - The goal ID.
-	 * @returns An array of `GoalLog` objects.
-	 * @throws {NoResultError} If could not find any goal logs for the goal.
+	 * Get all goal logs for a goal owned by the current user.
 	 */
-	getAllForGoal: procedure
+	getAllForGoal: authedProcedure
 		.use(logger)
 		.input(z.number())
-		.query(async ({ input }) => {
-			// Check if goal exists and throw error if not
+		.query(async ({ ctx, input }) => {
 			await getDb()
 				.selectFrom('goals')
 				.select(['id'])
 				.where('id', '=', input)
+				.where('userId', '=', ctx.user.id)
 				.executeTakeFirstOrThrow();
 
 			return await getDb()
@@ -36,10 +33,20 @@ export const goal_logs = t.router({
 				.execute();
 		}),
 	/**
-	 * Get all goal logs.
-	 * @returns An array of `GoalLog` objects.
+	 * Get all goal logs for the current user's goals.
 	 */
-	getAll: procedure.use(logger).query(async () => {
-		return await getDb().selectFrom('goal_logs').selectAll().execute();
+	getAll: authedProcedure.use(logger).query(async ({ ctx }) => {
+		return await getDb()
+			.selectFrom('goal_logs')
+			.innerJoin('goals', 'goals.id', 'goal_logs.goalId')
+			.select([
+				'goal_logs.id',
+				'goal_logs.goalId',
+				'goal_logs.orderNumber',
+				'goal_logs.type',
+				'goal_logs.date'
+			])
+			.where('goals.userId', '=', ctx.user.id)
+			.execute();
 	})
 });

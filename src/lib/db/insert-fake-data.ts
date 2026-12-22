@@ -5,6 +5,8 @@
 import { faker } from '@faker-js/faker';
 import { getDb } from './db.ts';
 import { dbLogger } from '../utils/logger.ts';
+import { DEFAULT_USER_ID } from '../types/auth.ts';
+import { ensureDefaultUser } from '../server/auth/session.ts';
 
 const db = getDb();
 
@@ -56,6 +58,7 @@ const customDateMath = (i: number) => {
 };
 
 async function insertFakeData() {
+	await ensureDefaultUser(db);
 	// Initialize incremental counters
 	let activeCount = 1;
 
@@ -64,6 +67,7 @@ async function insertFakeData() {
 		if (faker.number.int({ min: 0, max: 1 })) {
 			// active goal
 			return {
+				userId: DEFAULT_USER_ID,
 				active: 1,
 				orderNumber: activeCount++,
 				title: faker.lorem.sentence(),
@@ -73,6 +77,7 @@ async function insertFakeData() {
 		} else {
 			// inactive goal
 			return {
+				userId: DEFAULT_USER_ID,
 				active: 0,
 				orderNumber: 0,
 				title: faker.lorem.sentence(),
@@ -84,6 +89,7 @@ async function insertFakeData() {
 
 	// Generate fake intentions
 	const intentions = Array.from({ length: 50 }, (_, i) => ({
+		userId: DEFAULT_USER_ID,
 		orderNumber: i + 1,
 		status: faker.number.int({ min: 0, max: 1 }) === 1 ? ('done' as const) : ('pending' as const),
 		text: faker.lorem.sentence({ min: 2, max: 10 }),
@@ -95,6 +101,7 @@ async function insertFakeData() {
 	// Generate fake outcomes. Outcome i is dated 20-i days ago (20 days ago down to yesterday).
 	const outcomes = Array.from({ length: 20 }, (_, i) => ({
 		id: i + 1,
+		userId: DEFAULT_USER_ID,
 		reviewed: faker.number.int({ min: 0, max: 1 }),
 		date: new Date(Date.now() - (20 - i) * dayMs).toISOString().slice(0, 10)
 	}));
@@ -134,12 +141,12 @@ async function insertFakeData() {
 	});
 
 	// Combine all inserts into single transaction
-	await db.transaction().execute(async (db) => {
-		await db.insertInto('goals').values(goals).execute();
-		await db.insertInto('intentions').values(intentions).execute();
-		await db.insertInto('outcomes').values(outcomes).execute();
-		await db.insertInto('outcomes_intentions').values(outcomesIntentions).execute();
-		await db.insertInto('goal_logs').values(goal_logs).execute();
+	await db.transaction().execute(async (trx) => {
+		await trx.insertInto('goals').values(goals).execute();
+		await trx.insertInto('intentions').values(intentions).execute();
+		await trx.insertInto('outcomes').values(outcomes).execute();
+		await trx.insertInto('outcomes_intentions').values(outcomesIntentions).execute();
+		await trx.insertInto('goal_logs').values(goal_logs).execute();
 	});
 	dbLogger.info(
 		`Inserted ${numberOfGoals} goals, 50 intentions, 20 outcomes, 40 outcomes_intentions, and ${numberOfGoals} start dates.`

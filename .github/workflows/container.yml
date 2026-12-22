@@ -56,7 +56,8 @@ jobs:
           annotations: ${{ inputs.annotations }}
           provenance: ${{ inputs.image != '' && 'mode=max' || 'false' }}
           sbom: ${{ inputs.image != '' }}
-          cache-from: type=gha,scope=${{ env.DOCKER_PLATFORM }}
+          # Release builds bypass the build cache so apk upgrade pulls fresh Alpine security fixes.
+          cache-from: ${{ inputs.image == '' && format('type=gha,scope={0}', env.DOCKER_PLATFORM) || '' }}
           # Only master pushes warm the shared build cache.
           cache-to: ${{ github.event_name == 'push' && format('type=gha,scope={0},mode=max', env.DOCKER_PLATFORM) || '' }}
 

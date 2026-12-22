@@ -2,7 +2,11 @@ import assert from 'node:assert/strict';
 import { DatabaseSync } from 'node:sqlite';
 
 assert.equal(process.getuid?.(), 1000);
-assert.ok(Number(process.versions.node.split('.')[0]) >= 26);
+const [nodeMajor, nodeMinor, nodePatch] = process.versions.node.split('.').map(Number);
+assert.ok(
+	nodeMajor > 26 || (nodeMajor === 26 && (nodeMinor > 15 || (nodeMinor === 15 && nodePatch >= 1))),
+	`Expected Node >= 26.15.1, got ${process.versions.node}`
+);
 assert.match(
 	new Intl.DateTimeFormat('en-US', {
 		timeZone: 'America/New_York',
@@ -23,7 +27,7 @@ assert.deepEqual(
 		.prepare('SELECT name FROM kysely_migration ORDER BY name')
 		.all()
 		.map((row) => row.name),
-	['001_initial', '002_focus_sessions', '003_focus_started_at_index']
+	['001_initial', '002_focus_sessions', '003_focus_started_at_index', '004_multi_user']
 );
 
 if (process.argv[2] === 'seed') {
@@ -50,6 +54,9 @@ if (process.argv[2] === 'seed') {
 		100_000
 	);
 
+	db.prepare(
+		"INSERT OR IGNORE INTO users (id, username, displayName, role, createdAt) VALUES ('default', 'default', 'Default User', 'admin', '2026-01-01T00:00:00.000Z')"
+	).run();
 	db.prepare('INSERT INTO goals (active, orderNumber, title, color) VALUES (1, 1, ?, ?)').run(
 		'container-persistence-marker',
 		'#ffffff'

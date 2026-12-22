@@ -55,7 +55,16 @@ export function resetTestDb() {
 	const db = openTestDb();
 	try {
 		db.exec(
-			'DELETE FROM focus_sessions; DELETE FROM goals; DELETE FROM outcomes; DELETE FROM settings;'
+			`DELETE FROM focus_sessions;
+			 DELETE FROM goals;
+			 DELETE FROM outcomes;
+			 DELETE FROM settings;
+			 DELETE FROM user_settings;
+			 DELETE FROM api_tokens;
+			 DELETE FROM sessions;
+			 DELETE FROM oauth_accounts;
+			 INSERT OR IGNORE INTO users (id, username, displayName, role, createdAt)
+			 VALUES ('default', 'default', 'Default User', 'admin', '2026-01-01T00:00:00.000Z');`
 		);
 	} finally {
 		db.close();

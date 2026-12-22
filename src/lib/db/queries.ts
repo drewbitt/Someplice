@@ -1,5 +1,6 @@
 import type { Kysely } from 'kysely';
 import type { DB } from '../types/data';
+import { DEFAULT_USER_ID, type UserId } from '../types/auth';
 import { getDb } from './db';
 import { wallClockInZone } from '../utils';
 import { dbLogger } from '../utils/logger';
@@ -13,21 +14,22 @@ export const linkIntentionToOutcome = async (
 	outcomeId: number,
 	intentionId: number
 ): Promise<boolean> => {
-	const rows = await db
+	const row = await db
 		.insertInto('outcomes_intentions')
 		.values({ outcomeId, intentionId })
 		.onConflict((oc) => oc.doNothing())
-		.returningAll()
-		.execute();
-	return rows.length > 0;
+		.returning('outcomeId')
+		.executeTakeFirst();
+	return row !== undefined;
 };
 
 /**
- * Delete any of the given outcomes that no longer have intentions or verdicts linked.
+ * Delete any of the given outcomes (owned by `userId`) that no longer have intentions or verdicts linked.
  */
 export const deleteOrphanedOutcomes = async (
 	db: Kysely<DB>,
-	outcomeIds: number[]
+	outcomeIds: number[],
+	userId?: UserId
 ): Promise<void> => {
 	const ids = [...new Set(outcomeIds)];
 	// Keep bound parameters below SQLite's limit, including for large histories.
@@ -36,6 +38,7 @@ export const deleteOrphanedOutcomes = async (
 		await db
 			.deleteFrom('outcomes')
 			.where('id', 'in', ids.slice(offset, offset + batchSize))
+			.$if(userId !== undefined, (qb) => qb.where('userId', '=', userId!))
 			.where((eb) =>
 				eb.and([
 					eb.not(
@@ -86,44 +89,82 @@ export const setSetting = async (db: Kysely<DB>, key: string, value: string): Pr
 		.execute();
 };
 
-/** Write-once insert: keeps the existing row on conflict. */
-export const setSettingIfAbsent = async (
+export const getUserSetting = async (
 	db: Kysely<DB>,
+	userId: UserId,
+	key: string
+): Promise<string | null> => {
+	const row = await db
+		.selectFrom('user_settings')
+		.select('value')
+		.where('userId', '=', userId)
+		.where('key', '=', key)
+		.executeTakeFirst();
+	return row?.value ?? null;
+};
+
+export const setUserSetting = async (
+	db: Kysely<DB>,
+	userId: UserId,
 	key: string,
 	value: string
 ): Promise<void> => {
 	await db
-		.insertInto('settings')
-		.values({ key, value })
-		.onConflict((oc) => oc.column('key').doNothing())
+		.insertInto('user_settings')
+		.values({ userId, key, value })
+		.onConflict((oc) => oc.columns(['userId', 'key']).doUpdateSet({ value }))
+		.execute();
+};
+
+/** Write-once per-user setting insert: keeps the existing row on conflict. */
+export const setUserSettingIfAbsent = async (
+	db: Kysely<DB>,
+	userId: UserId,
+	key: string,
+	value: string
+): Promise<void> => {
+	await db
+		.insertInto('user_settings')
+		.values({ userId, key, value })
+		.onConflict((oc) => oc.columns(['userId', 'key']).doNothing())
 		.execute();
 };
 
 /**
- * The single timezone every day boundary uses, server and client alike:
- * the stored `timezone` setting (written once from the browser's
+ * The timezone every day boundary uses for a user, server and client alike:
+ * the stored per-user `timezone` setting (written once from the browser's
  * `Intl.DateTimeFormat().resolvedOptions().timeZone`, changeable via the
  * settings API), then the `SOMEPLICE_TIMEZONE` env var for headless
  * operators, then UTC. `TZ` is deliberately NOT read — it is exactly the
  * server-vs-browser mismatch this setting replaces.
  */
-export async function resolveTimeZone(db: Kysely<DB> = getDb()) {
-	const stored = await getSetting(db, 'timezone');
+export function defaultTimeZone(): string {
+	const envZone = process.env.SOMEPLICE_TIMEZONE;
+	if (envZone && isValidTimeZone(envZone)) {
+		return envZone;
+	}
+	if (envZone) dbLogger.error(`SOMEPLICE_TIMEZONE is not a valid IANA zone: ${envZone}; using UTC`);
+	return 'UTC';
+}
+
+export async function resolveTimeZone(db: Kysely<DB> = getDb(), userId: UserId = DEFAULT_USER_ID) {
+	const stored = await getUserSetting(db, userId, 'timezone');
 	if (stored !== null) {
 		if (isValidTimeZone(stored)) return { timeZone: stored, needsBrowserTimeZone: false };
-		dbLogger.error(`settings.timezone holds an invalid IANA zone: ${stored}; using UTC`);
+		dbLogger.error(`user_settings.timezone holds an invalid IANA zone: ${stored}; using UTC`);
 		return { timeZone: 'UTC', needsBrowserTimeZone: false };
 	}
 	const envZone = process.env.SOMEPLICE_TIMEZONE;
 	if (envZone && isValidTimeZone(envZone)) {
 		return { timeZone: envZone, needsBrowserTimeZone: false };
 	}
-	if (envZone) dbLogger.error(`SOMEPLICE_TIMEZONE is not a valid IANA zone: ${envZone}; using UTC`);
-	return { timeZone: 'UTC', needsBrowserTimeZone: true };
+	return { timeZone: defaultTimeZone(), needsBrowserTimeZone: true };
 }
 
-export const getConfiguredTimeZone = async (db: Kysely<DB> = getDb()): Promise<string> =>
-	(await resolveTimeZone(db)).timeZone;
+export const getConfiguredTimeZone = async (
+	db: Kysely<DB> = getDb(),
+	userId: UserId = DEFAULT_USER_ID
+): Promise<string> => (await resolveTimeZone(db, userId)).timeZone;
 
 /** node:sqlite throws plain Errors for constraint violations — detect the unique kind. */
 export const isUniqueViolation = (error: unknown): boolean =>
@@ -131,6 +172,8 @@ export const isUniqueViolation = (error: unknown): boolean =>
 	(error.message.includes('UNIQUE constraint failed') ||
 		(error as { errcode?: number }).errcode === 2067);
 
-/** Wall-clock "now" in the configured zone (fake-Z Date convention). */
-export const configuredZoneNow = async (db: Kysely<DB> = getDb()): Promise<Date> =>
-	wallClockInZone(await getConfiguredTimeZone(db));
+/** Wall-clock "now" in the user's configured zone (fake-Z Date convention). */
+export const configuredZoneNow = async (
+	db: Kysely<DB> = getDb(),
+	userId: UserId = DEFAULT_USER_ID
+): Promise<Date> => wallClockInZone(await getConfiguredTimeZone(db, userId));

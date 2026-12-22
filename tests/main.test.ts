@@ -35,7 +35,9 @@ test('Today renders the same goal codes and configured date before and after hyd
 	const date = `${day}T12:00:00.000Z`;
 	const db = openTestDb();
 	try {
-		db.prepare("INSERT INTO settings(key,value) VALUES('timezone',?)").run(timeZone);
+		db.prepare("INSERT INTO user_settings(userId,key,value) VALUES('default','timezone',?)").run(
+			timeZone
+		);
 		for (let id = 1; id <= 4; id++) {
 			db.prepare('INSERT INTO goals(id,active,orderNumber,title,color) VALUES(?,?,?,?,?)').run(
 				id,
@@ -325,7 +327,7 @@ test('Today loads missed intentions in the stored timezone on a fresh browser vi
 	const db = openTestDb();
 	try {
 		db.prepare(
-			"INSERT INTO settings(key, value) VALUES('timezone', 'UTC') ON CONFLICT(key) DO UPDATE SET value = excluded.value"
+			"INSERT INTO user_settings(userId, key, value) VALUES('default', 'timezone', 'UTC') ON CONFLICT(userId, key) DO UPDATE SET value = excluded.value"
 		).run();
 		db.prepare(
 			"INSERT INTO goals(id,active,orderNumber,title,color) VALUES(1,1,1,'Read','navy')"
@@ -823,7 +825,9 @@ test('NotDones is server rendered and hydrates persisted skips without a client 
 	const yesterday = previousDateKey(today);
 	const db = openTestDb();
 	try {
-		db.prepare("INSERT INTO settings(key,value) VALUES('timezone','UTC')").run();
+		db.prepare(
+			"INSERT INTO user_settings(userId,key,value) VALUES('default','timezone','UTC')"
+		).run();
 		db.prepare(
 			"INSERT INTO goals(id,active,orderNumber,title,color) VALUES(1,1,1,'Learning','navy')"
 		).run();

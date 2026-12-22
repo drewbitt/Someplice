@@ -12,6 +12,7 @@
 		"check": "svelte-kit sync && svelte-check --tsconfig ./tsconfig.svelte.json && tsc -p src/service-worker/tsconfig.json",
 		"check:watch": "svelte-kit sync && svelte-check --tsconfig ./tsconfig.svelte.json --watch",
 		"lint": "vp check",
+		"fix": "vp check --fix",
 		"format": "vp fmt",
 		"db:codegen": "node ./src/lib/db/codegen.ts",
 		"db:migrate": "node ./src/lib/db/migrate-to-latest.ts",
@@ -31,6 +32,7 @@
 		"devalue": "^6.0.4",
 		"kysely": "^0.29.10",
 		"kysely-generic-sqlite": "^2.0.1",
+		"openid-client": "^6.9.1",
 		"runed": "0.38.0",
 		"tslog": "^5.5.1",
 		"zod": "^4.6.7"

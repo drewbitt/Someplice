@@ -1,14 +1,25 @@
 import { logger } from '#lib/trpc/middleware/logger.js';
-import { procedure, t } from '#lib/trpc/t.js';
+import { authedProcedure, t } from '#lib/trpc/t.js';
 import { TRPCError } from '@trpc/server';
 import { getDb } from '#lib/db/db.js';
 import { NoResultError, sql, type Transaction } from 'kysely';
 import type { DB } from '#lib/types/data.js';
+import type { UserId } from '#lib/types/auth.js';
 import { z } from 'zod';
 import { PaginationSchema } from '../pagination';
 import { configuredZoneNow, deleteOrphanedOutcomes, isUniqueViolation } from '#lib/db/queries.js';
 import { adjustToUTCStartAndEndOfDay } from '#lib/utils/index.js';
 import { INTENTION_STATUSES } from '../enums';
+
+const intentionColumns = [
+	'id',
+	'goalId',
+	'orderNumber',
+	'status',
+	'text',
+	'subIntentionQualifier',
+	'date'
+] as const;
 
 export const IntentionsSchema = z.object({
 	id: z.number().nullable(),
@@ -17,7 +28,6 @@ export const IntentionsSchema = z.object({
 	status: z.enum(INTENTION_STATUSES),
 	text: z.string(),
 	subIntentionQualifier: z.string().nullable(),
-	// Match SQLite's canonical UTC timestamp format, including milliseconds.
 	date: z.iso.datetime({ precision: 3 })
 });
 
@@ -28,14 +38,13 @@ function intentionListConflict() {
 	});
 }
 
-// Move the entire day out of the unique index's destination slots before assigning
-// its final order. Callers own the transaction so status and order commit together.
-async function persistIntentionOrder(db: Transaction<DB>, ids: number[]) {
+async function persistIntentionOrder(db: Transaction<DB>, userId: UserId, ids: number[]) {
 	await db
 		.updateTable('intentions')
 		.set({
-			orderNumber: sql`orderNumber + (SELECT COALESCE(MAX(orderNumber), 0) + 1 FROM intentions)`
+			orderNumber: sql`orderNumber + (SELECT COALESCE(MAX(orderNumber), 0) + 1 FROM intentions WHERE userId = ${userId})`
 		})
+		.where('userId', '=', userId)
 		.where('id', 'in', ids)
 		.execute();
 	for (const [index, id] of ids.entries()) {
@@ -43,22 +52,13 @@ async function persistIntentionOrder(db: Transaction<DB>, ids: number[]) {
 			.updateTable('intentions')
 			.set({ orderNumber: index + 1 })
 			.where('id', '=', id)
+			.where('userId', '=', userId)
 			.execute();
 	}
 }
 
 export const intentions = t.router({
-	/**
-	 * List all intentions.
-	 * @param input - The input object (optional).
-	 * @param input.startDate - The start date to filter by.
-	 * @param input.endDate - The end date to filter by.
-	 * @param input.limit - The maximum number of results to return (optional).
-	 * @param input.offset - The offset to start returning results from (optional).
-	 * @param input.order - The order to sort the results by based on `orderNumber` (asc or desc, default is asc).
-	 * @returns The intentions.
-	 */
-	list: procedure
+	list: authedProcedure
 		.use(logger)
 		.input(
 			z
@@ -72,21 +72,20 @@ export const intentions = t.router({
 						.default('asc')
 				})
 				.refine((data) => Boolean(data.startDate) === Boolean(data.endDate), {
-					// TODO: Remove this requirement? Just that elsewhere they are always provided together.
 					message: 'Both startDate and endDate must be provided together.',
 					path: ['startDate', 'endDate']
 				})
 				.optional()
 		)
-		.query(async ({ input }) => {
+		.query(async ({ ctx, input }) => {
 			let query = getDb()
 				.selectFrom('intentions')
-				.selectAll()
+				.select(intentionColumns)
+				.where('userId', '=', ctx.user.id)
 				.orderBy('orderNumber', input?.order ?? 'asc');
 
 			if (input?.startDate && input?.endDate) {
 				const { startDate, endDate } = adjustToUTCStartAndEndOfDay(input.startDate, input.endDate);
-
 				query = query
 					.where('date', '>=', startDate.toISOString())
 					.where('date', '<=', endDate.toISOString());
@@ -102,16 +101,7 @@ export const intentions = t.router({
 			return await query.execute();
 		}),
 
-	/**
-	 * List all intentions grouped by date.
-	 * @param input - The input object.
-	 * @param input.startDate - The start date to filter by.
-	 * @param input.endDate - The end date to filter by.
-	 * @param input.limit - The maximum number of intentions to return (optional).
-	 * @param input.offset - The offset to start returning results from (optional).
-	 * @returns The intentions grouped by date.
-	 */
-	listByDate: procedure
+	listByDate: authedProcedure
 		.use(logger)
 		.input(
 			z.object({
@@ -120,12 +110,13 @@ export const intentions = t.router({
 				...PaginationSchema.shape
 			})
 		)
-		.query(async ({ input }) => {
+		.query(async ({ ctx, input }) => {
 			const { startDate, endDate } = adjustToUTCStartAndEndOfDay(input.startDate, input.endDate);
 
 			let query = getDb()
 				.selectFrom('intentions')
-				.selectAll()
+				.select(intentionColumns)
+				.where('userId', '=', ctx.user.id)
 				.orderBy('date', 'desc')
 				.orderBy('orderNumber', 'asc')
 				.where('date', '>=', startDate.toISOString())
@@ -138,36 +129,18 @@ export const intentions = t.router({
 				query = query.limit(input.limit ?? -1).offset(input.offset);
 			}
 
-			const intentions = await query.execute();
-
-			// Group intentions by date
-			const intentionsByDate = intentions.reduce(
-				(acc: Record<string, typeof intentions>, intention) => {
-					// Set key to date in format YYYY-MM-DD
-					const date = intention.date.slice(0, 10);
-					if (!acc[date]) {
-						acc[date] = [];
-					}
-					acc[date].push(intention);
-					return acc;
-				},
-				{}
-			);
-
-			return intentionsByDate;
+			const rows = await query.execute();
+			return rows.reduce((acc: Record<string, typeof rows>, intention) => {
+				const date = intention.date.slice(0, 10);
+				if (!acc[date]) {
+					acc[date] = [];
+				}
+				acc[date].push(intention);
+				return acc;
+			}, {});
 		}),
-	/**
-	 * List all unique dates that intentions exist for.
-	 * Primarily for understanding and controlling pagination based on unique dates,
-	 * or when you only want dates and not the intentions themselves.
-	 * @param input - The input object (optional)
-	 * @param input.startDate - The start date to filter by (optional)
-	 * @param input.endDate - The end date to filter by.
-	 * @param input.limit - The maximum number of results to return (optional).
-	 * @param input.offset - The offset to start returning results from (optional).
-	 * @returns An array of unique dates as strings in the format "YYYY-MM-DD"
-	 */
-	listUniqueDates: procedure
+
+	listUniqueDates: authedProcedure
 		.use(logger)
 		.input(
 			z
@@ -182,19 +155,19 @@ export const intentions = t.router({
 				})
 				.optional()
 		)
-		.query(async ({ input }) => {
+		.query(async ({ ctx, input }) => {
 			let query = getDb()
 				.selectFrom('intentions')
-				// Extract the date from the datetime column, group by it, and set alias to "date".
 				.select(sql<string>`DATE(date)`.as('date'))
+				.where('userId', '=', ctx.user.id)
 				.groupBy(sql`DATE(date)`)
 				.orderBy('date', 'desc');
 
 			if (input?.startDate && input?.endDate) {
 				const { startDate, endDate } = adjustToUTCStartAndEndOfDay(input.startDate, input.endDate);
 				query = query
-					.where(sql`DATE(date)`, '>=', startDate.toISOString().split('T')[0]) // Extract just the date part
-					.where(sql`DATE(date)`, '<=', endDate.toISOString().split('T')[0]); // Extract just the date part
+					.where(sql`DATE(date)`, '>=', startDate.toISOString().split('T')[0])
+					.where(sql`DATE(date)`, '<=', endDate.toISOString().split('T')[0]);
 			}
 
 			if (input?.limit !== undefined) {
@@ -204,20 +177,17 @@ export const intentions = t.router({
 				query = query.limit(input.limit ?? -1).offset(input.offset);
 			}
 
-			const result = await query.execute();
-			return result;
+			return await query.execute();
 		}),
-	/**
-	 * Retrieve all the intentions for the latest date that intentions exist for.
-	 * @returns The intentions for the latest date, or an empty array if there are no intentions.
-	 */
-	intentionsOnLatestDate: procedure
+
+	intentionsOnLatestDate: authedProcedure
 		.use(logger)
 		.input(z.object({ before: z.string() }).optional())
-		.query(async ({ input }) => {
+		.query(async ({ ctx, input }) => {
 			let maxDateQuery = getDb()
 				.selectFrom('intentions')
 				.select(['id', 'date'])
+				.where('userId', '=', ctx.user.id)
 				.orderBy('date', 'desc');
 			if (input?.before) {
 				maxDateQuery = maxDateQuery.where('date', '<', input.before);
@@ -228,30 +198,21 @@ export const intentions = t.router({
 				const maxDateObject = new Date(maxDate.date);
 				const { startDate, endDate } = adjustToUTCStartAndEndOfDay(maxDateObject, maxDateObject);
 
-				const result = await getDb()
+				return await getDb()
 					.selectFrom('intentions')
-					.selectAll()
+					.select(intentionColumns)
+					.where('userId', '=', ctx.user.id)
 					.where('date', '>=', startDate.toISOString())
 					.where('date', '<=', endDate.toISOString())
 					.orderBy('orderNumber', 'asc')
 					.execute();
-
-				return result;
-			} else {
-				return [];
 			}
+			return [];
 		}),
-	/**
-	 * Edit single intention
-	 * @param {IntentionsSchema} input - The intention to edit
-	 * @returns {UpdateResult}
-	 * @throws {NoResultError} If could not edit the intention
-	 */
-	edit: procedure
+
+	edit: authedProcedure
 		.use(logger)
 		.input(
-			// Only the fields edit is allowed to change; orderNumber is owned by
-			// updateIntentions so reordering via edit can't trip the unique index.
 			IntentionsSchema.pick({
 				id: true,
 				status: true,
@@ -259,7 +220,7 @@ export const intentions = t.router({
 				subIntentionQualifier: true
 			}).extend({ id: z.number() })
 		)
-		.mutation(async ({ input }) => {
+		.mutation(async ({ ctx, input }) => {
 			const query = getDb()
 				.updateTable('intentions')
 				.set({
@@ -267,39 +228,44 @@ export const intentions = t.router({
 					text: input.text,
 					subIntentionQualifier: input.subIntentionQualifier
 				})
-				.where('id', '=', input.id);
+				.where('id', '=', input.id)
+				.where('userId', '=', ctx.user.id);
 			const result = await query.executeTakeFirst();
-			// executeTakeFirstOrThrow() does not work on updates where no rows are updated as nothing is returned?
-			// Manual throw
 			if (Number(result?.numUpdatedRows) === 0) {
 				throw new NoResultError(query.toOperationNode());
 			}
 			return result;
 		}),
-	/** Complete or reopen one item at the boundary between completed and remaining work. */
-	setCompletion: procedure
+
+	setCompletion: authedProcedure
 		.use(logger)
 		.input(z.object({ id: z.number().int().positive(), completed: z.boolean() }))
-		.mutation(async ({ input }) =>
-			getDb()
+		.mutation(async ({ ctx, input }) => {
+			const userId = ctx.user.id;
+			return getDb()
 				.transaction()
 				.execute(async (trx) => {
 					const target = await trx
 						.selectFrom('intentions')
-						.selectAll()
+						.select(intentionColumns)
 						.where('id', '=', input.id)
+						.where('userId', '=', userId)
 						.executeTakeFirstOrThrow();
 					const rows = await trx
 						.selectFrom('intentions')
-						.selectAll()
+						.select(intentionColumns)
+						.where('userId', '=', userId)
 						.where(sql`DATE(date)`, '=', target.date.slice(0, 10))
 						.orderBy('orderNumber')
 						.execute();
 					const status = input.completed ? 'done' : 'pending';
-					// Retrying an already-applied request must not move it again, including
-					// after a later manual reorder or another completion.
 					if (target.status === status) return rows;
-					await trx.updateTable('intentions').set({ status }).where('id', '=', target.id).execute();
+					await trx
+						.updateTable('intentions')
+						.set({ status })
+						.where('id', '=', target.id)
+						.where('userId', '=', userId)
+						.execute();
 					const others = rows.filter((row) => row.id !== target.id);
 					const ordered: typeof rows = [
 						...others.filter((row) => row.status === 'done'),
@@ -309,15 +275,16 @@ export const intentions = t.router({
 					if (ordered.some((row, index) => row.id !== rows[index].id)) {
 						await persistIntentionOrder(
 							trx,
+							userId,
 							ordered.map((row) => row.id!)
 						);
 						return ordered.map((row, index) => ({ ...row, orderNumber: index + 1 }));
 					}
 					return ordered;
-				})
-		),
-	/** Set the status of multiple intentions without changing their ordering. */
-	setStatus: procedure
+				});
+		}),
+
+	setStatus: authedProcedure
 		.use(logger)
 		.input(
 			z.object({
@@ -325,22 +292,16 @@ export const intentions = t.router({
 				status: z.enum(INTENTION_STATUSES)
 			})
 		)
-		.mutation(async ({ input }) =>
+		.mutation(async ({ ctx, input }) =>
 			getDb()
 				.updateTable('intentions')
 				.set({ status: input.status })
+				.where('userId', '=', ctx.user.id)
 				.where('id', 'in', input.ids)
 				.executeTakeFirst()
 		),
-	/**
-	 * Append text to an intention's text.
-	 * @param input - The input object.
-	 * @param input.id - The id of the intention to edit.
-	 * @param input.text - The text to append.
-	 * @returns The result of the update operation.
-	 * @throws If could not edit the intention.
-	 */
-	appendText: procedure
+
+	appendText: authedProcedure
 		.use(logger)
 		.input(
 			z.object({
@@ -348,24 +309,23 @@ export const intentions = t.router({
 				text: z.string()
 			})
 		)
-		.mutation(async ({ input }) => {
+		.mutation(async ({ ctx, input }) => {
 			if (!input.id) throw new Error('No id provided');
 			const query = getDb()
 				.updateTable('intentions')
 				.set({
 					text: sql`CASE WHEN ltrim(${input.text}) = '' THEN text WHEN rtrim(text) = '' THEN ltrim(${input.text}) ELSE rtrim(text) || ' ' || ltrim(${input.text}) END`
 				})
-				.where('id', '=', input.id);
+				.where('id', '=', input.id)
+				.where('userId', '=', ctx.user.id);
 			const result = await query.executeTakeFirst();
-			// executeTakeFirstOrThrow() does not work on updates where no rows are updated as nothing is returned?
-			// Manual throw
 			if (Number(result?.numUpdatedRows) === 0) {
 				throw new NoResultError(query.toOperationNode());
 			}
 			return result;
 		}),
-	/** Persist one complete day order and return its saved intentions. */
-	reorder: procedure
+
+	reorder: authedProcedure
 		.use(logger)
 		.input(
 			z
@@ -374,7 +334,8 @@ export const intentions = t.router({
 				)
 				.min(1)
 		)
-		.mutation(async ({ input }) => {
+		.mutation(async ({ ctx, input }) => {
+			const userId = ctx.user.id;
 			if (
 				new Set(input.map((row) => row.id)).size !== input.length ||
 				![...input]
@@ -389,6 +350,7 @@ export const intentions = t.router({
 					const rows = await trx
 						.selectFrom('intentions')
 						.select(['id', 'date'])
+						.where('userId', '=', userId)
 						.where(
 							'id',
 							'in',
@@ -405,6 +367,7 @@ export const intentions = t.router({
 					const dayRows = await trx
 						.selectFrom('intentions')
 						.select('id')
+						.where('userId', '=', userId)
 						.where(sql`DATE(date)`, '=', date!)
 						.execute();
 					if (dayRows.length !== rows.length) {
@@ -415,40 +378,51 @@ export const intentions = t.router({
 					}
 					await persistIntentionOrder(
 						trx,
+						userId,
 						[...input].sort((a, b) => a.orderNumber - b.orderNumber).map((row) => row.id)
 					);
 					return trx
 						.selectFrom('intentions')
-						.selectAll()
+						.select(intentionColumns)
+						.where('userId', '=', userId)
 						.where(sql`DATE(date)`, '=', date!)
 						.orderBy('orderNumber')
 						.execute();
 				});
 		}),
 
-	updateIntentions: procedure
+	updateIntentions: authedProcedure
 		.use(logger)
 		.input(
 			z.object({
 				intentions: z.array(IntentionsSchema)
 			})
 		)
-		.mutation(async ({ input }) => {
+		.mutation(async ({ ctx, input }) => {
+			const userId = ctx.user.id;
 			if (input.intentions.length === 0) {
 				return [];
 			}
 			return await getDb()
 				.transaction()
 				.execute(async (trx) => {
+					const goalIds = [...new Set(input.intentions.map((i) => i.goalId))];
+					const ownedGoals = await trx
+						.selectFrom('goals')
+						.select('id')
+						.where('userId', '=', userId)
+						.where('id', 'in', goalIds)
+						.execute();
+					if (ownedGoals.length !== goalIds.length) {
+						throw new TRPCError({ code: 'NOT_FOUND', message: 'Goal not found.' });
+					}
+
 					const inputByDate = new Map<string, typeof input.intentions>();
 					for (const intention of input.intentions) {
 						const dateKey = intention.date.slice(0, 10);
 						inputByDate.set(dateKey, [...(inputByDate.get(dateKey) ?? []), intention]);
 					}
 
-					// An existing intention's day is immutable: moving it across days
-					// would silently unlink it from its day's outcome and reorder a
-					// different day's numbering. Deletes + inserts are the move API.
 					const updateIds = input.intentions
 						.filter((intention) => intention.id !== null)
 						.map((intention) => intention.id as number);
@@ -459,10 +433,9 @@ export const intentions = t.router({
 						const existingDays = await trx
 							.selectFrom('intentions')
 							.select(['id', sql<string>`DATE("date")`.as('day')])
+							.where('userId', '=', userId)
 							.where('id', 'in', updateIds)
 							.execute();
-						// A supplied ID identifies an existing row. A stale save must
-						// not recreate an intention deleted since the client loaded it.
 						if (existingDays.length !== updateIds.length) throw intentionListConflict();
 						const dayById = new Map(existingDays.map((row) => [row.id, row.day]));
 						for (const intention of input.intentions) {
@@ -478,13 +451,6 @@ export const intentions = t.router({
 						}
 					}
 
-					// The unique index on (DATE(date), orderNumber) can't be deferred, so a
-					// permutation (e.g. swapping two intentions) would collide mid-statement.
-					// Submitted rows move to a scratch range first. Only when a submitted
-					// orderNumber lands on an omitted row's slot does the WHOLE date move
-					// and the leftovers renumber: the client may send a subset of rows (a
-					// field-only update), and treating it as a reorder would silently
-					// scramble the order of untouched rows.
 					const reorderedDates = new Set<string>();
 					for (const [dateKey, rows] of inputByDate) {
 						const inputIds = rows
@@ -494,6 +460,7 @@ export const intentions = t.router({
 						const existing = await trx
 							.selectFrom('intentions')
 							.select(['id', 'orderNumber'])
+							.where('userId', '=', userId)
 							.where(sql`DATE("date")`, '=', dateKey)
 							.execute();
 						const inputIdSet = new Set(inputIds);
@@ -514,33 +481,34 @@ export const intentions = t.router({
 							await trx
 								.updateTable('intentions')
 								.set({
-									orderNumber: sql`"orderNumber" + ((SELECT COALESCE(MAX("orderNumber"), 0) FROM "intentions") + 1)`
+									orderNumber: sql`"orderNumber" + ((SELECT COALESCE(MAX("orderNumber"), 0) FROM "intentions" WHERE "userId" = ${userId}) + 1)`
 								})
+								.where('userId', '=', userId)
 								.where(sql`DATE("date")`, '=', dateKey)
 								.execute();
 						} else {
-							// Field-only update: scratch just the submitted rows (covers
-							// swaps inside the payload); omitted rows keep their
-							// positions verbatim.
 							await trx
 								.updateTable('intentions')
 								.set({
-									orderNumber: sql`"orderNumber" + ((SELECT COALESCE(MAX("orderNumber"), 0) FROM "intentions") + 1)`
+									orderNumber: sql`"orderNumber" + ((SELECT COALESCE(MAX("orderNumber"), 0) FROM "intentions" WHERE "userId" = ${userId}) + 1)`
 								})
+								.where('userId', '=', userId)
 								.where('id', 'in', submittedIds)
 								.execute();
 						}
 					}
 
-					// New rows are stamped with the configured zone's current day at
-					// save time: a draft that survived a day boundary belongs to
-					// today, not the day it was typed on.
 					const newRowDate = input.intentions.some((i) => i.id === null)
-						? (await configuredZoneNow(trx)).toISOString()
+						? (await configuredZoneNow(trx, userId)).toISOString()
 						: null;
 					const results = await trx
 						.insertInto('intentions')
-						.values(input.intentions.map((i) => (i.id === null ? { ...i, date: newRowDate! } : i)))
+						.values(
+							input.intentions.map((i) => ({
+								...(i.id === null ? { ...i, date: newRowDate! } : i),
+								userId
+							}))
+						)
 						.onConflict((oc) =>
 							oc.column('id').doUpdateSet((eb) => ({
 								goalId: eb.ref('excluded.goalId'),
@@ -551,11 +519,9 @@ export const intentions = t.router({
 								date: eb.ref('excluded.date')
 							}))
 						)
-						.returningAll()
+						.returning(intentionColumns)
 						.execute();
 
-					// Same-date rows that were not part of the input trail the input's
-					// orderNumbers, keeping their prior relative order.
 					const persistedIds = new Set(results.map((row) => row.id));
 					for (const dateKey of reorderedDates) {
 						const rows = inputByDate.get(dateKey)!;
@@ -563,6 +529,7 @@ export const intentions = t.router({
 						let leftoverQuery = trx
 							.selectFrom('intentions')
 							.select(['id', 'orderNumber'])
+							.where('userId', '=', userId)
 							.where(sql`DATE("date")`, '=', dateKey)
 							.orderBy('orderNumber', 'asc');
 						if (persistedIds.size > 0) {
@@ -575,6 +542,7 @@ export const intentions = t.router({
 								.updateTable('intentions')
 								.set({ orderNumber: orderNumber++ })
 								.where('id', '=', leftover.id)
+								.where('userId', '=', userId)
 								.execute();
 						}
 					}
@@ -585,29 +553,22 @@ export const intentions = t.router({
 					throw isUniqueViolation(error) ? intentionListConflict() : error;
 				});
 		}),
-	/**
-	 * Delete an intention by its `id`.
-	 * Also removes its outcome associations and any outcome left with no intentions.
-	 * @param input - `id` of the intention to delete.
-	 * @returns A `DeleteResult` object.
-	 * @throws {NoResultError} If no intention with the provided `id` exists.
-	 */
-	delete: procedure
+
+	delete: authedProcedure
 		.use(logger)
 		.input(z.number())
-		.mutation(async ({ input }) => {
+		.mutation(async ({ ctx, input }) => {
+			const userId = ctx.user.id;
 			return await getDb()
 				.transaction()
 				.execute(async (trx) => {
-					// Check if the intention exists
 					await trx
 						.selectFrom('intentions')
 						.select('id')
 						.where('id', '=', input)
+						.where('userId', '=', userId)
 						.executeTakeFirstOrThrow();
 
-					// outcomeIds linked to this intention; its outcomes_intentions rows
-					// cascade away with the delete below
 					const outcomeIds = (
 						await trx
 							.selectFrom('outcomes_intentions')
@@ -616,9 +577,13 @@ export const intentions = t.router({
 							.execute()
 					).map((row) => row.outcomeId);
 
-					const result = await trx.deleteFrom('intentions').where('id', '=', input).execute();
+					const result = await trx
+						.deleteFrom('intentions')
+						.where('id', '=', input)
+						.where('userId', '=', userId)
+						.execute();
 
-					await deleteOrphanedOutcomes(trx, outcomeIds);
+					await deleteOrphanedOutcomes(trx, outcomeIds, userId);
 
 					return result;
 				});

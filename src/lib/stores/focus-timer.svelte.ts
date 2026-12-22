@@ -31,7 +31,11 @@ function changed(previous: TimerSession | null | undefined, next: TimerSession |
 	return previous?.id !== next?.id || previous?.revision !== next?.revision;
 }
 
-export function createFocusTimer(isToday: () => boolean, refreshKey: () => unknown) {
+export function createFocusTimer(
+	isToday: () => boolean,
+	refreshKey: () => unknown,
+	isEnabled: () => boolean = () => true
+) {
 	let activity = $state.raw<Activity>();
 	let details = $state.raw<TimerSnapshot>();
 	let preferences = $state({ ...FOCUS_DEFAULTS });
@@ -112,6 +116,7 @@ export function createFocusTimer(isToday: () => boolean, refreshKey: () => unkno
 	}
 
 	async function refresh({ includeDetails = isToday(), queue = true } = {}) {
+		if (!isEnabled()) return;
 		if (reading || pending) {
 			if (queue) refreshQueued = true;
 			return;
@@ -141,7 +146,7 @@ export function createFocusTimer(isToday: () => boolean, refreshKey: () => unkno
 	}
 
 	function drainRefresh() {
-		if (!pending && !reading && refreshQueued) {
+		if (!pending && !reading && refreshQueued && isEnabled()) {
 			refreshQueued = false;
 			void refresh();
 		}
@@ -207,6 +212,7 @@ export function createFocusTimer(isToday: () => boolean, refreshKey: () => unkno
 	}
 
 	$effect(() => {
+		if (!isEnabled()) return;
 		if (isToday()) void refreshKey();
 		untrack(() => void refresh());
 	});
@@ -221,12 +227,20 @@ export function createFocusTimer(isToday: () => boolean, refreshKey: () => unkno
 	});
 
 	onMount(() => {
+		let lastPollAt = Date.now();
 		const onReturn = () => {
-			if (document.visibilityState === 'visible') void refresh();
+			if (isEnabled() && document.visibilityState === 'visible') {
+				lastPollAt = Date.now();
+				void refresh();
+			}
 		};
 		const poll = window.setInterval(() => {
-			if (document.visibilityState !== 'visible') return;
-			const refreshDetails = isToday() && Date.now() - lastDetailsAt >= 30_000;
+			if (!isEnabled() || document.visibilityState !== 'visible') return;
+			const now = Date.now();
+			// Poll every 5s while on Today or while a timer is active; back off to 30s when idle elsewhere.
+			if (!active && !isToday() && now - lastPollAt < 30_000) return;
+			lastPollAt = now;
+			const refreshDetails = isToday() && now - lastDetailsAt >= 30_000;
 			void refresh({ includeDetails: refreshDetails, queue: false });
 		}, 5000);
 		document.addEventListener('visibilitychange', onReturn);

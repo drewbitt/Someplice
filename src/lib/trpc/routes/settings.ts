@@ -1,13 +1,13 @@
 import { logger } from '#lib/trpc/middleware/logger.js';
-import { procedure, t } from '#lib/trpc/t.js';
+import { authedProcedure, t } from '#lib/trpc/t.js';
 import { TRPCError } from '@trpc/server';
 import { z } from 'zod';
 import { getDb } from '#lib/db/db.js';
 import {
 	getConfiguredTimeZone,
 	isValidTimeZone,
-	setSetting,
-	setSettingIfAbsent
+	setUserSetting,
+	setUserSettingIfAbsent
 } from '#lib/db/queries.js';
 
 const TimeZoneSchema = z.object({
@@ -16,39 +16,37 @@ const TimeZoneSchema = z.object({
 
 export const settings = t.router({
 	/**
-	 * The effective timezone used for every day boundary (stored setting →
+	 * The effective timezone used for every day boundary (stored user setting →
 	 * SOMEPLICE_TIMEZONE → UTC).
 	 */
-	getTimeZone: procedure.use(logger).query(async () => {
-		return getConfiguredTimeZone(getDb());
+	getTimeZone: authedProcedure.use(logger).query(async ({ ctx }) => {
+		return getConfiguredTimeZone(getDb(), ctx.user.id);
 	}),
 	/**
-	 * Set the installation timezone. The browser's zone is written once via
+	 * Set the user's timezone. The browser's zone is written once via
 	 * `ensureTimeZone`; this is the explicit override.
 	 */
-	setTimeZone: procedure
+	setTimeZone: authedProcedure
 		.use(logger)
 		.input(TimeZoneSchema)
-		.mutation(async ({ input }) => {
+		.mutation(async ({ ctx, input }) => {
 			if (!isValidTimeZone(input.timeZone)) {
 				throw new TRPCError({
 					code: 'BAD_REQUEST',
 					message: `"${input.timeZone}" is not a valid IANA timezone`
 				});
 			}
-			await setSetting(getDb(), 'timezone', input.timeZone);
+			await setUserSetting(getDb(), ctx.user.id, 'timezone', input.timeZone);
 			return input.timeZone;
 		}),
 	/**
 	 * Persist the browser's timezone when none is stored and no valid
 	 * SOMEPLICE_TIMEZONE is configured — auto-detection on first load.
-	 * Returns the zone that is now effective so the caller can update its
-	 * rendering without a reload.
 	 */
-	ensureTimeZone: procedure
+	ensureTimeZone: authedProcedure
 		.use(logger)
 		.input(TimeZoneSchema)
-		.mutation(async ({ input }) => {
+		.mutation(async ({ ctx, input }) => {
 			if (!isValidTimeZone(input.timeZone)) {
 				throw new TRPCError({
 					code: 'BAD_REQUEST',
@@ -56,14 +54,10 @@ export const settings = t.router({
 				});
 			}
 			const db = getDb();
-			// Atomic write-once. A stored row already wins; a VALID operator-set
-			// SOMEPLICE_TIMEZONE stays authoritative until an explicit
-			// setTimeZone stores a row above it. An invalid env value is treated
-			// as unset (getConfiguredTimeZone logs it and falls back anyway).
 			const envZone = process.env.SOMEPLICE_TIMEZONE;
 			if (!envZone || !isValidTimeZone(envZone)) {
-				await setSettingIfAbsent(db, 'timezone', input.timeZone);
+				await setUserSettingIfAbsent(db, ctx.user.id, 'timezone', input.timeZone);
 			}
-			return getConfiguredTimeZone(db);
+			return getConfiguredTimeZone(db, ctx.user.id);
 		})
 });

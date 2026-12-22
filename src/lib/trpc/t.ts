@@ -45,3 +45,17 @@ const mapErrors = t.middleware(async ({ next }) => {
 });
 
 export const procedure = t.procedure.use(mapErrors);
+
+const requireAuth = t.middleware(async ({ ctx, next }) => {
+	if (!ctx.user) {
+		throw new TRPCError({ code: 'UNAUTHORIZED', message: 'Authentication required' });
+	}
+	return next({
+		ctx: {
+			...ctx,
+			user: ctx.user
+		}
+	});
+});
+
+export const authedProcedure = procedure.use(requireAuth);

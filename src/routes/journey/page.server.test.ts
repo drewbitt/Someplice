@@ -2,11 +2,16 @@ import { createDb, getDb, setDb } from '#lib/db/db.js';
 import { runMigrations } from '#lib/db/migrate-to-latest.js';
 import { createCallerFactory, router } from '#lib/trpc/router.js';
 import type { DB } from '#lib/types/data.js';
+import { DEFAULT_USER_ID } from '#lib/types/auth.js';
+import { DEFAULT_TEST_USER, seedTestUser, testContext } from '#lib/server/auth/test-helpers.js';
 import type { Kysely } from 'kysely';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vite-plus/test';
 import { load } from './+page.server';
 
-const event = { depends: vi.fn() } as unknown as Parameters<typeof load>[0];
+const event = {
+	depends: vi.fn(),
+	locals: { user: DEFAULT_TEST_USER, sessionId: null, authMode: 'none', apiAuth: null }
+} as unknown as Parameters<typeof load>[0];
 
 describe('Journey server load', () => {
 	let db: Kysely<DB>;
@@ -15,6 +20,7 @@ describe('Journey server load', () => {
 		setDb(createDb(':memory:'));
 		db = getDb();
 		await runMigrations(db);
+		await seedTestUser(db);
 		vi.useFakeTimers({ toFake: ['Date'] });
 	});
 
@@ -30,10 +36,14 @@ describe('Journey server load', () => {
 		'loads outcome and milestone days without intentions in %s',
 		async (timeZone, instant, today, previousDay) => {
 			vi.setSystemTime(new Date(instant));
-			await db.insertInto('settings').values({ key: 'timezone', value: timeZone }).execute();
+			await db
+				.insertInto('user_settings')
+				.values({ userId: DEFAULT_USER_ID, key: 'timezone', value: timeZone })
+				.execute();
 			const goal = await db
 				.insertInto('goals')
 				.values({
+					userId: DEFAULT_USER_ID,
 					active: 1,
 					title: 'Goal',
 					description: '',
@@ -46,8 +56,8 @@ describe('Journey server load', () => {
 			await db
 				.insertInto('outcomes')
 				.values([
-					{ date: today, reviewed: 1 },
-					{ date: previousDay, reviewed: 1 }
+					{ userId: DEFAULT_USER_ID, date: today, reviewed: 1 },
+					{ userId: DEFAULT_USER_ID, date: previousDay, reviewed: 1 }
 				])
 				.execute();
 			await db
@@ -80,7 +90,10 @@ describe('Journey server load', () => {
 		['America/Los_Angeles', '2026-10-04T03:00:00.000Z', '2026-10-03']
 	])('anchors an empty journey to today in %s', async (timeZone, instant, today) => {
 		vi.setSystemTime(new Date(instant));
-		await db.insertInto('settings').values({ key: 'timezone', value: timeZone }).execute();
+		await db
+			.insertInto('user_settings')
+			.values({ userId: DEFAULT_USER_ID, key: 'timezone', value: timeZone })
+			.execute();
 
 		const data = await load(event);
 
@@ -91,11 +104,15 @@ describe('Journey server load', () => {
 
 	it('bounds history without intentions to the newest 15 distinct days', async () => {
 		vi.setSystemTime(new Date('2026-10-20T12:00:00.000Z'));
-		await db.insertInto('settings').values({ key: 'timezone', value: 'UTC' }).execute();
+		await db
+			.insertInto('user_settings')
+			.values({ userId: DEFAULT_USER_ID, key: 'timezone', value: 'UTC' })
+			.execute();
 		await db
 			.insertInto('outcomes')
 			.values(
 				Array.from({ length: 20 }, (_, day) => ({
+					userId: DEFAULT_USER_ID,
 					date: `2026-10-${String(day + 1).padStart(2, '0')}`,
 					reviewed: 1
 				}))
@@ -109,7 +126,7 @@ describe('Journey server load', () => {
 		expect(data.outcomes.at(-1)?.date).toBe('2026-10-06');
 		expect(data.oldestLoadedDate).toBe('2026-10-06');
 
-		const caller = createCallerFactory(router)({});
+		const caller = createCallerFactory(router)(testContext());
 		const older = await caller.journey.page({ before: data.oldestLoadedDate });
 		expect(older.window.outcomes.map((outcome) => outcome.date)).toEqual([
 			'2026-10-05',
@@ -126,11 +143,15 @@ describe('Journey server load', () => {
 
 	it('pages completed focus work by its starting day even without intentions or outcomes', async () => {
 		vi.setSystemTime(new Date('2026-10-20T12:00:00.000Z'));
-		await db.insertInto('settings').values({ key: 'timezone', value: 'UTC' }).execute();
+		await db
+			.insertInto('user_settings')
+			.values({ userId: DEFAULT_USER_ID, key: 'timezone', value: 'UTC' })
+			.execute();
 		await db
 			.insertInto('outcomes')
 			.values(
 				Array.from({ length: 15 }, (_, index) => ({
+					userId: DEFAULT_USER_ID,
 					date: `2026-10-${String(index + 5).padStart(2, '0')}`,
 					reviewed: 1
 				}))
@@ -138,6 +159,7 @@ describe('Journey server load', () => {
 			.execute();
 		const work = {
 			id: 'saved',
+			userId: DEFAULT_USER_ID,
 			day: '2026-10-03',
 			kind: 'hourglass',
 			status: 'completed',
@@ -159,7 +181,7 @@ describe('Journey server load', () => {
 		const first = await load(event);
 		expect(first.hasMore).toBe(true);
 		expect(first.focusByDate).toEqual({});
-		const older = await createCallerFactory(router)({}).journey.page({
+		const older = await createCallerFactory(router)(testContext()).journey.page({
 			before: first.oldestLoadedDate
 		});
 		expect(older.hasMore).toBe(false);
@@ -173,13 +195,17 @@ describe('Journey server load', () => {
 
 	it('includes archived goals referenced only by verdicts or completed priorities', async () => {
 		vi.setSystemTime(new Date('2026-10-20T12:00:00.000Z'));
-		await db.insertInto('settings').values({ key: 'timezone', value: 'UTC' }).execute();
+		await db
+			.insertInto('user_settings')
+			.values({ userId: DEFAULT_USER_ID, key: 'timezone', value: 'UTC' })
+			.execute();
 		const date = '2026-10-19';
 		const goalIds: number[] = [];
 		for (const [index, title] of ['Reviewed goal', 'Milestone goal', 'Unrelated goal'].entries()) {
 			const goal = await db
 				.insertInto('goals')
 				.values({
+					userId: DEFAULT_USER_ID,
 					active: 0,
 					title,
 					description: null,
@@ -205,7 +231,7 @@ describe('Journey server load', () => {
 		}
 		const outcome = await db
 			.insertInto('outcomes')
-			.values({ date, reviewed: 1 })
+			.values({ userId: DEFAULT_USER_ID, date, reviewed: 1 })
 			.returning('id')
 			.executeTakeFirstOrThrow();
 		if (outcome.id === null) throw new Error('Outcome insert did not return an id');

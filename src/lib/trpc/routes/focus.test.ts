@@ -3,10 +3,12 @@ import { randomUUID } from 'node:crypto';
 import { sql } from 'kysely';
 import { createDb, getDb, setDb } from '#lib/db/db.js';
 import { runMigrations } from '#lib/db/migrate-to-latest.js';
-import { setSetting } from '#lib/db/queries.js';
+import { setUserSetting } from '#lib/db/queries.js';
+import { seedTestUser, testContext } from '#lib/server/auth/test-helpers.js';
+import { DEFAULT_USER_ID } from '#lib/types/auth.js';
 import { createCallerFactory, router } from '../router.js';
 
-const caller = createCallerFactory(router)({});
+const caller = createCallerFactory(router)(testContext());
 const preferences = {
 	workMinutes: 25,
 	hourglassMinutes: 25,
@@ -27,7 +29,8 @@ describe('focus sessions', () => {
 		vi.setSystemTime(new Date('2026-11-08T17:00:00.000Z'));
 		setDb(createDb(':memory:'));
 		await runMigrations(getDb());
-		await setSetting(getDb(), 'timezone', 'UTC');
+		await seedTestUser(getDb());
+		await setUserSetting(getDb(), DEFAULT_USER_ID, 'timezone', 'UTC');
 	});
 	afterEach(async () => {
 		vi.useRealTimers();
@@ -45,6 +48,7 @@ describe('focus sessions', () => {
 			await getDb()
 				.insertInto('intentions')
 				.values({
+					userId: DEFAULT_USER_ID,
 					goalId: goal.id!,
 					status: 'pending',
 					orderNumber: 1,
@@ -208,7 +212,7 @@ describe('focus sessions', () => {
 	});
 
 	it('retains day and task snapshot across midnight and task deletion', async () => {
-		await setSetting(getDb(), 'timezone', 'America/New_York');
+		await setUserSetting(getDb(), DEFAULT_USER_ID, 'timezone', 'America/New_York');
 		vi.setSystemTime(new Date('2026-11-09T04:55:00Z'));
 		const id = await addIntention();
 		await start('pomodoro', id);
@@ -245,7 +249,7 @@ describe('focus sessions', () => {
 		await expect(
 			getDb()
 				.insertInto('focus_sessions')
-				.values({ ...active!, id: randomUUID() })
+				.values({ ...active!, userId: DEFAULT_USER_ID, id: randomUUID() })
 				.execute()
 		).rejects.toThrow();
 		expect((await sql`PRAGMA foreign_key_check`.execute(getDb())).rows).toEqual([]);

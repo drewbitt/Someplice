@@ -6,12 +6,14 @@ import { getDb } from './db.ts';
 import * as initial from './migrations/001_initial.ts';
 import * as focusSessions from './migrations/002_focus_sessions.ts';
 import * as focusStartedAtIndex from './migrations/003_focus_started_at_index.ts';
+import * as multiUser from './migrations/004_multi_user.ts';
 
 const provider = {
 	getMigrations: async () => ({
 		'001_initial': initial,
 		'002_focus_sessions': focusSessions,
-		'003_focus_started_at_index': focusStartedAtIndex
+		'003_focus_started_at_index': focusStartedAtIndex,
+		'004_multi_user': multiUser
 	})
 };
 

@@ -1,42 +1,54 @@
 import { createDb, setDb } from '#lib/db/db.js';
 import { runMigrations } from '#lib/db/migrate-to-latest.js';
 import { createCallerFactory, router } from '#lib/trpc/router.js';
+import { DEFAULT_USER_ID } from '#lib/types/auth.js';
+import { seedTestUser, testContext } from '#lib/server/auth/test-helpers.js';
 import { expect, it, vi } from 'vite-plus/test';
 import { GET } from './+server.js';
 
 function getToday(authorization?: string) {
-	const request = new Request('http://localhost/api/v1/today', {
+	const url = new URL('http://localhost/api/v1/today');
+	const request = new Request(url, {
 		headers: authorization ? { authorization } : undefined
 	});
-	return GET({ request } as Parameters<typeof GET>[0]);
+	return GET({ request, url } as Parameters<typeof GET>[0]);
 }
 
-it('serves opt-in JSON for the configured day and running timer', async () => {
+it('serves JSON for the configured day and running timer via Bearer token', async () => {
 	const db = createDb(':memory:');
 	setDb(db);
+	await runMigrations(db);
+	await seedTestUser(db);
 	vi.stubEnv('SOMEPLICE_API_TOKEN', undefined);
 	vi.useFakeTimers({ toFake: ['Date'] });
 	vi.setSystemTime(new Date('2026-10-20T00:10:00.000Z'));
 	try {
-		expect((await getToday()).status).toBe(404);
+		expect((await getToday()).status).toBe(401);
 		vi.stubEnv('SOMEPLICE_API_TOKEN', 'someplice-test-token');
 		const unauthorized = await getToday('Bearer wrong-token');
 		expect(unauthorized.status).toBe(401);
 		expect(unauthorized.headers.get('www-authenticate')).toBe('Bearer');
 
-		await runMigrations(db);
 		await db
-			.insertInto('settings')
-			.values({ key: 'timezone', value: 'America/Los_Angeles' })
+			.insertInto('user_settings')
+			.values({ userId: DEFAULT_USER_ID, key: 'timezone', value: 'America/Los_Angeles' })
 			.execute();
 		await db
 			.insertInto('goals')
-			.values({ id: 1, active: 1, orderNumber: 1, title: 'Read', color: 'navy' })
+			.values({
+				id: 1,
+				userId: DEFAULT_USER_ID,
+				active: 1,
+				orderNumber: 1,
+				title: 'Read',
+				color: 'navy'
+			})
 			.execute();
 		await db
 			.insertInto('intentions')
 			.values({
 				id: 1,
+				userId: DEFAULT_USER_ID,
 				goalId: 1,
 				status: 'pending',
 				text: 'Read a chapter',
@@ -44,7 +56,7 @@ it('serves opt-in JSON for the configured day and running timer', async () => {
 				orderNumber: 1
 			})
 			.execute();
-		const caller = createCallerFactory(router)({});
+		const caller = createCallerFactory(router)(testContext());
 		await caller.focus.start({
 			id: '11111111-1111-4111-8111-111111111111',
 			kind: 'pomodoro',
@@ -69,6 +81,14 @@ it('serves opt-in JSON for the configured day and running timer', async () => {
 					subIntentionQualifier: null
 				}
 			],
+			nextAction: {
+				id: 1,
+				goalId: 1,
+				orderNumber: 1,
+				text: 'Read a chapter',
+				status: 'pending',
+				subIntentionQualifier: null
+			},
 			timer: {
 				kind: 'pomodoro',
 				status: 'running',

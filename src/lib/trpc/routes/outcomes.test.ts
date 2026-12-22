@@ -1,5 +1,7 @@
 import { createDb, getDb, setDb } from '#lib/db/db.js';
 import { runMigrations } from '#lib/db/migrate-to-latest.js';
+import { seedTestUser, testContext } from '#lib/server/auth/test-helpers.js';
+import { DEFAULT_USER_ID } from '#lib/types/auth.js';
 import type { DB } from '#lib/types/data.js';
 import type { Kysely } from 'kysely';
 import { afterEach, beforeEach, describe, expect, it } from 'vite-plus/test';
@@ -7,6 +9,7 @@ import type { Outcome } from '../types';
 import { createCallerFactory, router } from '../router';
 
 const TEST_GOAL = {
+	userId: DEFAULT_USER_ID,
 	active: 1,
 	title: 'Test Goal',
 	description: 'A goal for testing purposes.',
@@ -15,6 +18,7 @@ const TEST_GOAL = {
 };
 
 const TEST_INTENTION = {
+	userId: DEFAULT_USER_ID,
 	goalId: 1,
 	orderNumber: 1,
 	status: 'pending' as const,
@@ -26,12 +30,13 @@ const TEST_INTENTION = {
 describe('outcomes', () => {
 	let db: Kysely<DB>;
 	const createCaller = createCallerFactory(router);
-	const caller = createCaller({});
+	const caller = createCaller(testContext());
 
 	beforeEach(async () => {
 		setDb(createDb(':memory:'));
 		db = getDb();
 		await runMigrations(db);
+		await seedTestUser(db);
 
 		await db.insertInto('goals').values(TEST_GOAL).execute();
 		await db.insertInto('intentions').values(TEST_INTENTION).execute();
@@ -271,8 +276,14 @@ describe('outcomes', () => {
 	});
 
 	it('verdictsByOutcomeIds returns verdicts only for the requested outcomes', async () => {
-		await db.insertInto('outcomes').values({ reviewed: 1, date: '2026-01-01' }).execute();
-		await db.insertInto('outcomes').values({ reviewed: 1, date: '2026-01-02' }).execute();
+		await db
+			.insertInto('outcomes')
+			.values({ userId: DEFAULT_USER_ID, reviewed: 1, date: '2026-01-01' })
+			.execute();
+		await db
+			.insertInto('outcomes')
+			.values({ userId: DEFAULT_USER_ID, reviewed: 1, date: '2026-01-02' })
+			.execute();
 		await db
 			.insertInto('outcome_verdicts')
 			.values([
@@ -293,9 +304,18 @@ describe('outcomes', () => {
 	});
 
 	it('list filters by date range', async () => {
-		await db.insertInto('outcomes').values({ reviewed: 0, date: '2026-01-01' }).execute();
-		await db.insertInto('outcomes').values({ reviewed: 0, date: '2026-02-01' }).execute();
-		await db.insertInto('outcomes').values({ reviewed: 0, date: '2026-03-01' }).execute();
+		await db
+			.insertInto('outcomes')
+			.values({ userId: DEFAULT_USER_ID, reviewed: 0, date: '2026-01-01' })
+			.execute();
+		await db
+			.insertInto('outcomes')
+			.values({ userId: DEFAULT_USER_ID, reviewed: 0, date: '2026-02-01' })
+			.execute();
+		await db
+			.insertInto('outcomes')
+			.values({ userId: DEFAULT_USER_ID, reviewed: 0, date: '2026-03-01' })
+			.execute();
 
 		const result = (await caller.outcomes.list({
 			startDate: new Date('2026-01-15T00:00:00Z'),

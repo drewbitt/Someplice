@@ -6,6 +6,8 @@ import { DatabaseSync } from 'node:sqlite';
 import { afterEach, beforeEach, describe, expect, it } from 'vite-plus/test';
 import { createNodeSqliteDialect } from './node-sqlite.ts';
 import { deleteOrphanedOutcomes } from './queries';
+import { DEFAULT_USER_ID } from '#lib/types/auth.js';
+import { seedTestUser } from '#lib/server/auth/test-helpers.js';
 
 describe('outcome query helpers', () => {
 	let db: Kysely<DB>;
@@ -22,6 +24,7 @@ describe('outcome query helpers', () => {
 			}
 		});
 		await runMigrations(db);
+		await seedTestUser(db);
 		queries = [];
 	});
 
@@ -30,7 +33,10 @@ describe('outcome query helpers', () => {
 	});
 
 	it('does not delete anything or execute SQL for an empty candidate list', async () => {
-		await db.insertInto('outcomes').values({ date: '2023-07-01', reviewed: 0 }).execute();
+		await db
+			.insertInto('outcomes')
+			.values({ userId: DEFAULT_USER_ID, date: '2023-07-01', reviewed: 0 })
+			.execute();
 		queries = [];
 		await deleteOrphanedOutcomes(db, []);
 		expect(queries).toHaveLength(0);
@@ -40,12 +46,20 @@ describe('outcome query helpers', () => {
 	it('only deletes specified orphans and preserves intention links and verdicts', async () => {
 		await db
 			.insertInto('goals')
-			.values({ id: 1, active: 1, orderNumber: 1, title: 'Read', color: 'navy' })
+			.values({
+				id: 1,
+				userId: DEFAULT_USER_ID,
+				active: 1,
+				orderNumber: 1,
+				title: 'Read',
+				color: 'navy'
+			})
 			.execute();
 		await db
 			.insertInto('intentions')
 			.values({
 				id: 1,
+				userId: DEFAULT_USER_ID,
 				goalId: 1,
 				orderNumber: 1,
 				status: 'pending',
@@ -55,7 +69,14 @@ describe('outcome query helpers', () => {
 			.execute();
 		await db
 			.insertInto('outcomes')
-			.values([1, 2, 3, 4].map((id) => ({ id, reviewed: 1, date: `2023-07-0${id}` })))
+			.values(
+				[1, 2, 3, 4].map((id) => ({
+					id,
+					userId: DEFAULT_USER_ID,
+					reviewed: 1,
+					date: `2023-07-0${id}`
+				}))
+			)
 			.execute();
 		await db.insertInto('outcomes_intentions').values({ outcomeId: 1, intentionId: 1 }).execute();
 		await db
@@ -78,7 +99,7 @@ describe('outcome query helpers', () => {
 					Array.from({ length: Math.min(500, count - offset) }, (_, i) => {
 						const id = offset + i + 1;
 						const date = new Date(Date.UTC(2020, 0, id)).toISOString().slice(0, 10);
-						return { id, date, reviewed: 0 };
+						return { id, userId: DEFAULT_USER_ID, date, reviewed: 0 };
 					})
 				)
 				.execute();

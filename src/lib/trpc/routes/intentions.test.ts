@@ -1,6 +1,8 @@
 import { createDb, getDb, setDb } from '#lib/db/db.js';
 import { runMigrations } from '#lib/db/migrate-to-latest.js';
 import { getConfiguredTimeZone } from '#lib/db/queries.js';
+import { seedTestUser, testContext } from '#lib/server/auth/test-helpers.js';
+import { DEFAULT_USER_ID } from '#lib/types/auth.js';
 import { wallClockInZone } from '#lib/utils/index.js';
 import type { DB } from '#lib/types/data.js';
 import { sql, type Kysely, type UpdateResult } from 'kysely';
@@ -21,17 +23,22 @@ const TEST_INTENTION: Intention = {
 describe('intentions', () => {
 	let db: Kysely<DB>;
 	const createCaller = createCallerFactory(router);
-	const caller = createCaller({});
+	const caller = createCaller(testContext());
 	const seedIntentions = (...rows: Intention[]) =>
-		db.insertInto('intentions').values(rows).execute();
+		db
+			.insertInto('intentions')
+			.values(rows.map((r) => ({ ...r, userId: DEFAULT_USER_ID })))
+			.execute();
 
 	beforeEach(async () => {
 		setDb(createDb(':memory:'));
 		db = getDb();
 		await runMigrations(db);
+		await seedTestUser(db);
 
 		// Insert a test goal
 		const TEST_GOAL = {
+			userId: DEFAULT_USER_ID,
 			active: 1,
 			title: 'Test Goal',
 			description: 'A goal for testing purposes.',
@@ -75,7 +82,11 @@ describe('intentions', () => {
 			{ id: 2, orderNumber: 1 }
 		]);
 		expect(saved).toEqual(
-			await db.selectFrom('intentions').selectAll().orderBy('orderNumber').execute()
+			await db
+				.selectFrom('intentions')
+				.select(['id', 'goalId', 'orderNumber', 'status', 'text', 'subIntentionQualifier', 'date'])
+				.orderBy('orderNumber')
+				.execute()
 		);
 		expect(
 			await db.selectFrom('intentions').selectAll().where('id', '=', 1).executeTakeFirst()
@@ -243,7 +254,7 @@ describe('intentions', () => {
 		const saved = () =>
 			db
 				.selectFrom('intentions')
-				.selectAll()
+				.select(['id', 'goalId', 'orderNumber', 'status', 'text', 'subIntentionQualifier', 'date'])
 				.where('date', '=', TEST_INTENTION.date)
 				.orderBy('orderNumber')
 				.execute();
@@ -264,7 +275,7 @@ describe('intentions', () => {
 			expect(await saved()).toEqual(rows);
 			expect(
 				await db.selectFrom('intentions').selectAll().where('id', '=', 7).executeTakeFirst()
-			).toEqual(otherDay);
+			).toMatchObject(otherDay);
 		});
 
 		it('retries do not override a subsequent manual order', async () => {
@@ -518,7 +529,7 @@ describe('intentions', () => {
 		await seedIntentions(TEST_INTENTION);
 		const outcome = await db
 			.insertInto('outcomes')
-			.values({ reviewed: 1, date: '2023-07-01' })
+			.values({ userId: DEFAULT_USER_ID, reviewed: 1, date: '2023-07-01' })
 			.returning('id')
 			.executeTakeFirstOrThrow();
 		await db
@@ -541,7 +552,7 @@ describe('intentions', () => {
 		await seedIntentions(TEST_INTENTION, intention2);
 		const outcome = await db
 			.insertInto('outcomes')
-			.values({ reviewed: 1, date: '2023-07-01' })
+			.values({ userId: DEFAULT_USER_ID, reviewed: 1, date: '2023-07-01' })
 			.returning('id')
 			.executeTakeFirstOrThrow();
 		await db

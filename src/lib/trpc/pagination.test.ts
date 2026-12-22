@@ -2,9 +2,11 @@ import { afterEach, beforeEach, expect, test } from 'vite-plus/test';
 import { createDb, setDb } from '#lib/db/db.js';
 import { runMigrations } from '#lib/db/migrate-to-latest.js';
 import { createCallerFactory, router } from './router';
+import { DEFAULT_USER_ID } from '#lib/types/auth.js';
+import { seedTestUser, testContext } from '#lib/server/auth/test-helpers.js';
 
 let db: ReturnType<typeof createDb>;
-const caller = createCallerFactory(router)({});
+const caller = createCallerFactory(router)(testContext());
 interface Pagination {
 	limit?: number;
 	offset?: number;
@@ -29,17 +31,35 @@ beforeEach(async () => {
 	db = createDb(':memory:');
 	setDb(db);
 	await runMigrations(db);
+	await seedTestUser(db);
 	await db
 		.insertInto('goals')
-		.values({ id: 1, active: 1, orderNumber: 1, title: 'Read', color: 'navy' })
+		.values({
+			id: 1,
+			userId: DEFAULT_USER_ID,
+			active: 1,
+			orderNumber: 1,
+			title: 'Read',
+			color: 'navy'
+		})
 		.execute();
 	for (const date of ['2026-01-01', '2026-01-02', '2026-01-03']) {
 		const timestamp = `${date}T12:00:00.000Z`;
 		await db
 			.insertInto('intentions')
-			.values({ goalId: 1, orderNumber: 1, status: 'pending', text: 'Read', date: timestamp })
+			.values({
+				userId: DEFAULT_USER_ID,
+				goalId: 1,
+				orderNumber: 1,
+				status: 'pending',
+				text: 'Read',
+				date: timestamp
+			})
 			.execute();
-		await db.insertInto('outcomes').values({ date, reviewed: 1 }).execute();
+		await db
+			.insertInto('outcomes')
+			.values({ userId: DEFAULT_USER_ID, date, reviewed: 1 })
+			.execute();
 		await db
 			.insertInto('priorities')
 			.values({ goalId: 1, text: 'Read', createdAt: timestamp, completedAt: timestamp })

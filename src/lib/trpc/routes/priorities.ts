@@ -1,7 +1,7 @@
 import { logger } from '#lib/trpc/middleware/logger.js';
-import { procedure, t } from '#lib/trpc/t.js';
+import { authedProcedure, t } from '#lib/trpc/t.js';
 import { getDb } from '#lib/db/db.js';
-import { NoResultError, type Selectable } from 'kysely';
+import type { Selectable } from 'kysely';
 import { z } from 'zod';
 import { PaginationSchema } from '../pagination';
 import type { Priorities } from '#lib/types/data.js';
@@ -19,9 +19,20 @@ const PrioritySchema = z.object({
 	reflection: z.string().nullable()
 });
 
+const priorityColumns = [
+	'priorities.id',
+	'priorities.goalId',
+	'priorities.text',
+	'priorities.description',
+	'priorities.checkInDate',
+	'priorities.createdAt',
+	'priorities.completedAt',
+	'priorities.reflection'
+] as const;
+
 export const priorities = t.router({
 	/** List priorities; by default, only the active priority for each goal. */
-	list: procedure
+	list: authedProcedure
 		.use(logger)
 		.input(
 			z
@@ -30,17 +41,18 @@ export const priorities = t.router({
 				})
 				.optional()
 		)
-		.query<Selectable<Priorities>[]>(async ({ input }) => {
-			let query = getDb().selectFrom('priorities').selectAll().orderBy('goalId', 'asc');
-
-			if (input?.activeOnly ?? true) {
-				query = query.where('completedAt', 'is', null);
-			}
-
-			return await query.execute();
-		}),
+		.query<Selectable<Priorities>[]>(({ ctx, input }) =>
+			getDb()
+				.selectFrom('priorities')
+				.innerJoin('goals', 'goals.id', 'priorities.goalId')
+				.select(priorityColumns)
+				.where('goals.userId', '=', ctx.user.id)
+				.$if(input?.activeOnly ?? true, (qb) => qb.where('priorities.completedAt', 'is', null))
+				.orderBy('priorities.goalId', 'asc')
+				.execute()
+		),
 	/** List completed priorities, newest first. */
-	listCompleted: procedure
+	listCompleted: authedProcedure
 		.use(logger)
 		.input(
 			z
@@ -56,33 +68,34 @@ export const priorities = t.router({
 				})
 				.optional()
 		)
-		.query<Selectable<Priorities>[]>(async ({ input }) => {
-			let query = getDb()
+		.query<Selectable<Priorities>[]>(({ ctx, input }) => {
+			const range =
+				input?.startDate && input?.endDate
+					? adjustToUTCStartAndEndOfDay(input.startDate, input.endDate)
+					: null;
+			return getDb()
 				.selectFrom('priorities')
-				.selectAll()
-				.where('completedAt', 'is not', null)
-				.orderBy('completedAt', 'desc');
-
-			if (input?.goalId) {
-				query = query.where('goalId', '=', input.goalId);
-			}
-			if (input?.startDate && input?.endDate) {
-				const { startDate, endDate } = adjustToUTCStartAndEndOfDay(input.startDate, input.endDate);
-				query = query
-					.where('completedAt', '>=', startDate.toISOString())
-					.where('completedAt', '<=', endDate.toISOString());
-			}
-			if (input?.limit !== undefined) {
-				query = query.limit(input.limit);
-			}
-			if (input?.offset !== undefined) {
-				query = query.limit(input.limit ?? -1).offset(input.offset);
-			}
-
-			return await query.execute();
+				.innerJoin('goals', 'goals.id', 'priorities.goalId')
+				.select(priorityColumns)
+				.where('goals.userId', '=', ctx.user.id)
+				.where('priorities.completedAt', 'is not', null)
+				.$if(input?.goalId !== undefined, (qb) =>
+					qb.where('priorities.goalId', '=', input!.goalId!)
+				)
+				.$if(range !== null, (qb) =>
+					qb
+						.where('priorities.completedAt', '>=', range!.startDate.toISOString())
+						.where('priorities.completedAt', '<=', range!.endDate.toISOString())
+				)
+				.$if(input?.limit !== undefined, (qb) => qb.limit(input!.limit!))
+				.$if(input?.offset !== undefined, (qb) =>
+					qb.limit(input?.limit ?? -1).offset(input!.offset!)
+				)
+				.orderBy('priorities.completedAt', 'desc')
+				.execute();
 		}),
 	/** Edit the active priority in place, or create one. Preserve milestone history. */
-	upsert: procedure
+	upsert: authedProcedure
 		.use(logger)
 		.input(
 			PrioritySchema.pick({ goalId: true, text: true }).extend({
@@ -91,18 +104,26 @@ export const priorities = t.router({
 				checkInDate: PrioritySchema.shape.checkInDate.optional()
 			})
 		)
-		.mutation(async ({ input }) => {
+		.mutation(async ({ ctx, input }) => {
+			const db = getDb();
+			await db
+				.selectFrom('goals')
+				.select('id')
+				.where('id', '=', input.goalId)
+				.where('userId', '=', ctx.user.id)
+				.executeTakeFirstOrThrow();
+
 			const fields = {
 				text: input.text,
 				description: input.description ?? null,
 				checkInDate: input.checkInDate ?? null
 			};
-			return await getDb()
+			return await db
 				.insertInto('priorities')
 				.values({
 					goalId: input.goalId,
 					...fields,
-					createdAt: (await configuredZoneNow()).toISOString()
+					createdAt: (await configuredZoneNow(db, ctx.user.id)).toISOString()
 				})
 				// Target the partial index so completed milestones remain untouched.
 				.onConflict((oc) =>
@@ -112,7 +133,7 @@ export const priorities = t.router({
 				.executeTakeFirstOrThrow();
 		}),
 	/** Complete an active priority; throw NoResultError if it is missing or already completed. */
-	complete: procedure
+	complete: authedProcedure
 		.use(logger)
 		.input(
 			z.object({
@@ -120,30 +141,46 @@ export const priorities = t.router({
 				reflection: z.string().nullable().optional()
 			})
 		)
-		.mutation(async ({ input }) => {
-			const query = getDb()
+		.mutation(async ({ ctx, input }) => {
+			const db = getDb();
+			return await db
 				.updateTable('priorities')
 				.set({
-					completedAt: (await configuredZoneNow()).toISOString(),
+					completedAt: (await configuredZoneNow(db, ctx.user.id)).toISOString(),
 					reflection: input.reflection ?? null
 				})
 				.where('id', '=', input.id)
-				.where('completedAt', 'is', null);
-			const result = await query.executeTakeFirst();
-			if (Number(result?.numUpdatedRows) === 0) {
-				throw new NoResultError(query.toOperationNode());
-			}
-			return result;
+				.where('completedAt', 'is', null)
+				.where((eb) =>
+					eb.exists(
+						eb
+							.selectFrom('goals')
+							.select('id')
+							.whereRef('goals.id', '=', 'priorities.goalId')
+							.where('goals.userId', '=', ctx.user.id)
+					)
+				)
+				.returning('id')
+				.executeTakeFirstOrThrow();
 		}),
 	/** Clear the active priority without recording a milestone. */
-	clear: procedure
+	clear: authedProcedure
 		.use(logger)
 		.input(z.object({ goalId: z.number() }))
-		.mutation(async ({ input }) => {
+		.mutation(async ({ ctx, input }) => {
 			return await getDb()
 				.deleteFrom('priorities')
 				.where('goalId', '=', input.goalId)
 				.where('completedAt', 'is', null)
+				.where((eb) =>
+					eb.exists(
+						eb
+							.selectFrom('goals')
+							.select('id')
+							.whereRef('goals.id', '=', 'priorities.goalId')
+							.where('goals.userId', '=', ctx.user.id)
+					)
+				)
 				.executeTakeFirst();
 		})
 });
