@@ -30,7 +30,11 @@ export async function up(db: Kysely<unknown>): Promise<void> {
 		.modifyEnd(sql`strict`)
 		.execute();
 
-	await db.schema.createIndex('idx_sessions_userId').on('sessions').column('userId').execute();
+	await db.schema
+		.createIndex('idx_sessions_userId_expiresAt')
+		.on('sessions')
+		.columns(['userId', 'expiresAt'])
+		.execute();
 	await db.schema
 		.createIndex('idx_sessions_expiresAt')
 		.on('sessions')
@@ -48,7 +52,7 @@ export async function up(db: Kysely<unknown>): Promise<void> {
 				.check(sql`COALESCE("createdAt" = strftime('%Y-%m-%dT%H:%M:%fZ', "createdAt"), 0)`)
 		)
 		.addPrimaryKeyConstraint('oauth_accounts_pk', ['provider', 'providerUserId'])
-		.modifyEnd(sql`strict`)
+		.modifyEnd(sql`strict, without rowid`)
 		.execute();
 
 	await db.schema
@@ -79,7 +83,7 @@ export async function up(db: Kysely<unknown>): Promise<void> {
 		.addColumn('key', 'text', (col) => col.notNull())
 		.addColumn('value', 'text', (col) => col.notNull())
 		.addPrimaryKeyConstraint('user_settings_pk', ['userId', 'key'])
-		.modifyEnd(sql`strict`)
+		.modifyEnd(sql`strict, without rowid`)
 		.execute();
 
 	// If an existing single-user database has data, bootstrap the 'default' user
@@ -122,7 +126,11 @@ export async function up(db: Kysely<unknown>): Promise<void> {
 		CREATE UNIQUE INDEX uq_goals_active_orderNumber
 		ON goals (userId, orderNumber) WHERE active = 1
 	`.execute(db);
-	await db.schema.createIndex('idx_goals_userId').on('goals').column('userId').execute();
+	await db.schema
+		.createIndex('idx_goals_userId_active_orderNumber')
+		.on('goals')
+		.columns(['userId', 'active', 'orderNumber'])
+		.execute();
 
 	// Scope intentions by userId
 	await sql`
@@ -140,12 +148,14 @@ export async function up(db: Kysely<unknown>): Promise<void> {
 		.columns(['userId', 'date'])
 		.execute();
 
-	// Scope focus_sessions by userId
+	// Scope focus_sessions by userId and replace obsolete single-user indexes
 	await sql`
 		ALTER TABLE focus_sessions
 		ADD COLUMN userId TEXT NOT NULL DEFAULT 'default'
 	`.execute(db);
 	await db.schema.dropIndex('uq_focus_sessions_active').execute();
+	await db.schema.dropIndex('idx_focus_sessions_day').execute();
+	await db.schema.dropIndex('idx_focus_sessions_startedAt').execute();
 	await sql`
 		CREATE UNIQUE INDEX uq_focus_sessions_active
 		ON focus_sessions (userId) WHERE status IN ('running', 'paused')
@@ -154,6 +164,11 @@ export async function up(db: Kysely<unknown>): Promise<void> {
 		.createIndex('idx_focus_sessions_userId_day')
 		.on('focus_sessions')
 		.columns(['userId', 'day', 'startedAt'])
+		.execute();
+	await db.schema
+		.createIndex('idx_focus_sessions_userId_startedAt')
+		.on('focus_sessions')
+		.columns(['userId', 'startedAt'])
 		.execute();
 
 	// Rebuild outcomes (and its FK children) to replace global UNIQUE(date) with UNIQUE(userId, date)
@@ -186,7 +201,7 @@ export async function up(db: Kysely<unknown>): Promise<void> {
 			col.notNull().references('intentions.id').onDelete('cascade')
 		)
 		.addPrimaryKeyConstraint('outcomes_intentions_pk', ['outcomeId', 'intentionId'])
-		.modifyEnd(sql`strict`)
+		.modifyEnd(sql`strict, without rowid`)
 		.execute();
 
 	await sql`
@@ -232,14 +247,23 @@ export async function up(db: Kysely<unknown>): Promise<void> {
 		.on('outcomes_intentions')
 		.column('intentionId')
 		.execute();
-	await db.schema
-		.createIndex('idx_outcomes_userId_date')
-		.on('outcomes')
-		.columns(['userId', 'date'])
-		.execute();
 }
 
 export async function down(db: Kysely<unknown>): Promise<void> {
+	await db.schema.dropIndex('idx_focus_sessions_userId_startedAt').ifExists().execute();
+	await db.schema.dropIndex('idx_focus_sessions_userId_day').ifExists().execute();
+	await db.schema
+		.createIndex('idx_focus_sessions_day')
+		.ifNotExists()
+		.on('focus_sessions')
+		.columns(['day', 'startedAt'])
+		.execute();
+	await db.schema
+		.createIndex('idx_focus_sessions_startedAt')
+		.ifNotExists()
+		.on('focus_sessions')
+		.column('startedAt')
+		.execute();
 	await db.schema.dropTable('user_settings').execute();
 	await db.schema.dropTable('api_tokens').execute();
 	await db.schema.dropTable('oauth_accounts').execute();

@@ -34,19 +34,17 @@ const APP_TABLES = [
 ].sort();
 const APP_INDEXES = [
 	'idx_api_tokens_userId',
-	'idx_focus_sessions_day',
-	'idx_focus_sessions_startedAt',
 	'idx_focus_sessions_userId_day',
+	'idx_focus_sessions_userId_startedAt',
 	'idx_goal_logs_goalId_date',
-	'idx_goals_userId',
+	'idx_goals_userId_active_orderNumber',
 	'idx_intentions_date',
 	'idx_intentions_goalId',
 	'idx_intentions_userId_date',
 	'idx_oauth_accounts_userId',
 	'idx_outcomes_intentions_intentionId',
-	'idx_outcomes_userId_date',
 	'idx_sessions_expiresAt',
-	'idx_sessions_userId',
+	'idx_sessions_userId_expiresAt',
 	'uq_focus_sessions_active',
 	'uq_goals_active_orderNumber',
 	'uq_intentions_date_orderNumber',
@@ -167,10 +165,10 @@ describe('migrations', () => {
 	});
 
 	it('the baseline rolls back and rebuilds cleanly', async () => {
+		await multiUser.down(migrationDb);
 		await focusIndex.down(migrationDb);
 		await focus.down(migrationDb);
 		await initial.down(migrationDb);
-		await multiUser.down(migrationDb);
 		expect(await listObjects(db, 'table')).toEqual([]);
 		expect(await listObjects(db, 'index')).toEqual([]);
 

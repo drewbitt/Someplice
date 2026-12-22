@@ -106,14 +106,14 @@ describe('outcome query helpers', () => {
 		}
 	};
 
-	it('cleans large histories in bounded batches rather than querying each outcome', async () => {
+	it('cleans large histories in a single json_each query rather than per-outcome or chunked batches', async () => {
 		await seedOutcomes(1002);
 		queries = [];
 		await deleteOrphanedOutcomes(
 			db,
 			Array.from({ length: 1001 }, (_, i) => i + 1)
 		);
-		expect(queries).toHaveLength(2);
+		expect(queries).toHaveLength(1);
 		expect(await db.selectFrom('outcomes').select('id').execute()).toEqual([{ id: 1002 }]);
 	});
 
