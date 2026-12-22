@@ -6,13 +6,12 @@ WORKDIR /app
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
 # Node 26 no longer bundles Corepack; install the project's pinned pnpm version.
 RUN --mount=type=cache,target=/root/.npm \
-    npm install --global --no-audit --no-fund "$(node -p "require('./package.json').packageManager")"
+    npm install --global --no-audit --no-fund --allow-scripts=pnpm "$(node -p "require('./package.json').packageManager")"
 # Build tools ship platform binaries as optional dependencies; hooks are only needed locally.
 RUN --mount=type=cache,target=/pnpm/store \
     pnpm install --frozen-lockfile --ignore-scripts --no-runtime --store-dir=/pnpm/store
 COPY . .
-RUN node --run build \
-    && find build/server -name '*.map' -delete
+RUN node --run build
 
 FROM alpine:3.25.1@sha256:deacde40308b959536d03736c06b3d40e090189155a25fe244ec5c606cf9dc2e
 # Pick up Alpine security fixes and dynamically linked Node 26 LTS runtime libraries.
@@ -30,8 +29,8 @@ COPY --link --chmod=644 package.json LICENSE ./
 
 USER node
 EXPOSE 3000
-HEALTHCHECK --timeout=5s --start-period=10s \
-  CMD ["node", "-e", "fetch('http://127.0.0.1:'+(process.env.PORT||3000)+'/healthz',{signal:AbortSignal.timeout(4000)}).then(r=>process.exit(r.status===204?0:1),()=>process.exit(1))"]
+HEALTHCHECK --timeout=5s --start-period=30s \
+  CMD ["sh", "-c", "wget -q --spider -T 4 \"http://127.0.0.1:${PORT:-3000}/healthz\""]
 
 # The first dynamic request initializes the database and cron
 CMD ["node", "build/index.js"]

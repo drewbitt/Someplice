@@ -8,7 +8,7 @@ import {
 	type AuthUser,
 	type SessionIdHash,
 	type UserId
-} from '#lib/types/auth.js';
+} from '#lib/types/auth.ts';
 
 export const SESSION_TTL_MS = 30 * 24 * 60 * 60 * 1000;
 const SESSION_REFRESH_THRESHOLD_MS = SESSION_TTL_MS / 2;

@@ -4,7 +4,12 @@ import { z } from 'zod';
 import type { Kysely } from 'kysely';
 import type { DB } from '#lib/types/data.js';
 import { asUserId, DEFAULT_USER_ID, type AuthUser, type UserRole } from '#lib/types/auth.js';
-import { getOidcConfig, getPublicOrigin, isSignupAllowed } from './config.js';
+import {
+	getOidcConfig,
+	getPublicOrigin,
+	isSignupAllowed,
+	isSignupExplicitlyDisabled
+} from './config.js';
 
 export const OIDC_STATE_COOKIE = 'someplice_oidc_state';
 
@@ -29,6 +34,7 @@ export class OidcAuthError extends Error {
 }
 
 const DISCOVERY_TTL_MS = 60 * 60 * 1000;
+const LOOPBACK_HOSTS = new Set(['localhost', '127.0.0.1', '[::1]', '::1']);
 
 interface CachedDiscovery {
 	key: string;
@@ -37,9 +43,19 @@ interface CachedDiscovery {
 }
 
 let cachedDiscovery: CachedDiscovery | null = null;
+let pendingDiscovery: { key: string; promise: Promise<client.Configuration> } | null = null;
 
 export function resetOidcCache(): void {
 	cachedDiscovery = null;
+	pendingDiscovery = null;
+}
+
+function allowInsecureIssuer(issuerUrl: URL): boolean {
+	if (issuerUrl.protocol !== 'http:') return false;
+	if (process.env.SOMEPLICE_OIDC_ALLOW_INSECURE?.trim().toLowerCase() === 'true') {
+		return true;
+	}
+	return LOOPBACK_HOSTS.has(issuerUrl.hostname.toLowerCase());
 }
 
 export async function getOidcClientConfig(): Promise<{
@@ -55,23 +71,35 @@ export async function getOidcClientConfig(): Promise<{
 	}
 	const key = `${env.issuer}|${env.clientId}|${env.clientSecret ?? ''}`;
 	const now = Date.now();
-	if (!cachedDiscovery || cachedDiscovery.key !== key || now >= cachedDiscovery.expiresAt) {
-		const options: client.DiscoveryRequestOptions = {};
-		if (env.issuer.startsWith('http://')) {
-			options.execute = [client.allowInsecureRequests];
+	let config: client.Configuration;
+	if (cachedDiscovery && cachedDiscovery.key === key && now < cachedDiscovery.expiresAt) {
+		config = cachedDiscovery.config;
+	} else {
+		if (!pendingDiscovery || pendingDiscovery.key !== key) {
+			const issuerUrl = new URL(env.issuer);
+			const options: client.DiscoveryRequestOptions = {};
+			if (allowInsecureIssuer(issuerUrl)) {
+				options.execute = [client.allowInsecureRequests];
+			}
+			const promise = client
+				.discovery(issuerUrl, env.clientId, env.clientSecret, undefined, options)
+				.then((discovered) => {
+					cachedDiscovery = { key, config: discovered, expiresAt: Date.now() + DISCOVERY_TTL_MS };
+					return discovered;
+				})
+				.finally(() => {
+					if (pendingDiscovery?.key === key) {
+						pendingDiscovery = null;
+					}
+				});
+			pendingDiscovery = { key, promise };
 		}
-		const config = await client.discovery(
-			new URL(env.issuer),
-			env.clientId,
-			env.clientSecret,
-			undefined,
-			options
-		);
-		cachedDiscovery = { key, config, expiresAt: now + DISCOVERY_TTL_MS };
+		config = await pendingDiscovery.promise;
 	}
+	const canonicalIssuer = config.serverMetadata().issuer || env.issuer;
 	return {
-		config: cachedDiscovery.config,
-		issuer: env.issuer,
+		config,
+		issuer: canonicalIssuer,
 		scopes: env.scopes,
 		allowedGroup: env.allowedGroup,
 		adminGroup: env.adminGroup
@@ -134,10 +162,16 @@ function normalizeUsername(raw: string): string {
 async function pickUniqueUsername(db: Kysely<DB>, candidate: string): Promise<string> {
 	const base = normalizeUsername(candidate);
 	const prefix = base.slice(0, 26);
+	// ASCII '-' (45) < '.' (46), so this range matches every `${prefix}-*` via the username index.
 	const existing = await db
 		.selectFrom('users')
 		.select('username')
-		.where((eb) => eb.or([eb('username', '=', base), eb('username', 'like', `${prefix}-%`)]))
+		.where((eb) =>
+			eb.or([
+				eb('username', '=', base),
+				eb.and([eb('username', '>=', `${prefix}-`), eb('username', '<', `${prefix}.`)])
+			])
+		)
 		.execute();
 	const taken = new Set(existing.map((r) => r.username));
 	if (!taken.has(base)) return base;
@@ -214,46 +248,48 @@ export async function completeOidcCallback(
 		}
 
 		// If an upgraded single-user DB has an unclaimed 'default' user, let the
-		// first OIDC sign-in claim it and become the instance admin.
-		const defaultUser = await trx
-			.selectFrom('users')
-			.select(['id', 'username', 'displayName', 'role'])
-			.where('id', '=', DEFAULT_USER_ID)
-			.executeTakeFirst();
-
-		if (defaultUser) {
-			const defaultLinks = await trx
-				.selectFrom('oauth_accounts')
-				.select('userId')
-				.where('userId', '=', DEFAULT_USER_ID)
+		// first eligible admin OIDC sign-in claim it. When adminGroup is configured,
+		// non-admins must not hijack the pre-existing 'default' user's data.
+		const canClaimDefault = adminGroup === undefined || groups.includes(adminGroup);
+		if (canClaimDefault) {
+			const defaultUser = await trx
+				.selectFrom('users')
+				.select(['id', 'username', 'displayName', 'role'])
+				.where('id', '=', DEFAULT_USER_ID)
 				.executeTakeFirst();
 
-			if (!defaultLinks) {
-				const username = await pickUniqueUsername(trx, preferredName);
-				await trx
-					.updateTable('users')
-					.set({ username, displayName, role: 'admin' })
-					.where('id', '=', DEFAULT_USER_ID)
-					.execute();
-				await trx
-					.insertInto('oauth_accounts')
-					.values({
-						provider: issuer,
-						providerUserId: providerSub,
-						userId: DEFAULT_USER_ID,
-						createdAt: new Date().toISOString()
-					})
-					.execute();
-				return { id: DEFAULT_USER_ID, username, displayName, role: 'admin' };
+			if (defaultUser) {
+				const defaultLinks = await trx
+					.selectFrom('oauth_accounts')
+					.select('userId')
+					.where('userId', '=', DEFAULT_USER_ID)
+					.executeTakeFirst();
+
+				if (!defaultLinks) {
+					const username = await pickUniqueUsername(trx, preferredName);
+					await trx
+						.updateTable('users')
+						.set({ username, displayName, role: 'admin' })
+						.where('id', '=', DEFAULT_USER_ID)
+						.execute();
+					await trx
+						.insertInto('oauth_accounts')
+						.values({
+							provider: issuer,
+							providerUserId: providerSub,
+							userId: DEFAULT_USER_ID,
+							createdAt: new Date().toISOString()
+						})
+						.execute();
+					return { id: DEFAULT_USER_ID, username, displayName, role: 'admin' };
+				}
 			}
 		}
 
 		const anyUser = await trx.selectFrom('users').select('id').limit(1).executeTakeFirst();
 		const isFirstUser = !anyUser;
-		const signupExplicitlyDisabled =
-			process.env.SOMEPLICE_ALLOW_SIGNUP?.trim().toLowerCase() === 'false';
 		const signupAllowed =
-			isFirstUser || isSignupAllowed() || (Boolean(allowedGroup) && !signupExplicitlyDisabled);
+			isFirstUser || isSignupAllowed() || (Boolean(allowedGroup) && !isSignupExplicitlyDisabled());
 		if (!signupAllowed) {
 			throw new OidcAuthError(
 				'signup_disabled',

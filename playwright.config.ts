@@ -38,6 +38,7 @@ export default defineConfig({
 			SOMEPLICE_TIMEZONE: 'UTC',
 			TZ: 'Pacific/Kiritimati',
 			NODE_ENV: 'production',
+			ORIGIN: baseURL,
 			HOST: '127.0.0.1',
 			PORT: port
 		},

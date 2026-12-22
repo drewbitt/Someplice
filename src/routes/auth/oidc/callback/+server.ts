@@ -1,6 +1,6 @@
 import { redirect } from '@sveltejs/kit';
 import { getDb } from '#lib/db/db.js';
-import { getPublicOrigin, safeRedirectPath } from '#lib/server/auth/config.js';
+import { getAuthMode, getPublicOrigin, safeRedirectPath } from '#lib/server/auth/config.js';
 import {
 	completeOidcCallback,
 	OIDC_STATE_COOKIE,
@@ -12,6 +12,9 @@ import { createSession, setSessionCookie } from '#lib/server/auth/session.js';
 import type { RequestHandler } from './$types';
 
 export const GET: RequestHandler = async ({ url, cookies }) => {
+	if (getAuthMode() !== 'oidc') {
+		redirect(303, '/today');
+	}
 	const isSecure = getPublicOrigin(url.origin).startsWith('https://');
 	const rawCookie = cookies.get(OIDC_STATE_COOKIE);
 	cookies.delete(OIDC_STATE_COOKIE, {

@@ -36,6 +36,10 @@ export function isSignupAllowed(): boolean {
 	return process.env.SOMEPLICE_ALLOW_SIGNUP?.trim().toLowerCase() === 'true';
 }
 
+export function isSignupExplicitlyDisabled(): boolean {
+	return process.env.SOMEPLICE_ALLOW_SIGNUP?.trim().toLowerCase() === 'false';
+}
+
 export function getPublicOrigin(fallbackOrigin: string): string {
 	const configured = process.env.SOMEPLICE_PUBLIC_ORIGIN?.trim() || process.env.ORIGIN?.trim();
 	if (configured) {
@@ -44,10 +48,35 @@ export function getPublicOrigin(fallbackOrigin: string): string {
 	return fallbackOrigin.replace(/\/+$/, '');
 }
 
-/** Ensures post-auth redirect targets stay on this origin (blocks //evil.com and /\evil.com). */
+const PLACEHOLDER_ORIGIN = 'https://someplice.invalid';
+
+function hasControlChar(value: string): boolean {
+	for (let i = 0; i < value.length; i++) {
+		const code = value.charCodeAt(i);
+		if (code <= 0x1f || code === 0x7f) return true;
+	}
+	return false;
+}
+
+/** Ensures post-auth redirect targets stay on this origin and avoid auth loops. */
 export function safeRedirectPath(raw: string | null | undefined, fallback = '/today'): string {
-	if (!raw || !raw.startsWith('/') || raw.startsWith('//') || raw.startsWith('/\\')) {
+	if (!raw || hasControlChar(raw)) {
 		return fallback;
 	}
-	return raw;
+	if (!raw.startsWith('/') || raw.startsWith('//') || raw.startsWith('/\\')) {
+		return fallback;
+	}
+	let parsed: URL;
+	try {
+		parsed = new URL(raw, PLACEHOLDER_ORIGIN);
+	} catch {
+		return fallback;
+	}
+	if (parsed.origin !== PLACEHOLDER_ORIGIN) {
+		return fallback;
+	}
+	if (parsed.pathname === '/login' || parsed.pathname.startsWith('/auth/')) {
+		return fallback;
+	}
+	return `${parsed.pathname}${parsed.search}${parsed.hash}`;
 }

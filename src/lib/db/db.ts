@@ -1,13 +1,14 @@
 import { dbLogger } from '../utils/logger.ts';
 import { createNodeSqliteDialect } from './node-sqlite.ts';
 import { DatabaseSync, type SQLOutputValue } from 'node:sqlite';
-import { HandleEmptyInListsPlugin, Kysely, replaceWithNoncontingentExpression, sql } from 'kysely';
+import { HandleEmptyInListsPlugin, Kysely, replaceWithNoncontingentExpression } from 'kysely';
 import type { DB } from '../types/data';
 import fs from 'node:fs';
 import path from 'node:path';
 
 const dbFilePath = () => process.env.DATABASE_PATH ?? './data/db.sqlite';
 
+const MAX_REGEX_CACHE = 64;
 const regexCache = new Map<string, RegExp>();
 
 // Shared by the app and tests: REGEXP must exist before any intentions writes
@@ -20,6 +21,7 @@ export const configureSqlite = (sqlite: DatabaseSync): void => {
 	sqlite.exec('PRAGMA temp_store = MEMORY');
 	sqlite.exec('PRAGMA cache_size = -16000');
 	sqlite.exec('PRAGMA foreign_keys = ON');
+	sqlite.exec('PRAGMA analysis_limit = 400');
 	sqlite.exec('PRAGMA optimize = 0x10002');
 	sqlite.function(
 		'regexp',
@@ -28,6 +30,9 @@ export const configureSqlite = (sqlite: DatabaseSync): void => {
 			if (typeof regex === 'string' && typeof text === 'string') {
 				let compiled = regexCache.get(regex);
 				if (!compiled) {
+					if (regexCache.size >= MAX_REGEX_CACHE) {
+						regexCache.clear();
+					}
 					compiled = new RegExp(regex);
 					regexCache.set(regex, compiled);
 				}
@@ -38,7 +43,12 @@ export const configureSqlite = (sqlite: DatabaseSync): void => {
 	);
 };
 
-export const createDb = (filePath: string): Kysely<DB> => {
+interface DbHandle {
+	kysely: Kysely<DB>;
+	sqlite: DatabaseSync;
+}
+
+const createDbHandle = (filePath: string): DbHandle => {
 	if (filePath !== ':memory:') {
 		const dirPath = path.dirname(filePath);
 		if (!fs.existsSync(dirPath)) {
@@ -52,45 +62,58 @@ export const createDb = (filePath: string): Kysely<DB> => {
 	}
 
 	dbLogger.debug('Initializing db instance');
-	const sqlite = new DatabaseSync(filePath);
+	const sqlite = new DatabaseSync(filePath, { timeout: 5000, defensive: true });
 	configureSqlite(sqlite);
 
-	return new Kysely<DB>({
+	const kysely = new Kysely<DB>({
 		dialect: createNodeSqliteDialect(sqlite),
 		plugins: [new HandleEmptyInListsPlugin({ strategy: replaceWithNoncontingentExpression })]
 	});
+	return { kysely, sqlite };
 };
 
+export const createDb = (filePath: string): Kysely<DB> => createDbHandle(filePath).kysely;
+
 let db: Kysely<DB> | null = null;
+let activeSqlite: DatabaseSync | null = null;
 let shutdownRegistered = false;
 
-async function closeDbOnShutdown(): Promise<void> {
-	const current = db;
-	if (!current) return;
+function closeDbOnShutdown(): void {
+	const sqlite = activeSqlite;
+	activeSqlite = null;
 	db = null;
+	if (!sqlite) return;
+	// Run synchronously because @sveltejs/adapter-node does not await sveltekit:shutdown listeners.
 	try {
-		await sql`PRAGMA optimize`.execute(current);
+		sqlite.exec('PRAGMA optimize');
+		sqlite.exec('PRAGMA wal_checkpoint(TRUNCATE)');
 	} catch {
-		// Best-effort planner stats refresh before closing.
+		// Best-effort planner stats refresh and WAL flush before closing.
 	}
-	await current.destroy();
+	try {
+		sqlite.close();
+	} catch {
+		// Ignore if already closed.
+	}
 }
 
 export const getDb = (): Kysely<DB> => {
 	if (!db) {
 		if (process.env.NODE_ENV === 'test') {
-			db = createDb(':memory:');
+			const handle = createDbHandle(':memory:');
+			db = handle.kysely;
+			activeSqlite = handle.sqlite;
 		} else {
 			const filePath = dbFilePath();
 			if (!fs.existsSync(filePath)) {
 				dbLogger.info('No database file found; it will be created and migrated on startup');
 			}
-			db = createDb(filePath);
+			const handle = createDbHandle(filePath);
+			db = handle.kysely;
+			activeSqlite = handle.sqlite;
 			if (!shutdownRegistered) {
 				shutdownRegistered = true;
-				process.once('sveltekit:shutdown', () => {
-					void closeDbOnShutdown();
-				});
+				process.once('sveltekit:shutdown', closeDbOnShutdown);
 			}
 		}
 	}
@@ -100,4 +123,5 @@ export const getDb = (): Kysely<DB> => {
 // Tests only: point getDb() at a fresh database (usually createDb(':memory:'))
 export const setDb = (newDb: Kysely<DB>): void => {
 	db = newDb;
+	activeSqlite = null;
 };
