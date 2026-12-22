@@ -26,26 +26,27 @@
 	let isDark = $derived(theme.current === 'dark');
 </script>
 
-<nav class="flex h-full w-full items-center justify-between px-5 max-[375px]:px-3">
-	<div class="flex items-center gap-6 max-[375px]:gap-3">
-		<a href="/" class="flex items-center gap-2 no-underline">
+<nav class="flex h-full w-full items-center justify-between px-5 max-[400px]:px-2">
+	<div class="flex items-center gap-6 max-[400px]:gap-1.5">
+		<a href="/" class="flex shrink-0 items-center gap-2 no-underline">
 			<img
 				src={logo}
 				alt="Someplice logo"
 				width="35"
 				height="35"
+				class="max-[400px]:h-7 max-[400px]:w-7"
 				style="transform: scale(1.8); filter: invert(39%) sepia(96%) saturate(1162%) hue-rotate(187deg) brightness(96%) contrast(87%);"
 			/>
 			<span translate="no" class="hidden text-xl text-blue-500 sm:block">Someplice</span>
 		</a>
-		<ul class="menu menu-horizontal flex gap-1 p-0 max-[375px]:flex-nowrap">
+		<ul class="menu menu-horizontal flex gap-1 p-0 max-[400px]:flex-nowrap max-[400px]:gap-0.5">
 			<li>
 				<a
 					href="/today"
 					aria-current={page.route.id === '/today' || page.route.id === '/today/focus'
 						? 'page'
 						: undefined}
-					class="rounded-md focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary focus-visible:outline-solid"
+					class="rounded-md focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary focus-visible:outline-solid max-[400px]:px-2 max-[400px]:text-xs"
 					class:bg-primary={page.route.id === '/today' || page.route.id === '/today/focus'}
 					class:text-primary-content={page.route.id === '/today' ||
 						page.route.id === '/today/focus'}
@@ -57,7 +58,7 @@
 				<a
 					href="/goals"
 					aria-current={page.url.pathname === '/goals' ? 'page' : undefined}
-					class="rounded-md focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary focus-visible:outline-solid"
+					class="rounded-md focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary focus-visible:outline-solid max-[400px]:px-2 max-[400px]:text-xs"
 					class:bg-primary={page.url.pathname === '/goals'}
 					class:text-primary-content={page.url.pathname === '/goals'}
 				>
@@ -68,7 +69,7 @@
 				<a
 					href="/journey"
 					aria-current={page.url.pathname === '/journey' ? 'page' : undefined}
-					class="rounded-md focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary focus-visible:outline-solid"
+					class="rounded-md focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary focus-visible:outline-solid max-[400px]:px-2 max-[400px]:text-xs"
 					class:bg-primary={page.url.pathname === '/journey'}
 					class:text-primary-content={page.url.pathname === '/journey'}
 				>
@@ -77,13 +78,13 @@
 			</li>
 		</ul>
 	</div>
-	<div class="flex items-center gap-1">
+	<div class="flex shrink-0 items-center gap-1 max-[400px]:gap-0">
 		{#if page.data.user}
 			<a
 				href="/settings"
 				aria-label="Settings"
 				aria-current={page.url.pathname === '/settings' ? 'page' : undefined}
-				class="btn btn-ghost px-2 btn-sm"
+				class="btn btn-ghost px-2 btn-sm max-[400px]:btn-square"
 				class:btn-active={page.url.pathname === '/settings'}
 			>
 				<svg
@@ -107,7 +108,11 @@
 			</a>
 		{/if}
 		<div class="tooltip tooltip-bottom" data-tip="{mod} + J">
-			<button class="btn btn-square btn-ghost" onclick={toggleTheme} aria-label="Toggle theme">
+			<button
+				class="btn btn-square btn-ghost max-[400px]:btn-sm"
+				onclick={toggleTheme}
+				aria-label="Toggle theme"
+			>
 				{#if isDark}
 					<svg
 						xmlns="http://www.w3.org/2000/svg"
