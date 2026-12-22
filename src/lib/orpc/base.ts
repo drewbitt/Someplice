@@ -1,7 +1,7 @@
 import { ORPCError, os } from '@orpc/server';
 import { NoResultError } from 'kysely';
 import type { ApiScope } from '#lib/server/auth/api-token.js';
-import { trpcLogger } from '#lib/utils/logger.js';
+import { rpcLogger } from '#lib/utils/logger.js';
 import type { Context } from './context.js';
 
 // node:sqlite failures carry a numeric `errcode`; its low byte is the primary
@@ -23,7 +23,7 @@ const mapAndLogErrors = base.middleware(async ({ next, path }) => {
 	const start = Date.now();
 	try {
 		const result = await next();
-		trpcLogger.debug(`${path.join('.')} - OK - ${Date.now() - start}ms`);
+		rpcLogger.debug(`${path.join('.')} - OK - ${Date.now() - start}ms`);
 		return result;
 	} catch (error) {
 		if (error instanceof ORPCError) {
@@ -32,7 +32,7 @@ const mapAndLogErrors = base.middleware(async ({ next, path }) => {
 					`orpcLogger Got error in test environment. Message: ${error.message}, Code: ${error.code}`
 				);
 			} else if (error.status >= 500) {
-				trpcLogger.error(`${path.join('.')} - ${error.code}:`, error);
+				rpcLogger.error(`${path.join('.')} - ${error.code}:`, error);
 			}
 			throw error;
 		}
@@ -44,7 +44,7 @@ const mapAndLogErrors = base.middleware(async ({ next, path }) => {
 			throw new ORPCError('BAD_REQUEST', { message: 'Invalid request', cause: error });
 		}
 		if (process.env.NODE_ENV !== 'test') {
-			trpcLogger.error(`${path.join('.')} - INTERNAL_SERVER_ERROR:`, error);
+			rpcLogger.error(`${path.join('.')} - INTERNAL_SERVER_ERROR:`, error);
 		}
 		throw new ORPCError('INTERNAL_SERVER_ERROR', {
 			message: 'Internal server error',

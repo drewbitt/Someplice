@@ -18,7 +18,7 @@ export const settings = {
 	 * The effective timezone used for every day boundary (stored user setting →
 	 * SOMEPLICE_TIMEZONE → UTC).
 	 */
-	getTimeZone: authed.handler(async ({ context }) => {
+	getTimeZone: authed.route({ method: 'GET' }).handler(async ({ context }) => {
 		return getConfiguredTimeZone(getDb(), context.user.id);
 	}),
 	/**

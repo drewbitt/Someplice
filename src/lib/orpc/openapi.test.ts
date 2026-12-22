@@ -113,3 +113,26 @@ it('serves JSON for the configured day and running timer via Bearer token', asyn
 		await db.destroy();
 	}
 });
+
+it('serves OpenAPI 3.1 spec with typed schemas and interactive docs publicly', async () => {
+	const specUrl = new URL('http://localhost/api/v1/openapi.json');
+	const specRes = await handleApiV1Request(new Request(specUrl), specUrl);
+	expect(specRes.status).toBe(200);
+	expect(specRes.headers.get('cache-control')).toBe('public, max-age=300');
+	const spec = (await specRes.json()) as {
+		openapi: string;
+		paths: Record<string, Record<string, { responses?: Record<string, { content?: unknown }> }>>;
+	};
+	expect(spec.openapi).toMatch(/^3\.1\./);
+	expect(spec.paths['/me']?.get?.responses?.['200']?.content).toBeDefined();
+	expect(spec.paths['/today']?.get?.responses?.['200']?.content).toBeDefined();
+	expect(spec.paths['/goals']?.get?.responses?.['200']?.content).toBeDefined();
+	expect(spec.paths['/intentions']?.get?.responses?.['200']?.content).toBeDefined();
+	expect(spec.paths['/focus']?.get?.responses?.['200']?.content).toBeDefined();
+
+	const docsUrl = new URL('http://localhost/api/v1/docs');
+	const docsRes = await handleApiV1Request(new Request(docsUrl), docsUrl);
+	expect(docsRes.status).toBe(200);
+	expect(docsRes.headers.get('content-type')).toContain('text/html');
+	expect(await docsRes.text()).toContain('Someplice API Reference');
+});

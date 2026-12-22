@@ -6,13 +6,15 @@ import { configuredZoneNow, getConfiguredTimeZone } from '#lib/db/queries.js';
 import { elapsedSeconds, FOCUS_DEFAULTS, FOCUS_KINDS, MAX_FOCUS_MINUTES } from '#lib/focus.js';
 import { dateKeyInZone } from '#lib/utils/index.js';
 import { authed, scoped } from '../base.js';
+import type { Context } from '../context.js';
 import { INTENTION_STATUSES } from '../enums.js';
 import { goals } from './goals.js';
 import { intentions } from './intentions.js';
 import { priorities } from './priorities.js';
-import { focus } from './focus.js';
+import { focus, TimerPreferences } from './focus.js';
 
 const internalRouter = { goals, intentions, priorities, focus };
+const internal = (context: Context) => createRouterClient(internalRouter, { context });
 
 const PUBLIC_INTENTION_COLUMNS = [
 	'id',
@@ -23,6 +25,88 @@ const PUBLIC_INTENTION_COLUMNS = [
 	'subIntentionQualifier',
 	'date'
 ] as const;
+
+const PublicIntentionSchema = z.object({
+	id: z.number().int().nullable(),
+	goalId: z.number().int(),
+	orderNumber: z.number().int(),
+	status: z.enum(INTENTION_STATUSES),
+	text: z.string(),
+	subIntentionQualifier: z.string().nullable(),
+	date: z.string()
+});
+
+const PriorityOutputSchema = z.object({
+	id: z.number().int().nullable(),
+	goalId: z.number().int(),
+	text: z.string(),
+	description: z.string().nullable(),
+	checkInDate: z.string().nullable(),
+	createdAt: z.string(),
+	completedAt: z.string().nullable(),
+	reflection: z.string().nullable()
+});
+
+const GoalWithPrioritySchema = z.object({
+	id: z.number().int().nullable(),
+	active: z.number().int(),
+	orderNumber: z.number().int(),
+	title: z.string(),
+	description: z.string().nullable(),
+	color: z.string(),
+	priority: PriorityOutputSchema.nullable()
+});
+
+const FocusSessionOutputSchema = z.object({
+	id: z.string(),
+	kind: z.enum(FOCUS_KINDS),
+	status: z.string(),
+	day: z.string(),
+	intentionId: z.number().int().nullable(),
+	intentionText: z.string().nullable(),
+	plannedSeconds: z.number().int(),
+	elapsedSeconds: z.number().int(),
+	startedAt: z.number().int(),
+	lastStartedAt: z.number().int().nullable(),
+	endedAt: z.number().int().nullable(),
+	revision: z.number().int()
+});
+
+const FocusStateOutputSchema = z.object({
+	now: z.number().int(),
+	day: z.string(),
+	active: FocusSessionOutputSchema.nullable(),
+	latest: FocusSessionOutputSchema.nullable(),
+	recent: z.array(FocusSessionOutputSchema),
+	totals: z.object({
+		pomodoros: z.number().int(),
+		seconds: z.number().int()
+	}),
+	credits: z.object({
+		day: z.string(),
+		byIntention: z.record(
+			z.string(),
+			z.object({ pomodoros: z.number().int(), seconds: z.number().int() })
+		)
+	}),
+	intentions: z.array(
+		z.object({
+			id: z.number().int().nullable(),
+			goalId: z.number().int(),
+			text: z.string(),
+			goalTitle: z.string(),
+			goalColor: z.string()
+		})
+	),
+	creditIntentions: z.array(
+		z.object({
+			id: z.number().int().nullable(),
+			text: z.string(),
+			goalTitle: z.string()
+		})
+	),
+	preferences: TimerPreferences
+});
 
 export const MeOutputSchema = z.object({
 	id: z.string(),
@@ -222,9 +306,10 @@ export const v1 = {
 			tags: ['Goals']
 		})
 		.input(z.object({ active: z.enum(['true', 'false', '1', '0']).optional() }).optional())
+		.output(z.object({ goals: z.array(GoalWithPrioritySchema) }))
 		.handler(async ({ context, input }) => {
 			const active = input?.active === 'false' || input?.active === '0' ? 0 : 1;
-			const client = createRouterClient(internalRouter, { context });
+			const client = internal(context);
 			const [goalRows, priorityRows] = await Promise.all([
 				client.goals.list(active),
 				client.priorities.list({ activeOnly: true })
@@ -255,8 +340,7 @@ export const v1 = {
 		)
 		.output(z.object({ id: z.number().int().nullable() }))
 		.handler(async ({ context, input }) => {
-			const client = createRouterClient(internalRouter, { context });
-			const created = await client.goals.add({
+			const created = await internal(context).goals.add({
 				active: 1,
 				title: input.title,
 				description: input.description,
@@ -273,12 +357,12 @@ export const v1 = {
 			tags: ['Intentions']
 		})
 		.input(z.object({ date: z.iso.date().optional() }).optional())
+		.output(z.object({ day: z.string(), intentions: z.array(PublicIntentionSchema) }))
 		.handler(async ({ context, input }) => {
 			const targetDate = input?.date
 				? new Date(`${input.date}T12:00:00.000Z`)
 				: await configuredZoneNow(getDb(), context.user.id);
-			const client = createRouterClient(internalRouter, { context });
-			const rows = await client.intentions.list({
+			const rows = await internal(context).intentions.list({
 				startDate: targetDate,
 				endDate: targetDate
 			});
@@ -310,8 +394,9 @@ export const v1 = {
 					message: 'Provide either goalId or goalOrderNumber.'
 				})
 		)
+		.output(z.object({ intention: PublicIntentionSchema }))
 		.handler(async ({ context, input }) => {
-			const client = createRouterClient(internalRouter, { context });
+			const client = internal(context);
 			const now = await configuredZoneNow(getDb(), context.user.id);
 
 			let goalId = input.goalId;
@@ -363,6 +448,7 @@ export const v1 = {
 					message: 'Provide at least one field to update.'
 				})
 		)
+		.output(z.object({ intention: PublicIntentionSchema }))
 		.handler(async ({ context, input }) => {
 			const updates: { status?: (typeof INTENTION_STATUSES)[number]; text?: string } = {};
 			if (input.status !== undefined) updates.status = input.status;
@@ -392,8 +478,7 @@ export const v1 = {
 		})
 		.input(z.object({ id: z.coerce.number().int().positive() }))
 		.handler(async ({ context, input }) => {
-			const client = createRouterClient(internalRouter, { context });
-			await client.intentions.delete(input.id);
+			await internal(context).intentions.delete(input.id);
 		}),
 
 	getFocus: scoped('focus:read')
@@ -403,9 +488,9 @@ export const v1 = {
 			summary: 'Get current focus timer status and today totals',
 			tags: ['Focus']
 		})
+		.output(FocusStateOutputSchema)
 		.handler(async ({ context }) => {
-			const client = createRouterClient(internalRouter, { context });
-			return await client.focus.state();
+			return await internal(context).focus.state();
 		}),
 
 	controlFocus: scoped('focus:write')
@@ -428,8 +513,9 @@ export const v1 = {
 				})
 			])
 		)
+		.output(FocusStateOutputSchema)
 		.handler(async ({ context, input }) => {
-			const client = createRouterClient(internalRouter, { context });
+			const client = internal(context);
 			if (input.action === 'start') {
 				const current = await client.focus.state();
 				const defaultMinutes =

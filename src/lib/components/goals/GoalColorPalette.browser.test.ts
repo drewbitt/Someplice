@@ -6,7 +6,7 @@ import GoalColorPalette from './GoalColorPalette.svelte';
 import { colors } from './colors';
 
 const api = vi.hoisted(() => ({ list: vi.fn() }));
-vi.mock('#lib/orpc/client.js', () => ({ trpc: () => ({ goals: { list: { query: api.list } } }) }));
+vi.mock('#lib/orpc/client.js', () => ({ orpc: () => ({ goals: { list: api.list } }) }));
 beforeEach(() => {
 	api.list.mockReset().mockResolvedValue([]);
 });

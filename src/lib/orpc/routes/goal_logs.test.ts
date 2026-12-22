@@ -22,7 +22,7 @@ describe('goal_logs', () => {
 		await db.destroy();
 	});
 
-	it('ensure adding a goal with TRPC starts it', async () => {
+	it('ensure adding a goal with oRPC starts it', async () => {
 		// Add a test goal
 		const TEST_GOAL = {
 			active: 1,

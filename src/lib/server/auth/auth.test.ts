@@ -75,34 +75,34 @@ describe('sessions (Copenhagen Book)', () => {
 
 describe('CSRF Fetch Metadata guard', () => {
 	it('allows safe methods and same-origin, blocks cross-site and same-site', () => {
-		const getReq = new Request('https://app.example.com/api/trpc/goals.list', { method: 'GET' });
+		const getReq = new Request('https://app.example.com/api/rpc/goals/list', { method: 'GET' });
 		expect(isCsrfSafe(getReq, 'https://app.example.com')).toBe(true);
 
-		const sameOrigin = new Request('https://app.example.com/api/trpc/goals.add', {
+		const sameOrigin = new Request('https://app.example.com/api/rpc/goals/add', {
 			method: 'POST',
 			headers: { 'sec-fetch-site': 'same-origin' }
 		});
 		expect(isCsrfSafe(sameOrigin, 'https://app.example.com')).toBe(true);
 
-		const crossSite = new Request('https://app.example.com/api/trpc/goals.add', {
+		const crossSite = new Request('https://app.example.com/api/rpc/goals/add', {
 			method: 'POST',
 			headers: { 'sec-fetch-site': 'cross-site' }
 		});
 		expect(isCsrfSafe(crossSite, 'https://app.example.com')).toBe(false);
 
-		const siblingSubdomain = new Request('https://app.example.com/api/trpc/goals.add', {
+		const siblingSubdomain = new Request('https://app.example.com/api/rpc/goals/add', {
 			method: 'POST',
 			headers: { 'sec-fetch-site': 'same-site' }
 		});
 		expect(isCsrfSafe(siblingSubdomain, 'https://app.example.com')).toBe(false);
 
-		const originFallbackOk = new Request('https://app.example.com/api/trpc/goals.add', {
+		const originFallbackOk = new Request('https://app.example.com/api/rpc/goals/add', {
 			method: 'POST',
 			headers: { origin: 'https://app.example.com' }
 		});
 		expect(isCsrfSafe(originFallbackOk, 'https://app.example.com')).toBe(true);
 
-		const originFallbackBad = new Request('https://app.example.com/api/trpc/goals.add', {
+		const originFallbackBad = new Request('https://app.example.com/api/rpc/goals/add', {
 			method: 'POST',
 			headers: { origin: 'https://evil.example.com' }
 		});
@@ -266,7 +266,7 @@ describe('OIDC flow (openid-client v6)', () => {
 });
 
 describe('multi-user tenant isolation and REST API v1', () => {
-	it('isolates data between users across tRPC and /api/v1/* with scoped tokens', async () => {
+	it('isolates data between users across oRPC and /api/v1/* with scoped tokens', async () => {
 		const db = createDb(':memory:');
 		setDb(db);
 		await runMigrations(db);

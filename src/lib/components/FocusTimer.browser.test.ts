@@ -6,12 +6,12 @@ import FocusTimer from './FocusTimerHarness.svelte';
 import '../../app.css';
 
 const api = vi.hoisted(() => ({
-	state: { query: vi.fn() },
-	activity: { query: vi.fn() },
-	start: { mutate: vi.fn() },
-	control: { mutate: vi.fn() }
+	state: vi.fn(),
+	activity: vi.fn(),
+	start: vi.fn(),
+	control: vi.fn()
 }));
-vi.mock('#lib/orpc/client.js', () => ({ trpc: () => ({ focus: api }) }));
+vi.mock('#lib/orpc/client.js', () => ({ orpc: () => ({ focus: api }) }));
 const invalidate = vi.hoisted(() => vi.fn());
 vi.mock('$app/navigation', () => ({ invalidate }));
 type Snapshot = RouterOutputs['focus']['state'];
@@ -58,9 +58,9 @@ const snapshot = (active: Session | null = null): Snapshot => ({
 
 beforeEach(() => {
 	vi.resetAllMocks();
-	api.state.query.mockResolvedValue(snapshot());
-	api.activity.query.mockImplementation(() => {
-		const read = api.state.query.getMockImplementation();
+	api.state.mockResolvedValue(snapshot());
+	api.activity.mockImplementation(() => {
+		const read = api.state.getMockImplementation();
 		return read?.();
 	});
 });
@@ -71,7 +71,7 @@ afterEach(() => {
 
 test('starts the selected intention and prevents duplicate submissions while saving', async () => {
 	let resolve!: (value: Snapshot) => void;
-	api.start.mutate.mockReturnValue(
+	api.start.mockReturnValue(
 		new Promise<Snapshot>((done) => {
 			resolve = done;
 		})
@@ -86,7 +86,7 @@ test('starts the selected intention and prevents duplicate submissions while sav
 		.toBeVisible();
 	await screen.getByRole('button', { name: 'Start Pomodoro · 25m' }).click();
 	await expect.element(screen.getByRole('button', { name: 'Start Pomodoro · 25m' })).toBeDisabled();
-	expect(api.start.mutate).toHaveBeenCalledExactlyOnceWith(
+	expect(api.start).toHaveBeenCalledExactlyOnceWith(
 		expect.objectContaining({
 			kind: 'pomodoro',
 			intentionId: 2,
@@ -95,7 +95,7 @@ test('starts the selected intention and prevents duplicate submissions while sav
 		})
 	);
 	const current = { ...session(), intentionId: 2, intentionText: 'Draft proposal' };
-	api.state.query.mockResolvedValue(snapshot(current));
+	api.state.mockResolvedValue(snapshot(current));
 	resolve(snapshot(current));
 	await expect.element(screen.getByRole('timer')).toHaveTextContent('25:00');
 	await expect.element(screen.getByText('Draft proposal', { exact: true })).toBeVisible();
@@ -105,17 +105,17 @@ test('starts the selected intention and prevents duplicate submissions while sav
 });
 
 test('failed starts preserve settings and reuse their request ID on retry', async () => {
-	api.start.mutate.mockRejectedValue(new Error('Offline'));
+	api.start.mockRejectedValue(new Error('Offline'));
 	const screen = await render(FocusTimer, { today: true });
 	await screen.getByRole('button', { name: 'Start Pomodoro · 25m' }).click();
 	await expect.element(screen.getByRole('alert')).toHaveTextContent('Offline');
 	await screen.getByRole('button', { name: 'Start Pomodoro · 25m' }).click();
-	expect(api.start.mutate).toHaveBeenCalledTimes(2);
-	expect(api.start.mutate.mock.calls[0][0].id).toBe(api.start.mutate.mock.calls[1][0].id);
+	expect(api.start).toHaveBeenCalledTimes(2);
+	expect(api.start.mock.calls[0][0].id).toBe(api.start.mock.calls[1][0].id);
 });
 
 test('strict cancellation explains lost credit and Escape keeps the timer running', async () => {
-	api.state.query.mockResolvedValue(snapshot(session()));
+	api.state.mockResolvedValue(snapshot(session()));
 	const screen = await render(FocusTimer, { today: true });
 	await screen
 		.getByRole('region', { name: 'Pomodoro', exact: true })
@@ -125,7 +125,7 @@ test('strict cancellation explains lost credit and Escape keeps the timer runnin
 	await expect.element(screen.getByRole('dialog').getByText(/This unfinished block/)).toBeVisible();
 	await userEvent.keyboard('{Escape}');
 	await expect.element(screen.getByRole('dialog')).not.toBeInTheDocument();
-	expect(api.control.mutate).not.toHaveBeenCalled();
+	expect(api.control).not.toHaveBeenCalled();
 	await screen
 		.getByRole('region', { name: 'Pomodoro', exact: true })
 		.getByRole('button', { name: 'Cancel Pomodoro', exact: true })
@@ -138,13 +138,13 @@ test('strict cancellation explains lost credit and Escape keeps the timer runnin
 		lastStartedAt: null,
 		revision: 1
 	};
-	api.control.mutate.mockResolvedValue(cancelled);
-	api.state.query.mockResolvedValue(cancelled);
+	api.control.mockResolvedValue(cancelled);
+	api.state.mockResolvedValue(cancelled);
 	await screen
 		.getByRole('dialog')
 		.getByRole('button', { name: 'Cancel Pomodoro', exact: true })
 		.click();
-	expect(api.control.mutate).toHaveBeenCalledExactlyOnceWith({
+	expect(api.control).toHaveBeenCalledExactlyOnceWith({
 		id: session().id,
 		revision: 0,
 		action: 'cancel'
@@ -154,7 +154,7 @@ test('strict cancellation explains lost credit and Escape keeps the timer runnin
 
 test('hourglass supports pause and partial save without cancellation confirmation', async () => {
 	const current = session('hourglass');
-	api.state.query.mockResolvedValue(snapshot(current));
+	api.state.mockResolvedValue(snapshot(current));
 	const screen = await render(FocusTimer, { today: true, focusView: true });
 	const paused = {
 		...current,
@@ -163,8 +163,8 @@ test('hourglass supports pause and partial save without cancellation confirmatio
 		elapsedSeconds: 120,
 		revision: 1
 	};
-	api.control.mutate.mockResolvedValue(snapshot(paused));
-	api.state.query.mockResolvedValue(snapshot(paused));
+	api.control.mockResolvedValue(snapshot(paused));
+	api.state.mockResolvedValue(snapshot(paused));
 	await screen.getByRole('button', { name: 'Pause', exact: true }).click();
 	await expect.element(screen.getByRole('button', { name: 'Resume', exact: true })).toBeVisible();
 	await expect.element(screen.getByRole('timer')).toHaveTextContent('23:00');
@@ -172,10 +172,10 @@ test('hourglass supports pause and partial save without cancellation confirmatio
 	saved.latest = { ...paused, status: 'completed', endedAt: Date.now(), revision: 2 };
 	saved.recent = [saved.latest];
 	saved.totals.seconds = 120;
-	api.control.mutate.mockResolvedValue(saved);
-	api.state.query.mockResolvedValue(saved);
+	api.control.mockResolvedValue(saved);
+	api.state.mockResolvedValue(saved);
 	await screen.getByRole('button', { name: 'Save & stop' }).click();
-	expect(api.control.mutate).toHaveBeenLastCalledWith({
+	expect(api.control).toHaveBeenLastCalledWith({
 		id: current.id,
 		revision: 1,
 		action: 'stop'
@@ -187,7 +187,7 @@ test('hourglass supports pause and partial save without cancellation confirmatio
 test('reconciles an expired clock once and announces completion without starting another timer', async () => {
 	vi.useFakeTimers({ toFake: ['Date', 'setInterval', 'clearInterval'] });
 	const current = { ...session(), plannedSeconds: 60 };
-	api.state.query.mockResolvedValue(snapshot(current));
+	api.state.mockResolvedValue(snapshot(current));
 	const screen = await render(FocusTimer, { today: true });
 	await expect.element(screen.getByRole('timer')).toBeVisible();
 	const finished = snapshot();
@@ -198,30 +198,30 @@ test('reconciles an expired clock once and announces completion without starting
 		endedAt: current.startedAt + 60_000,
 		lastStartedAt: null
 	};
-	api.state.query.mockResolvedValue(finished);
+	api.state.mockResolvedValue(finished);
 	await vi.advanceTimersByTimeAsync(60_000);
 	await expect.element(screen.getByRole('status')).toHaveTextContent('Pomodoro complete.');
 	await expect.element(screen.getByRole('button', { name: 'Take break · 5m' })).toBeVisible();
-	expect(api.start.mutate).not.toHaveBeenCalled();
+	expect(api.start).not.toHaveBeenCalled();
 });
 
 test('keeps a pinned active timer available in the compact cross-page view', async () => {
 	const current = session();
-	api.state.query.mockResolvedValue(snapshot(current));
+	api.state.mockResolvedValue(snapshot(current));
 	const screen = await render(FocusTimer, { today: true });
 	await expect.element(screen.getByText('Read a chapter', { exact: true })).toBeVisible();
 	await screen.rerender({ today: false, refreshKey: { page: 'goals' } });
 	await expect.element(screen.getByRole('link', { name: 'Open Focus timer' })).toBeVisible();
 	await expect.element(screen.getByRole('timer')).toBeVisible();
-	expect(api.start.mutate).not.toHaveBeenCalled();
+	expect(api.start).not.toHaveBeenCalled();
 });
 
 test('uses editable durations, unassigned work and the long break suggestion', async () => {
 	const initial = snapshot();
 	initial.latest = { ...session(), status: 'completed', lastStartedAt: null, endedAt: Date.now() };
 	initial.totals.pomodoros = 3;
-	api.state.query.mockResolvedValue(initial);
-	api.start.mutate.mockRejectedValue(new Error('Offline'));
+	api.state.mockResolvedValue(initial);
+	api.start.mockRejectedValue(new Error('Offline'));
 	const screen = await render(FocusTimer, { today: true });
 	await screen.getByRole('button', { name: 'Timer settings' }).click();
 	await screen.getByRole('combobox', { name: 'Mode' }).selectOptions('hourglass');
@@ -231,7 +231,7 @@ test('uses editable durations, unassigned work and the long break suggestion', a
 	await screen.getByRole('button', { name: 'Apply' }).click();
 	await expect.element(screen.getByText('Unassigned work', { exact: true })).toBeVisible();
 	await screen.getByRole('button', { name: 'Start Hourglass · 12m' }).click();
-	expect(api.start.mutate).toHaveBeenCalledWith(
+	expect(api.start).toHaveBeenCalledWith(
 		expect.objectContaining({
 			minutes: 12,
 			intentionId: null,
@@ -243,7 +243,7 @@ test('uses editable durations, unassigned work and the long break suggestion', a
 });
 
 test('a failed initial sync has a working retry', async () => {
-	api.state.query.mockRejectedValueOnce(new Error('Offline'));
+	api.state.mockRejectedValueOnce(new Error('Offline'));
 	const screen = await render(FocusTimer, { today: true });
 	await screen.getByRole('button', { name: 'Retry timer sync' }).click();
 	await expect.element(screen.getByRole('button', { name: 'Start Pomodoro · 25m' })).toBeVisible();
@@ -254,7 +254,7 @@ test('syncs untouched timer settings while keeping a local edit', async () => {
 	await screen.getByRole('button', { name: 'Timer settings' }).click();
 	const pomodoro = screen.getByRole('spinbutton', { name: 'Pomodoro minutes' });
 	await pomodoro.fill('17');
-	api.state.query.mockResolvedValue({
+	api.state.mockResolvedValue({
 		...snapshot(),
 		preferences: { ...defaults, workMinutes: 35, shortBreakMinutes: 8 }
 	});
@@ -269,14 +269,14 @@ test('syncs untouched timer settings while keeping a local edit', async () => {
 
 test('uses lightweight polls off Today and loads details when opening Plan', async () => {
 	const current = session();
-	api.activity.query.mockResolvedValue({ now: Date.now(), active: current, latest: current });
+	api.activity.mockResolvedValue({ now: Date.now(), active: current, latest: current });
 	const screen = await render(FocusTimer, { today: false });
 	await expect.element(screen.getByRole('timer')).toBeVisible();
-	expect(api.activity.query).toHaveBeenCalledTimes(1);
-	expect(api.state.query).not.toHaveBeenCalled();
+	expect(api.activity).toHaveBeenCalledTimes(1);
+	expect(api.state).not.toHaveBeenCalled();
 	await screen.rerender({ today: true });
 	await expect.element(screen.getByRole('button', { name: 'Start Pomodoro · 25m' })).toBeVisible();
-	expect(api.state.query).toHaveBeenCalledTimes(1);
+	expect(api.state).toHaveBeenCalledTimes(1);
 });
 
 test('a timer read started before a local session cannot hide the new session', async () => {
@@ -286,11 +286,11 @@ test('a timer read started before a local session cannot hide the new session', 
 
 	let resolve!: (value: Snapshot) => void;
 	const staleRead = new Promise<Snapshot>((done) => (resolve = done));
-	api.state.query.mockReturnValueOnce(staleRead);
+	api.state.mockReturnValueOnce(staleRead);
 	await screen.rerender({ refreshKey: 'background plan refresh' });
-	expect(api.state.query).toHaveBeenCalledTimes(2);
+	expect(api.state).toHaveBeenCalledTimes(2);
 
-	api.start.mutate.mockResolvedValueOnce(snapshot(session()));
+	api.start.mockResolvedValueOnce(snapshot(session()));
 	await start.click();
 	await expect.element(screen.getByRole('timer')).toBeVisible();
 
@@ -302,7 +302,7 @@ test('a timer read started before a local session cannot hide the new session', 
 
 test('Focus retries a failed rollover after the timer refreshes', async () => {
 	invalidate.mockRejectedValueOnce(new Error('Offline')).mockResolvedValue(undefined);
-	api.state.query.mockImplementation(async () => ({ ...snapshot(), day: '2026-11-09' }));
+	api.state.mockImplementation(async () => ({ ...snapshot(), day: '2026-11-09' }));
 	const screen = await render(FocusTimer, { today: true, focusView: true });
 	const alert = screen.getByText('Could not refresh Today.', { exact: true });
 	await expect.element(alert).toBeVisible();

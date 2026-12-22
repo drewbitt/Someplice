@@ -142,6 +142,7 @@ function goalListChanged() {
 
 export const goals = {
 	list: authed
+		.route({ method: 'GET' })
 		.input(z.number().nonnegative().lte(1).optional().default(1))
 		.handler(
 			async ({ context, input }) =>
