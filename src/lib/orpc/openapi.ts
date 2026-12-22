@@ -1,5 +1,6 @@
 import { ORPCError } from '@orpc/server';
 import { RPCHandler } from '@orpc/server/fetch';
+import { CORSPlugin } from '@orpc/server/plugins';
 import { OpenAPIHandler } from '@orpc/openapi/fetch';
 import { OpenAPIReferencePlugin } from '@orpc/openapi/plugins';
 import { ZodToJsonSchemaConverter } from '@orpc/zod/zod4';
@@ -12,10 +13,42 @@ import { formatTodayPlainText } from './routes/v1.js';
 const NO_STORE_HEADERS = { 'cache-control': 'no-store' } as const;
 const PUBLIC_V1_PATHS = new Set(['/api/v1/openapi.json', '/api/v1/docs']);
 
+function allowedCorsOrigin(requestOrigin: string): string | undefined {
+	const raw = process.env.SOMEPLICE_API_CORS_ORIGIN?.trim();
+	if (!raw) return undefined;
+	const allowed = raw
+		.split(',')
+		.map((s) => s.trim())
+		.filter(Boolean);
+	if (allowed.includes('*')) return '*';
+	return allowed.includes(requestOrigin) ? requestOrigin : undefined;
+}
+
+function jsonError(
+	code: string,
+	status: number,
+	message: string,
+	extraHeaders?: Record<string, string>
+): Response {
+	return new Response(JSON.stringify({ defined: false, code, status, message }), {
+		status,
+		headers: {
+			...NO_STORE_HEADERS,
+			'content-type': 'application/json',
+			...extraHeaders
+		}
+	});
+}
+
 export const rpcHandler = new RPCHandler(router);
 
 export const openApiHandler = new OpenAPIHandler(v1Router, {
 	plugins: [
+		new CORSPlugin({
+			origin: (origin) => allowedCorsOrigin(origin),
+			allowMethods: ['GET', 'POST', 'PATCH', 'DELETE', 'OPTIONS'],
+			allowHeaders: ['Authorization', 'Content-Type']
+		}),
 		new OpenAPIReferencePlugin({
 			docsPath: '/docs',
 			specPath: '/openapi.json',
@@ -47,25 +80,21 @@ export const openApiHandler = new OpenAPIHandler(v1Router, {
 	]
 });
 
-/** Handles any `/api/v1/*` HTTP request (OpenAPI spec/docs, plain-text `/today`, or oRPC OpenAPIHandler). */
+/** Handles any `/api/v1/*` HTTP request (OpenAPI spec/docs, CORS preflight, plain-text `/today`, or oRPC OpenAPIHandler). */
 export async function handleApiV1Request(request: Request, url: URL): Promise<Response> {
 	const isPublicDoc = request.method === 'GET' && PUBLIC_V1_PATHS.has(url.pathname);
-	const apiAuth = isPublicDoc
+	const isCorsPreflight =
+		request.method === 'OPTIONS' && Boolean(process.env.SOMEPLICE_API_CORS_ORIGIN?.trim());
+	const bypassAuth = isPublicDoc || isCorsPreflight;
+
+	const apiAuth = bypassAuth
 		? null
 		: await authenticateBearerToken(getDb(), request.headers.get('authorization'));
 
-	if (!isPublicDoc && !apiAuth) {
-		return new Response(
-			JSON.stringify({ error: 'unauthorized', message: 'Missing or invalid Bearer token.' }),
-			{
-				status: 401,
-				headers: {
-					...NO_STORE_HEADERS,
-					'content-type': 'application/json',
-					'www-authenticate': 'Bearer'
-				}
-			}
-		);
+	if (!bypassAuth && !apiAuth) {
+		return jsonError('UNAUTHORIZED', 401, 'Missing or invalid Bearer token.', {
+			'www-authenticate': 'Bearer'
+		});
 	}
 
 	const context = {
@@ -90,12 +119,10 @@ export async function handleApiV1Request(request: Request, url: URL): Promise<Re
 				});
 			} catch (err) {
 				const status = err instanceof ORPCError ? err.status : 500;
+				const code = err instanceof ORPCError ? err.code : 'INTERNAL_SERVER_ERROR';
 				const message =
 					err instanceof ORPCError && status < 500 ? err.message : 'Internal server error';
-				return new Response(JSON.stringify({ error: 'error', message }), {
-					status,
-					headers: { ...NO_STORE_HEADERS, 'content-type': 'application/json' }
-				});
+				return jsonError(code, status, message);
 			}
 		}
 	}
@@ -106,10 +133,7 @@ export async function handleApiV1Request(request: Request, url: URL): Promise<Re
 	});
 
 	if (!matched) {
-		return new Response(JSON.stringify({ error: 'not_found', message: 'Endpoint not found.' }), {
-			status: 404,
-			headers: { ...NO_STORE_HEADERS, 'content-type': 'application/json' }
-		});
+		return jsonError('NOT_FOUND', 404, 'Endpoint not found.');
 	}
 
 	const headers = new Headers(response.headers);

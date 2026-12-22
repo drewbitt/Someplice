@@ -26,17 +26,43 @@ const PUBLIC_INTENTION_COLUMNS = [
 	'date'
 ] as const;
 
-const PublicIntentionSchema = IntentionsSchema.extend({ date: z.string() });
+const PersistedId = z.number().int().positive();
 
-const GoalWithPrioritySchema = z.object({
-	id: z.number().int().nullable(),
+const PublicGoalSchema = z.object({
+	id: PersistedId,
 	active: z.number().int(),
 	orderNumber: z.number().int(),
 	title: z.string(),
 	description: z.string().nullable(),
-	color: z.string(),
-	priority: PrioritySchema.extend({ checkInDate: z.string().nullable() }).nullable()
+	color: z.string()
 });
+
+const PublicIntentionSchema = IntentionsSchema.extend({
+	id: PersistedId,
+	date: z.string(),
+	day: z.string()
+});
+
+const GoalWithPrioritySchema = PublicGoalSchema.extend({
+	priority: PrioritySchema.extend({
+		id: PersistedId,
+		checkInDate: z.string().nullable()
+	}).nullable()
+});
+
+function toPublicIntention<
+	T extends {
+		id: number | null;
+		goalId: number;
+		orderNumber: number;
+		status: (typeof INTENTION_STATUSES)[number];
+		text: string;
+		subIntentionQualifier: string | null;
+		date: string;
+	}
+>(row: T) {
+	return { ...row, id: row.id!, day: row.date.slice(0, 10) };
+}
 
 const FocusSessionOutputSchema = z.object({
 	id: z.string(),
@@ -72,8 +98,8 @@ const FocusStateOutputSchema = z.object({
 	}),
 	intentions: z.array(
 		z.object({
-			id: z.number().int().nullable(),
-			goalId: z.number().int(),
+			id: PersistedId,
+			goalId: PersistedId,
 			text: z.string(),
 			goalTitle: z.string(),
 			goalColor: z.string()
@@ -81,7 +107,7 @@ const FocusStateOutputSchema = z.object({
 	),
 	creditIntentions: z.array(
 		z.object({
-			id: z.number().int().nullable(),
+			id: PersistedId,
 			text: z.string(),
 			goalTitle: z.string()
 		})
@@ -103,7 +129,7 @@ export const TodayOutputSchema = z.object({
 	day: z.string(),
 	goals: z.array(
 		z.object({
-			id: z.number().int().nullable(),
+			id: PersistedId,
 			title: z.string(),
 			color: z.string(),
 			orderNumber: z.number().int()
@@ -111,8 +137,8 @@ export const TodayOutputSchema = z.object({
 	),
 	intentions: z.array(
 		z.object({
-			id: z.number().int().nullable(),
-			goalId: z.number().int(),
+			id: PersistedId,
+			goalId: PersistedId,
 			text: z.string(),
 			status: z.enum(INTENTION_STATUSES),
 			orderNumber: z.number().int(),
@@ -121,8 +147,8 @@ export const TodayOutputSchema = z.object({
 	),
 	nextAction: z
 		.object({
-			id: z.number().int().nullable(),
-			goalId: z.number().int(),
+			id: PersistedId,
+			goalId: PersistedId,
 			text: z.string(),
 			status: z.enum(INTENTION_STATUSES),
 			orderNumber: z.number().int(),
@@ -274,8 +300,10 @@ export const v1 = {
 												).toISOString()
 								}
 							: null;
-					const nextAction = intentionRows.find((i) => i.status === 'pending') ?? null;
-					return { day, goals: goalRows, intentions: intentionRows, nextAction, timer };
+					const goals = goalRows.map((g) => ({ ...g, id: g.id! }));
+					const intentions = intentionRows.map((i) => ({ ...i, id: i.id! }));
+					const nextAction = intentions.find((i) => i.status === 'pending') ?? null;
+					return { day, goals, intentions, nextAction, timer };
 				});
 		}),
 
@@ -286,20 +314,21 @@ export const v1 = {
 			summary: 'List goals with their active priority',
 			tags: ['Goals']
 		})
-		.input(z.object({ active: z.enum(['true', 'false', '1', '0']).optional() }).optional())
+		.input(z.object({ active: z.stringbool().optional().default(true) }).optional())
 		.output(z.object({ goals: z.array(GoalWithPrioritySchema) }))
 		.handler(async ({ context, input }) => {
-			const active = input?.active === 'false' || input?.active === '0' ? 0 : 1;
+			const active = input?.active === false ? 0 : 1;
 			const client = internal(context);
 			const [goalRows, priorityRows] = await Promise.all([
 				client.goals.list(active),
 				client.priorities.list({ activeOnly: true })
 			]);
-			const priorityByGoalId = new Map(priorityRows.map((p) => [p.goalId, p]));
+			const priorityByGoalId = new Map(priorityRows.map((p) => [p.goalId, { ...p, id: p.id! }]));
 			return {
 				goals: goalRows.map((goal) => ({
 					...goal,
-					priority: goal.id === null ? null : (priorityByGoalId.get(goal.id) ?? null)
+					id: goal.id!,
+					priority: priorityByGoalId.get(goal.id!) ?? null
 				}))
 			};
 		}),
@@ -319,7 +348,7 @@ export const v1 = {
 				color: z.string().trim().min(1).optional().default('#3b82f6')
 			})
 		)
-		.output(z.object({ id: z.number().int().nullable() }))
+		.output(z.object({ goal: PublicGoalSchema }))
 		.handler(async ({ context, input }) => {
 			const created = await internal(context).goals.add({
 				active: 1,
@@ -327,7 +356,54 @@ export const v1 = {
 				description: input.description,
 				color: input.color
 			});
-			return { id: created.id };
+			const goal = await getDb()
+				.selectFrom('goals')
+				.select(['id', 'active', 'orderNumber', 'title', 'description', 'color'])
+				.where('id', '=', created.id!)
+				.where('userId', '=', context.user.id)
+				.executeTakeFirstOrThrow();
+			return { goal: { ...goal, id: goal.id! } };
+		}),
+
+	patchGoal: scoped('goals:write')
+		.route({
+			method: 'PATCH',
+			path: '/goals/{id}',
+			summary: 'Update a goal title, description, or color',
+			tags: ['Goals']
+		})
+		.input(
+			z
+				.object({
+					id: z.coerce.number().int().positive(),
+					title: z.string().trim().min(1).max(120).optional(),
+					description: z.string().trim().max(500).nullable().optional(),
+					color: z.string().trim().min(1).optional()
+				})
+				.refine(
+					(v) => v.title !== undefined || v.description !== undefined || v.color !== undefined,
+					{ message: 'Provide at least one field to update.' }
+				)
+		)
+		.output(z.object({ goal: PublicGoalSchema }))
+		.handler(async ({ context, input }) => {
+			const updates: { title?: string; description?: string | null; color?: string } = {};
+			if (input.title !== undefined) updates.title = input.title;
+			if (input.description !== undefined) updates.description = input.description;
+			if (input.color !== undefined) updates.color = input.color;
+
+			const updated = await getDb()
+				.updateTable('goals')
+				.set(updates)
+				.where('id', '=', input.id)
+				.where('userId', '=', context.user.id)
+				.returning(['id', 'active', 'orderNumber', 'title', 'description', 'color'])
+				.executeTakeFirst();
+
+			if (!updated) {
+				throw new ORPCError('NOT_FOUND', { message: 'Goal not found.' });
+			}
+			return { goal: { ...updated, id: updated.id! } };
 		}),
 
 	listIntentions: scoped('intentions:read')
@@ -347,7 +423,10 @@ export const v1 = {
 				startDate: targetDate,
 				endDate: targetDate
 			});
-			return { day: targetDate.toISOString().slice(0, 10), intentions: rows };
+			return {
+				day: targetDate.toISOString().slice(0, 10),
+				intentions: rows.map(toPublicIntention)
+			};
 		}),
 
 	createIntention: scoped('intentions:write')
@@ -408,7 +487,7 @@ export const v1 = {
 					}
 				]
 			});
-			return { intention: created };
+			return { intention: toPublicIntention(created) };
 		}),
 
 	patchIntention: scoped('intentions:write')
@@ -446,7 +525,7 @@ export const v1 = {
 			if (!updated) {
 				throw new ORPCError('NOT_FOUND', { message: 'Intention not found.' });
 			}
-			return { intention: updated };
+			return { intention: toPublicIntention(updated) };
 		}),
 
 	deleteIntention: scoped('intentions:write')
@@ -471,7 +550,12 @@ export const v1 = {
 		})
 		.output(FocusStateOutputSchema)
 		.handler(async ({ context }) => {
-			return await internal(context).focus.state();
+			const state = await internal(context).focus.state();
+			return {
+				...state,
+				intentions: state.intentions.map((i) => ({ ...i, id: i.id! })),
+				creditIntentions: state.creditIntentions.map((i) => ({ ...i, id: i.id! }))
+			};
 		}),
 
 	controlFocus: scoped('focus:write')
@@ -497,6 +581,7 @@ export const v1 = {
 		.output(FocusStateOutputSchema)
 		.handler(async ({ context, input }) => {
 			const client = internal(context);
+			let state;
 			if (input.action === 'start') {
 				const current = await client.focus.state();
 				const defaultMinutes =
@@ -505,23 +590,28 @@ export const v1 = {
 						: input.kind === 'hourglass'
 							? current.preferences.hourglassMinutes
 							: current.preferences.workMinutes;
-				return await client.focus.start({
+				state = await client.focus.start({
 					id: randomUUID(),
 					kind: input.kind,
 					intentionId: input.intentionId,
 					minutes: input.minutes ?? defaultMinutes ?? FOCUS_DEFAULTS.workMinutes,
 					preferences: current.preferences
 				});
+			} else {
+				const current = await client.focus.activity();
+				if (!current.active) {
+					throw new ORPCError('CONFLICT', { message: 'No active focus timer.' });
+				}
+				state = await client.focus.control({
+					id: current.active.id,
+					revision: current.active.revision,
+					action: input.action
+				});
 			}
-
-			const current = await client.focus.activity();
-			if (!current.active) {
-				throw new ORPCError('CONFLICT', { message: 'No active focus timer.' });
-			}
-			return await client.focus.control({
-				id: current.active.id,
-				revision: current.active.revision,
-				action: input.action
-			});
+			return {
+				...state,
+				intentions: state.intentions.map((i) => ({ ...i, id: i.id! })),
+				creditIntentions: state.creditIntentions.map((i) => ({ ...i, id: i.id! }))
+			};
 		})
 };

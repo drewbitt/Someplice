@@ -127,6 +127,7 @@ it('serves OpenAPI 3.1 spec with typed schemas and interactive docs publicly', a
 	expect(spec.paths['/me']?.get?.responses?.['200']?.content).toBeDefined();
 	expect(spec.paths['/today']?.get?.responses?.['200']?.content).toBeDefined();
 	expect(spec.paths['/goals']?.get?.responses?.['200']?.content).toBeDefined();
+	expect(spec.paths['/goals/{id}']?.patch?.responses?.['200']?.content).toBeDefined();
 	expect(spec.paths['/intentions']?.get?.responses?.['200']?.content).toBeDefined();
 	expect(spec.paths['/focus']?.get?.responses?.['200']?.content).toBeDefined();
 
@@ -135,4 +136,38 @@ it('serves OpenAPI 3.1 spec with typed schemas and interactive docs publicly', a
 	expect(docsRes.status).toBe(200);
 	expect(docsRes.headers.get('content-type')).toContain('text/html');
 	expect(await docsRes.text()).toContain('Someplice API Reference');
+});
+
+it('returns unified oRPC error JSON on 401 and supports env-gated CORS preflight', async () => {
+	const db = createDb(':memory:');
+	setDb(db);
+	await runMigrations(db);
+	await seedTestUser(db);
+	try {
+		const unauth = await getToday();
+		expect(unauth.status).toBe(401);
+		expect(await unauth.json()).toMatchObject({
+			defined: false,
+			code: 'UNAUTHORIZED',
+			status: 401
+		});
+
+		vi.stubEnv('SOMEPLICE_API_CORS_ORIGIN', 'https://companion.example');
+		const url = new URL('http://localhost/api/v1/today');
+		const preflight = await handleApiV1Request(
+			new Request(url, {
+				method: 'OPTIONS',
+				headers: {
+					origin: 'https://companion.example',
+					'access-control-request-method': 'GET'
+				}
+			}),
+			url
+		);
+		expect(preflight.status).toBe(204);
+		expect(preflight.headers.get('access-control-allow-origin')).toBe('https://companion.example');
+	} finally {
+		vi.unstubAllEnvs();
+		await db.destroy();
+	}
 });
