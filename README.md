@@ -46,7 +46,7 @@ Use HTTPS when calling the API over a network. When using an authenticated rever
 
 ## Development
 
-From a checkout with pnpm installed:
+From a checkout with pnpm installed (Node.js is provisioned automatically via `devEngines`):
 
 ```bash
 pnpm install
@@ -55,7 +55,7 @@ pnpm dev
 
 For a production server without Docker, run `pnpm build`, then `NODE_ENV=production pnpm exec node build/index.js`.
 
-Run `pnpm db:reset` to recreate the local development database and `pnpm db:seed` to add sample data.
+Run `pnpm db:reset` to recreate the local development database, `pnpm db:seed` to add sample data, and `pnpm db:codegen` after adding a migration to regenerate `src/lib/types/data.d.ts`.
 
 See [package.json](package.json) for available scripts and [CI](.github/workflows/test.yml) for validation.
 

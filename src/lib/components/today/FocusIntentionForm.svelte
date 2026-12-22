@@ -90,8 +90,10 @@
 				<button
 					type="submit"
 					class="btn min-h-11 rounded-lg btn-primary"
-					disabled={disabled || !text.trim() || !selectedGoal}>Add intention</button
+					disabled={disabled || !text.trim() || !selectedGoal}
 				>
+					Add intention
+				</button>
 			</form>
 		</details>
 		<NotDonesPanel

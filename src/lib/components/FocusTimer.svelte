@@ -265,12 +265,14 @@
 							<span
 								role="timer"
 								aria-label="Time remaining"
-								class="font-semibold text-base-content tabular-nums">{formatClock(remaining)}</span
+								class="font-semibold text-base-content tabular-nums"
 							>
+								{formatClock(remaining)}
+							</span>
 						{:else}
-							<span class="font-semibold tabular-nums"
-								>{timerState ? formatClock(workMinutes * 60) : '–:––'}</span
-							>
+							<span class="font-semibold tabular-nums">
+								{timerState ? formatClock(workMinutes * 60) : '–:––'}
+							</span>
 						{/if}
 					</a>
 					{#if active}
@@ -307,9 +309,9 @@
 		{#if error}<p role="alert" class="mt-2 text-sm text-error">{error}</p>{/if}
 		{#if loadError}<p role="alert" class="mt-2 text-sm">
 				{loadError}
-				<button type="button" class="underline" disabled={pending} onclick={refresh}
-					>Retry timer sync</button
-				>
+				<button type="button" class="underline" disabled={pending} onclick={refresh}>
+					Retry timer sync
+				</button>
 			</p>{/if}
 	</section>
 {/if}
@@ -353,9 +355,9 @@
 		</fieldset>
 		<p class="text-sm text-base-content/75">Durations are saved when you start a timer.</p>
 		<div class="modal-action">
-			<button type="button" class="btn btn-ghost" onclick={() => settingsDialog.close()}
-				>Cancel</button
-			>
+			<button type="button" class="btn btn-ghost" onclick={() => settingsDialog.close()}>
+				Cancel
+			</button>
 			<button type="submit" class="btn btn-primary">Apply</button>
 		</div>
 	</form>
