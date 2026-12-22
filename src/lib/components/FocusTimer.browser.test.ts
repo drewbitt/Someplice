@@ -229,6 +229,10 @@ test('uses editable durations, unassigned work and the long break suggestion', a
 	initial.latest = { ...session(), status: 'completed', lastStartedAt: null, endedAt: Date.now() };
 	initial.totals.pomodoros = 3;
 	api.state.mockResolvedValue(initial);
+	api.savePreferences.mockImplementation(async (prefs) => {
+		initial.preferences = prefs;
+		return { ...initial };
+	});
 	api.start.mockRejectedValue(new Error('Offline'));
 	const screen = await render(FocusTimer, { today: true });
 	await screen.getByRole('button', { name: 'Timer settings' }).click();
