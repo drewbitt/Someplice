@@ -13,7 +13,8 @@
 	// Use Renovate-managed automerge with GitHub auto-merge disabled.
 	platformAutomerge: false,
 	timezone: 'America/New_York',
-	schedule: ['at any time on monday'],
+	// Run anytime on Monday (cron syntax avoids the narrow 4-hour schedule:weekly window).
+	schedule: ['* * * * 1'],
 	// Security fixes can open independently for review.
 	vulnerabilityAlerts: { automerge: false, minimumGroupSize: 1 },
 	customManagers: [
