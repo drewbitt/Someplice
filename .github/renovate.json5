@@ -34,6 +34,13 @@
 			automerge: true
 		},
 		{
+			// Pre-1.0 minor releases can carry breaking changes; review independently.
+			matchCurrentVersion: '/^0\\./',
+			matchUpdateTypes: ['minor'],
+			groupName: null,
+			automerge: false
+		},
+		{
 			// The WebKit image needs the same Playwright version as the tests.
 			matchPackageNames: ['@playwright/test', 'mcr.microsoft.com/playwright'],
 			matchUpdateTypes: ['major', 'minor', 'patch'],

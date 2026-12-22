@@ -34,6 +34,9 @@ jobs:
       - name: Check peer dependencies
         run: pnpm peers check
 
+      - name: Audit production dependencies
+        run: pnpm audit --prod --audit-level=high
+
       - name: Check types and Svelte components
         run: pnpm check
 

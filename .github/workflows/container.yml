@@ -51,7 +51,7 @@ jobs:
           load: ${{ inputs.image == '' }}
           tags: ${{ inputs.image == '' && 'someplice:ci' || '' }}
           # Push by digest so no public tag can point at an unverified build.
-          outputs: ${{ inputs.image != '' && format('type=image,name={0},push-by-digest=true,name-canonical=true,push=true', inputs.image) || '' }}
+          outputs: ${{ inputs.image != '' && format('type=image,name={0},push-by-digest=true,name-canonical=true,push=true,oci-mediatypes=true,compression=zstd,force-compression=true', inputs.image) || '' }}
           labels: ${{ inputs.labels }}
           annotations: ${{ inputs.annotations }}
           provenance: ${{ inputs.image != '' && 'mode=max' || 'false' }}
@@ -66,13 +66,27 @@ jobs:
           IMAGE: ${{ inputs.image }}@${{ steps.build.outputs.digest }}
         run: docker pull --platform "$DOCKER_PLATFORM" "$IMAGE"
 
+      - name: Compute Trivy DB cache key
+        id: trivy-date
+        run: printf 'date=%s\n' "$(date -u +%Y-%m-%d)" >> "$GITHUB_OUTPUT"
+
+      - name: Cache Trivy vulnerability database
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/trivy-cache
+          key: trivy-db-${{ steps.trivy-date.outputs.date }}
+          restore-keys: |
+            trivy-db-
+
       - name: Scan and smoke-test the image
         env:
           IMAGE: ${{ inputs.image != '' && format('{0}@{1}', inputs.image, steps.build.outputs.digest) || 'someplice:ci' }}
         run: |
+          mkdir -p "$RUNNER_TEMP/trivy-cache"
           docker run --rm -v /var/run/docker.sock:/var/run/docker.sock \
-            aquasec/trivy:0.75.0@sha256:af6acf9a6b85dfe389a1941505c0ce9efef52a4719635e1a962f022a3d855daa image \
-            --image-src docker --scanners vuln --severity HIGH,CRITICAL --exit-code 1 "$IMAGE"
+            -v "$RUNNER_TEMP/trivy-cache:/root/.cache" \
+            aquasec/trivy:0.77.0@sha256:6c905f47039ccead7e05e9c452b9a880e02d5a410d7eb6b70fa71fd9f7f54a36 image \
+            --image-src docker --scanners vuln --severity HIGH,CRITICAL --skip-version-check --exit-code 1 "$IMAGE"
           bash tests/docker-smoke.sh "$IMAGE"
 
       - name: Record verified digest
