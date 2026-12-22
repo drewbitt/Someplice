@@ -12,6 +12,7 @@ function client(baseURL: string) {
 	const responses: Response[] = [];
 	const link = new RPCLink({
 		url: `${baseURL}${endpoint}`,
+		headers: () => ({ Origin: baseURL }),
 		fetch: async (input, init) => {
 			const response = await fetch(input, init);
 			responses.push(response.clone());
@@ -64,6 +65,34 @@ test('HTTP uses 404 for missing rows and 400 for invalid inputs', async ({ baseU
 		status: 400
 	});
 	expect(responses.at(-1)?.status).toBe(400);
+});
+
+test('HTTP rejects GET on mutations, malformed JSON, and unsupported Content-Type without writing', async ({
+	request,
+	baseURL
+}) => {
+	const getMutation = await request.get(`${endpoint}/settings/setTimeZone`);
+	expect(getMutation.status()).toBe(405);
+
+	const badJson = await request.post(`${endpoint}/settings/setTimeZone`, {
+		data: '{not-json',
+		headers: {
+			'Content-Type': 'application/json',
+			Origin: baseURL!
+		}
+	});
+	expect(badJson.status()).toBe(400);
+
+	const unsupportedType = await request.post(`${endpoint}/settings/setTimeZone`, {
+		data: '<timeZone>Asia/Tokyo</timeZone>',
+		headers: {
+			'Content-Type': 'application/xml',
+			Origin: baseURL!
+		}
+	});
+	expect(unsupportedType.status()).toBe(400);
+
+	expect(await client(baseURL!).api.settings.getTimeZone()).toBe('UTC');
 });
 
 test('HTTP does not route adjacent path prefixes to oRPC procedures', async ({ request }) => {

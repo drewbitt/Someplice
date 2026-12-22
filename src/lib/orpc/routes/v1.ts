@@ -1,8 +1,9 @@
 import { randomUUID } from 'node:crypto';
 import { createRouterClient, ORPCError } from '@orpc/server';
+import { sql } from 'kysely';
 import { z } from 'zod';
 import { getDb } from '#lib/db/db.js';
-import { configuredZoneNow, getConfiguredTimeZone } from '#lib/db/queries.js';
+import { configuredZoneNow, getConfiguredTimeZone, getUserSetting } from '#lib/db/queries.js';
 import { elapsedSeconds, FOCUS_DEFAULTS, FOCUS_KINDS, MAX_FOCUS_MINUTES } from '#lib/focus.js';
 import { dateKeyInZone } from '#lib/utils/index.js';
 import { authed, scoped } from '../base.js';
@@ -246,6 +247,7 @@ export const v1 = {
 			const userId = context.user.id;
 			return await getDb()
 				.transaction()
+				.setAccessMode('read only')
 				.execute(async (db) => {
 					const now = Date.now();
 					const day = dateKeyInZone(await getConfiguredTimeZone(db, userId), new Date(now));
@@ -345,7 +347,7 @@ export const v1 = {
 			z.object({
 				title: z.string().trim().min(1).max(120),
 				description: z.string().trim().max(500).nullable().optional().default(null),
-				color: z.string().trim().min(1).optional().default('#3b82f6')
+				color: z.string().trim().min(1).max(32).optional().default('#3b82f6')
 			})
 		)
 		.output(z.object({ goal: PublicGoalSchema }))
@@ -378,7 +380,7 @@ export const v1 = {
 					id: z.coerce.number().int().positive(),
 					title: z.string().trim().min(1).max(120).optional(),
 					description: z.string().trim().max(500).nullable().optional(),
-					color: z.string().trim().min(1).optional()
+					color: z.string().trim().min(1).max(32).optional()
 				})
 				.refine(
 					(v) => v.title !== undefined || v.description !== undefined || v.color !== undefined,
@@ -442,7 +444,7 @@ export const v1 = {
 				.object({
 					goalId: z.number().int().positive().optional(),
 					goalOrderNumber: z.number().int().min(1).max(9).optional(),
-					text: z.string().trim().min(1),
+					text: z.string().trim().min(1).max(1000),
 					subIntentionQualifier: z
 						.string()
 						.regex(/^[a-z]{0,3}$/)
@@ -456,37 +458,62 @@ export const v1 = {
 		)
 		.output(z.object({ intention: PublicIntentionSchema }))
 		.handler(async ({ context, input }) => {
-			const client = internal(context);
-			const now = await configuredZoneNow(getDb(), context.user.id);
-
-			let goalId = input.goalId;
-			if (goalId === undefined && input.goalOrderNumber !== undefined) {
-				const activeGoals = await client.goals.list(1);
-				const matched = activeGoals.find((g) => g.orderNumber === input.goalOrderNumber);
-				if (!matched?.id) {
-					throw new ORPCError('NOT_FOUND', {
-						message: `No active goal found at orderNumber ${input.goalOrderNumber}.`
-					});
-				}
-				goalId = matched.id;
-			}
-
-			const existing = await client.intentions.list({ startDate: now, endDate: now });
-			const nextOrder = existing.reduce((max, item) => Math.max(max, item.orderNumber), 0) + 1;
-
-			const [created] = await client.intentions.updateIntentions({
-				intentions: [
-					{
-						id: null,
-						goalId: goalId!,
-						orderNumber: nextOrder,
-						status: 'pending',
-						text: input.text,
-						subIntentionQualifier: input.subIntentionQualifier,
-						date: now.toISOString()
+			const userId = context.user.id;
+			const created = await getDb()
+				.transaction()
+				.execute(async (trx) => {
+					const now = await configuredZoneNow(trx, userId);
+					let goalId = input.goalId;
+					if (goalId !== undefined) {
+						const owned = await trx
+							.selectFrom('goals')
+							.select('id')
+							.where('userId', '=', userId)
+							.where('id', '=', goalId)
+							.executeTakeFirst();
+						if (!owned) {
+							throw new ORPCError('NOT_FOUND', { message: 'Goal not found.' });
+						}
+					} else {
+						const matched = await trx
+							.selectFrom('goals')
+							.select('id')
+							.where('userId', '=', userId)
+							.where('active', '=', 1)
+							.where('orderNumber', '=', input.goalOrderNumber!)
+							.executeTakeFirst();
+						if (!matched?.id) {
+							throw new ORPCError('NOT_FOUND', {
+								message: `No active goal found at orderNumber ${input.goalOrderNumber}.`
+							});
+						}
+						goalId = matched.id;
 					}
-				]
-			});
+
+					const day = now.toISOString().slice(0, 10);
+					const maxRow = await trx
+						.selectFrom('intentions')
+						.select(sql<number>`COALESCE(MAX("orderNumber"), 0)`.as('maxOrder'))
+						.where('userId', '=', userId)
+						.where('date', '>=', `${day}T00:00:00.000Z`)
+						.where('date', '<=', `${day}T23:59:59.999Z`)
+						.executeTakeFirst();
+					const nextOrder = (maxRow?.maxOrder ?? 0) + 1;
+
+					return await trx
+						.insertInto('intentions')
+						.values({
+							userId,
+							goalId,
+							orderNumber: nextOrder,
+							status: 'pending',
+							text: input.text,
+							subIntentionQualifier: input.subIntentionQualifier,
+							date: now.toISOString()
+						})
+						.returning(PUBLIC_INTENTION_COLUMNS)
+						.executeTakeFirstOrThrow();
+				});
 			return { intention: toPublicIntention(created) };
 		}),
 
@@ -502,7 +529,7 @@ export const v1 = {
 				.object({
 					id: z.coerce.number().int().positive(),
 					status: z.enum(INTENTION_STATUSES).optional(),
-					text: z.string().trim().min(1).optional()
+					text: z.string().trim().min(1).max(1000).optional()
 				})
 				.refine((v) => v.status !== undefined || v.text !== undefined, {
 					message: 'Provide at least one field to update.'
@@ -583,19 +610,27 @@ export const v1 = {
 			const client = internal(context);
 			let state;
 			if (input.action === 'start') {
-				const current = await client.focus.state();
+				let preferences = TimerPreferences.parse({});
+				const stored = await getUserSetting(getDb(), context.user.id, 'timer.preferences');
+				if (stored) {
+					try {
+						preferences = TimerPreferences.parse(JSON.parse(stored));
+					} catch {
+						/* use defaults */
+					}
+				}
 				const defaultMinutes =
 					input.kind === 'break'
-						? current.preferences.shortBreakMinutes
+						? preferences.shortBreakMinutes
 						: input.kind === 'hourglass'
-							? current.preferences.hourglassMinutes
-							: current.preferences.workMinutes;
+							? preferences.hourglassMinutes
+							: preferences.workMinutes;
 				state = await client.focus.start({
 					id: randomUUID(),
 					kind: input.kind,
 					intentionId: input.intentionId,
 					minutes: input.minutes ?? defaultMinutes ?? FOCUS_DEFAULTS.workMinutes,
-					preferences: current.preferences
+					preferences
 				});
 			} else {
 				const current = await client.focus.activity();

@@ -115,30 +115,41 @@ it('serves JSON for the configured day and running timer via Bearer token', asyn
 });
 
 it('serves OpenAPI 3.1 spec with typed schemas and interactive docs publicly', async () => {
-	const specUrl = new URL('http://localhost/api/v1/openapi.json');
-	const specRes = await handleApiV1Request(new Request(specUrl), specUrl);
-	expect(specRes.status).toBe(200);
-	expect(specRes.headers.get('cache-control')).toBe('public, max-age=300');
-	const spec = (await specRes.json()) as {
-		openapi: string;
-		paths: Record<string, Record<string, { responses?: Record<string, { content?: unknown }> }>>;
-	};
-	expect(spec.openapi).toMatch(/^3\.1\./);
-	expect(spec.paths['/me']?.get?.responses?.['200']?.content).toBeDefined();
-	expect(spec.paths['/today']?.get?.responses?.['200']?.content).toBeDefined();
-	expect(spec.paths['/goals']?.get?.responses?.['200']?.content).toBeDefined();
-	expect(spec.paths['/goals/{id}']?.patch?.responses?.['200']?.content).toBeDefined();
-	expect(spec.paths['/intentions']?.get?.responses?.['200']?.content).toBeDefined();
-	expect(spec.paths['/focus']?.get?.responses?.['200']?.content).toBeDefined();
+	vi.stubEnv('ORIGIN', '');
+	vi.stubEnv('SOMEPLICE_PUBLIC_ORIGIN', '');
+	try {
+		const specUrl = new URL('http://localhost/api/v1/openapi.json');
+		const specRes = await handleApiV1Request(new Request(specUrl), specUrl);
+		expect(specRes.status).toBe(200);
+		expect(specRes.headers.get('cache-control')).toBe('private, max-age=300');
+		const spec = (await specRes.json()) as {
+			openapi: string;
+			paths: Record<string, Record<string, { responses?: Record<string, { content?: unknown }> }>>;
+		};
+		expect(spec.openapi).toMatch(/^3\.1\./);
+		expect(spec.paths['/me']?.get?.responses?.['200']?.content).toBeDefined();
+		expect(spec.paths['/today']?.get?.responses?.['200']?.content).toBeDefined();
+		expect(spec.paths['/goals']?.get?.responses?.['200']?.content).toBeDefined();
+		expect(spec.paths['/goals/{id}']?.patch?.responses?.['200']?.content).toBeDefined();
+		expect(spec.paths['/intentions']?.get?.responses?.['200']?.content).toBeDefined();
+		expect(spec.paths['/focus']?.get?.responses?.['200']?.content).toBeDefined();
 
-	const docsUrl = new URL('http://localhost/api/v1/docs');
-	const docsRes = await handleApiV1Request(new Request(docsUrl), docsUrl);
-	expect(docsRes.status).toBe(200);
-	expect(docsRes.headers.get('content-type')).toContain('text/html');
-	expect(await docsRes.text()).toContain('Someplice API Reference');
+		vi.stubEnv('ORIGIN', 'https://someplice.example');
+		const publicSpecRes = await handleApiV1Request(new Request(specUrl), specUrl);
+		expect(publicSpecRes.status).toBe(200);
+		expect(publicSpecRes.headers.get('cache-control')).toBe('public, max-age=300');
+
+		const docsUrl = new URL('http://localhost/api/v1/docs');
+		const docsRes = await handleApiV1Request(new Request(docsUrl), docsUrl);
+		expect(docsRes.status).toBe(200);
+		expect(docsRes.headers.get('content-type')).toContain('text/html');
+		expect(await docsRes.text()).toContain('Someplice API Reference');
+	} finally {
+		vi.unstubAllEnvs();
+	}
 });
 
-it('returns unified oRPC error JSON on 401 and supports env-gated CORS preflight', async () => {
+it('returns unified oRPC error JSON on 401 and attaches CORS headers across preflight, 401, and text/plain', async () => {
 	const db = createDb(':memory:');
 	setDb(db);
 	await runMigrations(db);
@@ -153,6 +164,7 @@ it('returns unified oRPC error JSON on 401 and supports env-gated CORS preflight
 		});
 
 		vi.stubEnv('SOMEPLICE_API_CORS_ORIGIN', 'https://companion.example');
+		vi.stubEnv('SOMEPLICE_API_TOKEN', 'cors-test-token');
 		const url = new URL('http://localhost/api/v1/today');
 		const preflight = await handleApiV1Request(
 			new Request(url, {
@@ -166,6 +178,29 @@ it('returns unified oRPC error JSON on 401 and supports env-gated CORS preflight
 		);
 		expect(preflight.status).toBe(204);
 		expect(preflight.headers.get('access-control-allow-origin')).toBe('https://companion.example');
+
+		const unauthCors = await handleApiV1Request(
+			new Request(url, { headers: { origin: 'https://companion.example' } }),
+			url
+		);
+		expect(unauthCors.status).toBe(401);
+		expect(unauthCors.headers.get('access-control-allow-origin')).toBe('https://companion.example');
+		expect(unauthCors.headers.get('vary')).toBe('Origin');
+
+		const textRes = await handleApiV1Request(
+			new Request(url, {
+				headers: {
+					origin: 'https://companion.example',
+					authorization: 'Bearer cors-test-token',
+					accept: 'text/plain'
+				}
+			}),
+			url
+		);
+		expect(textRes.status).toBe(200);
+		expect(textRes.headers.get('content-type')).toContain('text/plain');
+		expect(textRes.headers.get('access-control-allow-origin')).toBe('https://companion.example');
+		expect(textRes.headers.get('vary')).toBe('Origin');
 	} finally {
 		vi.unstubAllEnvs();
 		await db.destroy();

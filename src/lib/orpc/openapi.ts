@@ -24,6 +24,16 @@ function allowedCorsOrigin(requestOrigin: string): string | undefined {
 	return allowed.includes(requestOrigin) ? requestOrigin : undefined;
 }
 
+function corsHeaders(request: Request): Record<string, string> {
+	const origin = request.headers.get('origin');
+	if (!origin) return {};
+	const allowed = allowedCorsOrigin(origin);
+	if (!allowed) return {};
+	return allowed === '*'
+		? { 'access-control-allow-origin': '*' }
+		: { 'access-control-allow-origin': allowed, vary: 'Origin' };
+}
+
 function jsonError(
 	code: string,
 	status: number,
@@ -93,7 +103,8 @@ export async function handleApiV1Request(request: Request, url: URL): Promise<Re
 
 	if (!bypassAuth && !apiAuth) {
 		return jsonError('UNAUTHORIZED', 401, 'Missing or invalid Bearer token.', {
-			'www-authenticate': 'Bearer'
+			'www-authenticate': 'Bearer',
+			...corsHeaders(request)
 		});
 	}
 
@@ -115,14 +126,18 @@ export async function handleApiV1Request(request: Request, url: URL): Promise<Re
 				const snapshot = await createV1Client(context).today();
 				return new Response(formatTodayPlainText(snapshot), {
 					status: 200,
-					headers: { ...NO_STORE_HEADERS, 'content-type': 'text/plain; charset=utf-8' }
+					headers: {
+						...NO_STORE_HEADERS,
+						'content-type': 'text/plain; charset=utf-8',
+						...corsHeaders(request)
+					}
 				});
 			} catch (err) {
 				const status = err instanceof ORPCError ? err.status : 500;
 				const code = err instanceof ORPCError ? err.code : 'INTERNAL_SERVER_ERROR';
 				const message =
 					err instanceof ORPCError && status < 500 ? err.message : 'Internal server error';
-				return jsonError(code, status, message);
+				return jsonError(code, status, message, corsHeaders(request));
 			}
 		}
 	}
@@ -133,11 +148,21 @@ export async function handleApiV1Request(request: Request, url: URL): Promise<Re
 	});
 
 	if (!matched) {
-		return jsonError('NOT_FOUND', 404, 'Endpoint not found.');
+		return jsonError('NOT_FOUND', 404, 'Endpoint not found.', corsHeaders(request));
 	}
 
 	const headers = new Headers(response.headers);
-	headers.set('cache-control', isPublicDoc ? 'public, max-age=300' : 'no-store');
+	const hasConfiguredOrigin = Boolean(
+		process.env.ORIGIN?.trim() || process.env.SOMEPLICE_PUBLIC_ORIGIN?.trim()
+	);
+	headers.set(
+		'cache-control',
+		isPublicDoc
+			? hasConfiguredOrigin
+				? 'public, max-age=300'
+				: 'private, max-age=300'
+			: 'no-store'
+	);
 	return new Response(response.body, {
 		status: response.status,
 		statusText: response.statusText,

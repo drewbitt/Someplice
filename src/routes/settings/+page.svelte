@@ -275,7 +275,8 @@
 									Created {formatTimestamp(token.createdAt)} · Last used {formatTimestamp(
 										token.lastUsedAt
 									)}{#if token.expiresAt !== null}
-										· Expires {formatTimestamp(token.expiresAt)}{/if}
+										· Expires {formatTimestamp(token.expiresAt)}{#if token.expiresAt <= Date.now()}
+											<span class="ml-1 badge badge-xs badge-error">Expired</span>{/if}{/if}
 								</div>
 							</div>
 							<form method="POST" action="?/revokeToken" use:enhance>
