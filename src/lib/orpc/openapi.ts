@@ -9,6 +9,7 @@ import { authenticateBearerToken } from '#lib/server/auth/api-token.js';
 import { getPublicOrigin } from '#lib/server/auth/config.js';
 import { createV1Client, router, v1Router } from './router.js';
 import { formatTodayPlainText } from './routes/v1.js';
+import { customJsonSerializers } from './serializers.js';
 
 const NO_STORE_HEADERS = { 'cache-control': 'no-store' } as const;
 const PUBLIC_V1_PATHS = new Set(['/api/v1/openapi.json', '/api/v1/docs', '/api/v1/docs/']);
@@ -50,7 +51,7 @@ function jsonError(
 	});
 }
 
-export const rpcHandler = new RPCHandler(router);
+export const rpcHandler = new RPCHandler(router, { customJsonSerializers });
 
 export const openApiHandler = new OpenAPIHandler(v1Router, {
 	plugins: [

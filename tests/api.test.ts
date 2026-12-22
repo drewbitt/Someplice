@@ -3,6 +3,7 @@ import { createORPCClient } from '@orpc/client';
 import { RPCLink } from '@orpc/client/fetch';
 import type { RouterClient } from '@orpc/server';
 import type { Router } from '../src/lib/orpc/router.js';
+import { customJsonSerializers } from '../src/lib/orpc/serializers.js';
 import { openTestDb, resetTestDb } from './fixtures';
 
 const endpoint = '/api/rpc';
@@ -12,6 +13,7 @@ function client(baseURL: string) {
 	const responses: Response[] = [];
 	const link = new RPCLink({
 		url: `${baseURL}${endpoint}`,
+		customJsonSerializers,
 		headers: () => ({ Origin: baseURL }),
 		fetch: async (input, init) => {
 			const response = await fetch(input, init);
