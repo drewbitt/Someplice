@@ -8,7 +8,9 @@ import '../../app.css';
 const api = vi.hoisted(() => ({
 	state: vi.fn(),
 	activity: vi.fn(),
+	savePreferences: vi.fn(),
 	start: vi.fn(),
+	adjust: vi.fn(),
 	control: vi.fn()
 }));
 vi.mock('#lib/orpc/client.js', () => ({ orpc: () => ({ focus: api }) }));
@@ -21,7 +23,9 @@ const defaults = {
 	hourglassMinutes: 25,
 	shortBreakMinutes: 5,
 	longBreakMinutes: 20,
-	longBreakEvery: 4
+	longBreakEvery: 4,
+	defaultMode: 'pomodoro' as const,
+	soundEnabled: true
 };
 const session = (kind: Session['kind'] = 'pomodoro'): Session => ({
 	id: '11111111-1111-4111-8111-111111111111',
@@ -59,6 +63,10 @@ const snapshot = (active: Session | null = null): Snapshot => ({
 beforeEach(() => {
 	vi.resetAllMocks();
 	api.state.mockResolvedValue(snapshot());
+	api.savePreferences.mockImplementation(async (prefs) => {
+		const base = (await api.state.getMockImplementation()?.()) ?? snapshot();
+		return { ...base, preferences: prefs };
+	});
 	api.activity.mockImplementation(() => {
 		const read = api.state.getMockImplementation();
 		return read?.();

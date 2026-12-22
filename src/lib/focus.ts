@@ -9,8 +9,22 @@ export const FOCUS_DEFAULTS = {
 	hourglassMinutes: 25,
 	shortBreakMinutes: 5,
 	longBreakMinutes: 20,
-	longBreakEvery: 4
+	longBreakEvery: 4,
+	defaultMode: 'pomodoro' as 'pomodoro' | 'hourglass',
+	soundEnabled: true
 };
+
+const DURATION_PATTERN = /\b(\d+(?:\.\d+)?)\s*(?:(hours?|hrs?|h)|(minutes?|mins?|m))\b/i;
+
+/** Detects an explicit duration mention in an intention (e.g. "15 min", "1.5 hours") within allowed timer bounds. */
+export function detectDurationMinutes(text: string): number | null {
+	const match = DURATION_PATTERN.exec(text);
+	if (!match) return null;
+	const amount = Number(match[1]);
+	if (!Number.isFinite(amount) || amount <= 0) return null;
+	const minutes = Math.round(match[2] ? amount * 60 : amount);
+	return minutes >= 1 && minutes <= MAX_FOCUS_MINUTES ? minutes : null;
+}
 
 export interface FocusCredits {
 	day: string;

@@ -3,7 +3,7 @@ import { createRouterClient, ORPCError } from '@orpc/server';
 import { sql } from 'kysely';
 import { z } from 'zod';
 import { getDb } from '#lib/db/db.js';
-import { configuredZoneNow, getConfiguredTimeZone, getUserSetting } from '#lib/db/queries.js';
+import { configuredZoneNow, getConfiguredTimeZone } from '#lib/db/queries.js';
 import { elapsedSeconds, FOCUS_DEFAULTS, FOCUS_KINDS, MAX_FOCUS_MINUTES } from '#lib/focus.js';
 import { dateKeyInZone } from '#lib/utils/index.js';
 import { authed, scoped } from '../base.js';
@@ -12,7 +12,7 @@ import { INTENTION_STATUSES } from '../enums.js';
 import { goals } from './goals.js';
 import { intentions, IntentionsSchema } from './intentions.js';
 import { priorities, PrioritySchema } from './priorities.js';
-import { focus, TimerPreferences } from './focus.js';
+import { focus, loadTimerPreferences, TimerPreferences } from './focus.js';
 
 const internalRouter = { goals, intentions, priorities, focus };
 const internal = (context: Context) => createRouterClient(internalRouter, { context });
@@ -589,7 +589,7 @@ export const v1 = {
 		.route({
 			method: 'POST',
 			path: '/focus',
-			summary: 'Start, pause, resume, stop, or cancel a focus timer',
+			summary: 'Start, pause, resume, adjust, stop, or cancel a focus timer',
 			tags: ['Focus']
 		})
 		.input(
@@ -601,6 +601,15 @@ export const v1 = {
 					intentionId: z.number().int().positive().nullable().optional().default(null)
 				}),
 				z.object({
+					action: z.literal('adjust'),
+					deltaMinutes: z
+						.number()
+						.int()
+						.min(-MAX_FOCUS_MINUTES)
+						.max(MAX_FOCUS_MINUTES)
+						.refine((n) => n !== 0, { message: 'Adjustment must be non-zero.' })
+				}),
+				z.object({
 					action: z.enum(['pause', 'resume', 'stop', 'cancel'])
 				})
 			])
@@ -610,15 +619,7 @@ export const v1 = {
 			const client = internal(context);
 			let state;
 			if (input.action === 'start') {
-				let preferences = TimerPreferences.parse({});
-				const stored = await getUserSetting(getDb(), context.user.id, 'timer.preferences');
-				if (stored) {
-					try {
-						preferences = TimerPreferences.parse(JSON.parse(stored));
-					} catch {
-						/* use defaults */
-					}
-				}
+				const preferences = await loadTimerPreferences(getDb(), context.user.id);
 				const defaultMinutes =
 					input.kind === 'break'
 						? preferences.shortBreakMinutes
@@ -631,6 +632,16 @@ export const v1 = {
 					intentionId: input.intentionId,
 					minutes: input.minutes ?? defaultMinutes ?? FOCUS_DEFAULTS.workMinutes,
 					preferences
+				});
+			} else if (input.action === 'adjust') {
+				const current = await client.focus.activity();
+				if (!current.active) {
+					throw new ORPCError('CONFLICT', { message: 'No active focus timer.' });
+				}
+				state = await client.focus.adjust({
+					id: current.active.id,
+					revision: current.active.revision,
+					deltaMinutes: input.deltaMinutes
 				});
 			} else {
 				const current = await client.focus.activity();

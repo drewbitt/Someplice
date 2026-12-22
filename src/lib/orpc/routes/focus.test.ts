@@ -14,7 +14,9 @@ const preferences = {
 	hourglassMinutes: 25,
 	shortBreakMinutes: 5,
 	longBreakMinutes: 20,
-	longBreakEvery: 4
+	longBreakEvery: 4,
+	defaultMode: 'pomodoro' as const,
+	soundEnabled: true
 };
 const start = (
 	kind: 'pomodoro' | 'hourglass' | 'break' = 'pomodoro',
@@ -242,6 +244,40 @@ describe('focus sessions', () => {
 			})
 		).rejects.toMatchObject({ code: 'BAD_REQUEST' });
 		expect((await caller.focus.state()).active).toBeNull();
+	});
+
+	it('saves preferences including defaultMode and soundEnabled immediately', async () => {
+		const saved = await caller.focus.savePreferences({
+			...preferences,
+			workMinutes: 30,
+			defaultMode: 'hourglass',
+			soundEnabled: false
+		});
+		expect(saved.preferences).toMatchObject({
+			workMinutes: 30,
+			defaultMode: 'hourglass',
+			soundEnabled: false
+		});
+		expect((await caller.focus.state()).preferences).toEqual(saved.preferences);
+	});
+
+	it('adjusts planned duration on active Hourglass sessions and rejects Pomodoros', async () => {
+		const pomo = await start('pomodoro');
+		await expect(
+			caller.focus.adjust({ id: pomo.active!.id, revision: 0, deltaMinutes: 5 })
+		).rejects.toMatchObject({ code: 'BAD_REQUEST' });
+		await caller.focus.control({ id: pomo.active!.id, revision: 0, action: 'cancel' });
+
+		const { active } = await start('hourglass');
+		advance(120);
+		const extended = await caller.focus.adjust({ id: active!.id, revision: 0, deltaMinutes: 5 });
+		expect(extended.active).toMatchObject({ plannedSeconds: 1800, revision: 1 });
+		const trimmed = await caller.focus.adjust({ id: active!.id, revision: 1, deltaMinutes: -30 });
+		expect(trimmed.active!.plannedSeconds).toBe(121);
+		expect(trimmed.active!.revision).toBe(2);
+		await expect(
+			caller.focus.adjust({ id: active!.id, revision: 1, deltaMinutes: 5 })
+		).rejects.toMatchObject({ code: 'CONFLICT' });
 	});
 
 	it('database itself enforces the single active timer rule', async () => {

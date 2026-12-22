@@ -52,6 +52,8 @@
 		remaining,
 		workMinutes,
 		breakMinutes,
+		startLabel,
+		breakLabel,
 		breakSuggested,
 		error,
 		loadError
@@ -66,13 +68,11 @@
 	let planStartTarget = $derived(
 		planIntention ? `Work on ${planIntention.text} · ${planIntention.goalTitle}` : 'Unassigned work'
 	);
-	let startLabel = $derived(`Start ${kindLabel[mode]} · ${workMinutes}m`);
-	let breakLabel = $derived(`Take ${timer.longBreakDue ? 'long ' : ''}break · ${breakMinutes}m`);
 	const headingId = $props.id();
 
 	let settingsDialog: HTMLDialogElement;
 	let draftSettings = $state({
-		mode: 'pomodoro' as TimerMode,
+		mode: FOCUS_DEFAULTS.defaultMode as TimerMode,
 		selection: undefined as number | null | undefined,
 		preferences: { ...FOCUS_DEFAULTS }
 	});
@@ -89,6 +89,12 @@
 					draftSettings.preferences[key] = current[key];
 				}
 			}
+			if (draftSettings.preferences.soundEnabled === originalPreferences.soundEnabled) {
+				draftSettings.preferences.soundEnabled = current.soundEnabled;
+			}
+			if (draftSettings.mode === originalPreferences.defaultMode) {
+				draftSettings.mode = current.defaultMode;
+			}
 			originalPreferences = current;
 		});
 	});
@@ -102,14 +108,17 @@
 
 	function applySettings(event: SubmitEvent) {
 		event.preventDefault();
-		timer.mode = draftSettings.mode;
 		const nextSelection = draftSettings.selection;
 		timer.selections.plan =
 			nextSelection != null && !timerState?.intentions.some(({ id }) => id === nextSelection)
 				? undefined
 				: nextSelection;
-		timer.preferences = { ...draftSettings.preferences };
+		const nextPreferences = {
+			...draftSettings.preferences,
+			defaultMode: draftSettings.mode
+		};
 		settingsDialog.close();
+		void timer.savePreferences(nextPreferences);
 	}
 
 	function start(kind: TimerMode | 'break', minutes: number) {
@@ -179,7 +188,9 @@
 			type="button"
 			class={compact
 				? 'btn btn-square btn-ghost'
-				: 'btn min-h-11 rounded-lg border-transparent btn-soft'}
+				: paused
+					? 'btn min-h-11 rounded-lg btn-primary'
+					: 'btn min-h-11 rounded-lg border-transparent btn-soft'}
 			title={paused ? 'Resume' : 'Pause'}
 			disabled={pending}
 			onclick={() => timer.control(paused ? 'resume' : 'pause')}
@@ -189,7 +200,11 @@
 		</button>
 		<button
 			type="button"
-			class={compact ? 'btn btn-square btn-ghost' : 'btn min-h-11 rounded-lg btn-primary'}
+			class={compact
+				? 'btn btn-square btn-ghost'
+				: paused
+					? 'btn min-h-11 rounded-lg border-transparent btn-soft'
+					: 'btn min-h-11 rounded-lg btn-primary'}
 			title="Save & stop"
 			disabled={pending}
 			onclick={() => timer.control('stop')}
@@ -197,6 +212,26 @@
 			<Square class="size-4" aria-hidden="true" />
 			<span class:sr-only={compact}>Save & stop</span>
 		</button>
+		{#if !compact}
+			<button
+				type="button"
+				class="btn min-h-11 rounded-lg border-transparent btn-soft tabular-nums"
+				aria-label="Remove 5 minutes"
+				disabled={pending}
+				onclick={() => timer.adjust(-5)}
+			>
+				−5m
+			</button>
+			<button
+				type="button"
+				class="btn min-h-11 rounded-lg border-transparent btn-soft tabular-nums"
+				aria-label="Add 5 minutes"
+				disabled={pending}
+				onclick={() => timer.adjust(5)}
+			>
+				+5m
+			</button>
+		{/if}
 	{:else}
 		{@const pomodoro = session.kind === 'pomodoro'}
 		{@const StopIcon = pomodoro ? X : SkipForward}
@@ -353,7 +388,14 @@
 				</label>
 			{/each}
 		</fieldset>
-		<p class="text-sm text-base-content/75">Durations are saved when you start a timer.</p>
+		<label class="flex cursor-pointer items-center gap-2 text-sm">
+			<input
+				type="checkbox"
+				class="checkbox checkbox-sm"
+				bind:checked={draftSettings.preferences.soundEnabled}
+			/>
+			Sound on completion
+		</label>
 		<div class="modal-action">
 			<button type="button" class="btn btn-ghost" onclick={() => settingsDialog.close()}>
 				Cancel

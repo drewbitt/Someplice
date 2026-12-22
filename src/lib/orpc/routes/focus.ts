@@ -32,7 +32,9 @@ export const TimerPreferences = z.object({
 		.int()
 		.min(1)
 		.max(MAX_POMODOROS_PER_LONG_BREAK)
-		.default(FOCUS_DEFAULTS.longBreakEvery)
+		.default(FOCUS_DEFAULTS.longBreakEvery),
+	defaultMode: z.enum(['pomodoro', 'hourglass']).default(FOCUS_DEFAULTS.defaultMode),
+	soundEnabled: z.boolean().default(FOCUS_DEFAULTS.soundEnabled)
 });
 const StartTimer = z.object({
 	id: z.uuid(),
@@ -41,6 +43,23 @@ const StartTimer = z.object({
 	minutes,
 	preferences: TimerPreferences
 });
+
+const dayRange = (day: string) => ({
+	start: `${day}T00:00:00.000Z`,
+	end: `${day}T23:59:59.999Z`
+});
+
+export async function loadTimerPreferences(db: Kysely<DB>, userId: UserId) {
+	const stored = await getUserSetting(db, userId, 'timer.preferences');
+	if (stored) {
+		try {
+			return TimerPreferences.parse(JSON.parse(stored));
+		} catch {
+			/* use defaults */
+		}
+	}
+	return TimerPreferences.parse({});
+}
 
 const focusSessionColumns = [
 	'id',
@@ -96,31 +115,59 @@ async function timerActivity(db: Kysely<DB>, userId: UserId, now: number) {
 }
 
 async function snapshot(db: Kysely<DB>, userId: UserId, now: number) {
-	const activity = await timerActivity(db, userId, now);
+	const active = await reconcileFocusSession(db, userId, now);
 	const day = dateKeyInZone(await getConfiguredTimeZone(db, userId), new Date(now));
-	const recent = await db
-		.selectFrom('focus_sessions')
-		.select(focusSessionColumns)
-		.where('userId', '=', userId)
-		.where('day', '=', day)
-		.where('status', 'in', ['completed', 'cancelled'])
-		.orderBy('startedAt', 'desc')
-		.orderBy(sql`rowid`, 'desc')
-		.limit(20)
-		.execute();
-	const recordedWork = await db
-		.selectFrom('focus_sessions')
-		.select([
-			'intentionId',
-			sql<number>`SUM(CASE WHEN kind = 'pomodoro' THEN 1 ELSE 0 END)`.as('pomodoros'),
-			sql<number>`SUM(elapsedSeconds)`.as('seconds')
-		])
-		.where('userId', '=', userId)
-		.where('day', '=', day)
-		.where('status', '=', 'completed')
-		.where('kind', '!=', 'break')
-		.groupBy('intentionId')
-		.execute();
+	const { start, end } = dayRange(day);
+	const [latest, recent, recordedWork, dayIntentions, preferences] = await Promise.all([
+		db
+			.selectFrom('focus_sessions')
+			.select(focusSessionColumns)
+			.where('userId', '=', userId)
+			.orderBy('startedAt', 'desc')
+			.orderBy(sql`rowid`, 'desc')
+			.executeTakeFirst(),
+		db
+			.selectFrom('focus_sessions')
+			.select(focusSessionColumns)
+			.where('userId', '=', userId)
+			.where('day', '=', day)
+			.where('status', 'in', ['completed', 'cancelled'])
+			.orderBy('startedAt', 'desc')
+			.orderBy(sql`rowid`, 'desc')
+			.limit(20)
+			.execute(),
+		db
+			.selectFrom('focus_sessions')
+			.select([
+				'intentionId',
+				sql<number>`SUM(CASE WHEN kind = 'pomodoro' THEN 1 ELSE 0 END)`.as('pomodoros'),
+				sql<number>`SUM(elapsedSeconds)`.as('seconds')
+			])
+			.where('userId', '=', userId)
+			.where('day', '=', day)
+			.where('status', '=', 'completed')
+			.where('kind', '!=', 'break')
+			.groupBy('intentionId')
+			.execute(),
+		db
+			.selectFrom('intentions')
+			.innerJoin('goals', 'goals.id', 'intentions.goalId')
+			.select([
+				'intentions.id',
+				'intentions.goalId',
+				'intentions.text',
+				'intentions.status',
+				'goals.title as goalTitle',
+				'goals.color as goalColor',
+				'goals.active'
+			])
+			.where('intentions.userId', '=', userId)
+			.where('intentions.date', '>=', start)
+			.where('intentions.date', '<=', end)
+			.orderBy('intentions.orderNumber')
+			.execute(),
+		loadTimerPreferences(db, userId)
+	]);
 	const totals = { pomodoros: 0, seconds: 0 };
 	const credits: FocusCredits = { day, byIntention: {} };
 	for (const { intentionId, pomodoros, seconds } of recordedWork) {
@@ -128,39 +175,16 @@ async function snapshot(db: Kysely<DB>, userId: UserId, now: number) {
 		totals.seconds += seconds;
 		if (intentionId !== null) credits.byIntention[intentionId] = { pomodoros, seconds };
 	}
-	const dayIntentions = await db
-		.selectFrom('intentions')
-		.innerJoin('goals', 'goals.id', 'intentions.goalId')
-		.select([
-			'intentions.id',
-			'intentions.goalId',
-			'intentions.text',
-			'intentions.status',
-			'goals.title as goalTitle',
-			'goals.color as goalColor',
-			'goals.active'
-		])
-		.where('intentions.userId', '=', userId)
-		.where(sql`DATE(intentions.date)`, '=', day)
-		.orderBy('intentions.orderNumber')
-		.execute();
-	let preferences = TimerPreferences.parse({});
-	const stored = await getUserSetting(db, userId, 'timer.preferences');
-	if (stored) {
-		try {
-			preferences = TimerPreferences.parse(JSON.parse(stored));
-		} catch {
-			/* use defaults */
-		}
-	}
 	return {
-		...activity,
+		now,
+		active,
+		latest: latest ?? null,
 		day,
 		recent,
 		totals,
 		credits,
 		intentions: dayIntentions
-			.filter(({ active, status }) => active === 1 && status === 'pending')
+			.filter(({ active: isActive, status }) => isActive === 1 && status === 'pending')
 			.map(({ id, goalId, text, goalTitle, goalColor }) => ({
 				id,
 				goalId,
@@ -189,6 +213,15 @@ export const focus = {
 			.transaction()
 			.execute((db) => snapshot(db, context.user.id, Date.now()))
 	),
+	savePreferences: authed.input(TimerPreferences).handler(({ context, input }) => {
+		const userId = context.user.id;
+		return getDb()
+			.transaction()
+			.execute(async (db) => {
+				await setUserSetting(db, userId, 'timer.preferences', JSON.stringify(input));
+				return snapshot(db, userId, Date.now());
+			});
+	}),
 	start: authed.input(StartTimer).handler(async ({ context, input }) => {
 		const userId = context.user.id;
 		try {
@@ -206,6 +239,7 @@ export const focus = {
 					if (existing) return snapshot(db, userId, now);
 					if (active) throw conflict();
 					const day = dateKeyInZone(await getConfiguredTimeZone(db, userId), new Date(now));
+					const { start, end } = dayRange(day);
 					let intentionText: string | null = null;
 					if (input.kind !== 'break' && input.intentionId !== null) {
 						const intention = await db
@@ -216,7 +250,8 @@ export const focus = {
 							.where('intentions.userId', '=', userId)
 							.where('intentions.status', '=', 'pending')
 							.where('goals.active', '=', 1)
-							.where(sql`DATE(intentions.date)`, '=', day)
+							.where('intentions.date', '>=', start)
+							.where('intentions.date', '<=', end)
 							.executeTakeFirst();
 						if (!intention)
 							throw new ORPCError('CONFLICT', {
@@ -287,12 +322,14 @@ export const focus = {
 					}
 					let intentionText: string | null = null;
 					if (input.intentionId !== null) {
+						const { start, end } = dayRange(session.day);
 						const intention = await db
 							.selectFrom('intentions')
 							.select('text')
 							.where('id', '=', input.intentionId)
 							.where('userId', '=', userId)
-							.where(sql`DATE(date)`, '=', session.day)
+							.where('date', '>=', start)
+							.where('date', '<=', end)
 							.executeTakeFirst();
 						if (!intention) {
 							throw new ORPCError('CONFLICT', {
@@ -304,6 +341,57 @@ export const focus = {
 					await db
 						.updateTable('focus_sessions')
 						.set({ intentionId: input.intentionId, intentionText, revision: session.revision + 1 })
+						.where('id', '=', session.id)
+						.where('userId', '=', userId)
+						.execute();
+					return snapshot(db, userId, now);
+				});
+		}),
+	adjust: authed
+		.input(
+			z.object({
+				id: z.uuid(),
+				revision: z.number().int().nonnegative(),
+				deltaMinutes: z
+					.number()
+					.int()
+					.min(-MAX_FOCUS_MINUTES)
+					.max(MAX_FOCUS_MINUTES)
+					.refine((n) => n !== 0, { message: 'Adjustment must be non-zero.' })
+			})
+		)
+		.handler(({ context, input }) => {
+			const userId = context.user.id;
+			return getDb()
+				.transaction()
+				.execute(async (db) => {
+					const now = Date.now();
+					await reconcileFocusSession(db, userId, now);
+					const session = await db
+						.selectFrom('focus_sessions')
+						.select(focusSessionColumns)
+						.where('id', '=', input.id)
+						.where('userId', '=', userId)
+						.executeTakeFirstOrThrow();
+					if (
+						session.kind !== 'hourglass' ||
+						(session.status !== 'running' && session.status !== 'paused')
+					) {
+						throw new ORPCError('BAD_REQUEST', {
+							message: 'Only an active Hourglass timer can be adjusted.'
+						});
+					}
+					if (session.revision !== input.revision) throw conflict();
+					const elapsed = elapsedSeconds(session, now);
+					const minPlanned = Math.max(60, Math.ceil(elapsed) + 1);
+					const maxPlanned = MAX_FOCUS_MINUTES * 60;
+					const nextPlanned = Math.min(
+						maxPlanned,
+						Math.max(minPlanned, session.plannedSeconds + input.deltaMinutes * 60)
+					);
+					await db
+						.updateTable('focus_sessions')
+						.set({ plannedSeconds: nextPlanned, revision: session.revision + 1 })
 						.where('id', '=', session.id)
 						.where('userId', '=', userId)
 						.execute();

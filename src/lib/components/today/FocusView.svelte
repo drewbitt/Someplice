@@ -5,7 +5,7 @@
 	import FocusIntentionForm, { type FocusPlan } from './FocusIntentionForm.svelte';
 	import type { Intention } from '#lib/orpc/types.js';
 	import { orpc } from '#lib/orpc/client.js';
-	import { formatClock } from '#lib/focus.js';
+	import { detectDurationMinutes, formatClock } from '#lib/focus.js';
 	import {
 		timerLabels as kindLabel,
 		type FocusTimerState,
@@ -30,17 +30,20 @@
 		remaining,
 		workMinutes,
 		breakMinutes,
+		startLabel,
+		breakLabel,
 		breakSuggested,
 		longBreakDue,
 		loadError
 	} = $derived(timer);
 	const kindIcon = { pomodoro: Timer, hourglass: Hourglass, break: Coffee };
 	let TimerIcon = $derived(kindIcon[active?.kind ?? mode]);
-	let startLabel = $derived(`Start ${kindLabel[mode]} · ${workMinutes}m`);
-	let breakLabel = $derived(`Take ${longBreakDue ? 'long ' : ''}break · ${breakMinutes}m`);
 	let focusHeading = $state<HTMLHeadingElement>();
 	let focusSelection = $derived(timer.selections.focus);
 	let chosenIntention = $derived(timerState?.intentions.find(({ id }) => id === focusSelection));
+	let detectedMinutes = $derived(
+		chosenIntention ? detectDurationMinutes(chosenIntention.text) : null
+	);
 	let activeIntention = $derived(
 		timerState?.intentions.find(({ id }) => id === active?.intentionId)
 	);
@@ -64,8 +67,8 @@
 		}
 	});
 
-	function startWork(id: number | null) {
-		if (id !== null) void timer.start(mode, workMinutes, id);
+	function startWork(id: number | null, minutes = workMinutes) {
+		if (id !== null) void timer.start(mode, minutes, id);
 	}
 
 	async function chooseFocus(id: number | null) {
@@ -178,7 +181,7 @@
 		assignmentError = '';
 		try {
 			await timer.mutate(async () => {
-				timer.acceptDetails(await orpc().focus.assign({ id, revision, intentionId }));
+				timer.acceptDetails(await orpc().focus.assign({ id, revision, intentionId }), true);
 				assignmentDialog.close();
 				timer.announcement = intentionId ? 'Focus time assigned.' : 'Focus time unassigned.';
 			});
@@ -222,8 +225,12 @@
 			{formatClock(remaining)}
 		</div>
 		<div
+			role="progressbar"
+			aria-label="Focus progress"
+			aria-valuemin="0"
+			aria-valuemax={active.plannedSeconds}
+			aria-valuenow={Math.max(0, Math.round(remaining))}
 			class="mt-4 h-1 w-full max-w-48 overflow-hidden rounded-full bg-base-300"
-			aria-hidden="true"
 		>
 			<div
 				class="h-full rounded-full {active.kind === 'break' ? 'bg-secondary' : 'bg-primary'}"
@@ -267,17 +274,30 @@
 				></span>
 				{chosenIntention.goalTitle}
 			</p>
-			<button
-				type="button"
-				class="btn min-h-11 rounded-lg {breakSuggested
-					? 'border-transparent btn-soft'
-					: 'btn-primary'}"
-				disabled={pending}
-				onclick={() => startWork(chosenIntention.id)}
-			>
-				<Play class="size-4" aria-hidden="true" />
-				{startLabel}
-			</button>
+			<div class="flex flex-wrap gap-2">
+				<button
+					type="button"
+					class="btn min-h-11 rounded-lg {breakSuggested
+						? 'border-transparent btn-soft'
+						: 'btn-primary'}"
+					disabled={pending}
+					onclick={() => startWork(chosenIntention.id)}
+				>
+					<Play class="size-4" aria-hidden="true" />
+					{startLabel}
+				</button>
+				{#if detectedMinutes !== null && detectedMinutes !== workMinutes}
+					<button
+						type="button"
+						class="btn min-h-11 rounded-lg border-transparent btn-soft"
+						disabled={pending}
+						onclick={() => startWork(chosenIntention.id, detectedMinutes)}
+					>
+						<Play class="size-4" aria-hidden="true" />
+						Start {detectedMinutes}m (detected)
+					</button>
+				{/if}
+			</div>
 			<div class="mt-3 flex flex-wrap gap-2">
 				{@render intentionActions(chosenIntention.id)}
 				<button
@@ -377,7 +397,7 @@
 			</summary>
 			<ul class="mt-2 space-y-2">
 				{#each timerState.recent as session (session.id)}
-					<li class="flex flex-wrap justify-between gap-x-3">
+					<li class="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
 						<span class="min-w-0 break-words">
 							{session.kind === 'break' ? 'Break' : (session.intentionText ?? 'Unassigned')}
 							<span class="text-base-content/75">
@@ -397,7 +417,7 @@
 							{#if session.status === 'completed' && session.kind !== 'break' && (session.intentionText || timerState.creditIntentions.length)}
 								<button
 									type="button"
-									class="btn min-h-11 rounded-lg border-transparent btn-soft"
+									class="btn rounded-lg border-transparent btn-soft btn-sm"
 									disabled={pending}
 									onclick={() => openAssignment(session)}
 								>
