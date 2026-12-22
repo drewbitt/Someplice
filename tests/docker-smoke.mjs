@@ -2,6 +2,14 @@ import assert from 'node:assert/strict';
 import { DatabaseSync } from 'node:sqlite';
 
 assert.equal(process.getuid?.(), 1000);
+assert.ok(Number(process.versions.node.split('.')[0]) >= 26);
+assert.match(
+	new Intl.DateTimeFormat('en-US', {
+		timeZone: 'America/New_York',
+		timeZoneName: 'short'
+	}).format(new Date('2026-06-01T12:00:00Z')),
+	/EDT/
+);
 assert.ok(process.env.DATABASE_PATH);
 using db = new DatabaseSync(process.env.DATABASE_PATH);
 db.function('regexp', { deterministic: true }, (pattern, value) =>

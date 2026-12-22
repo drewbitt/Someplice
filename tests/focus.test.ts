@@ -1,5 +1,4 @@
-import { expect, test } from '@playwright/test';
-import { openTestDb, resetTestDb } from './fixtures';
+import { expect, openTestDb, resetTestDb, test } from './fixtures';
 
 test.beforeEach(() => {
 	resetTestDb();

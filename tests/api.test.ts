@@ -222,3 +222,68 @@ test('HTTP cancels a batch when its only call is aborted', async ({ baseURL }) =
 	expect((await result)[0].status).toBe('rejected');
 	expect(responses).toHaveLength(0);
 });
+
+test('HTTP /api/v1/today enforces Bearer auth and returns today data with active timer', async ({
+	request,
+	baseURL
+}) => {
+	const today = new Date().toISOString().slice(0, 10);
+	const db = openTestDb();
+	try {
+		db.prepare(
+			"INSERT INTO goals(id,active,orderNumber,title,color) VALUES(1,1,1,'Read','navy')"
+		).run();
+		db.prepare(
+			"INSERT INTO intentions(id,goalId,orderNumber,status,text,date) VALUES(1,1,1,'pending','Read a chapter',?)"
+		).run(`${today}T12:00:00.000Z`);
+	} finally {
+		db.close();
+	}
+
+	const missingAuth = await request.get('/api/v1/today');
+	expect(missingAuth.status()).toBe(401);
+	expect(missingAuth.headers()['www-authenticate']).toBe('Bearer');
+
+	const wrongAuth = await request.get('/api/v1/today', {
+		headers: { Authorization: 'Bearer wrong-token' }
+	});
+	expect(wrongAuth.status()).toBe(401);
+
+	await client(baseURL!).api.focus.start.mutate({
+		id: '22222222-2222-4222-8222-222222222222',
+		kind: 'pomodoro',
+		intentionId: 1,
+		minutes: 25,
+		preferences: {}
+	});
+
+	const ok = await request.get('/api/v1/today', {
+		headers: { Authorization: 'Bearer e2e-api-token' }
+	});
+	expect(ok.status()).toBe(200);
+	expect(ok.headers()['cache-control']).toBe('no-store');
+	const body = await ok.json();
+	expect(body).toMatchObject({
+		day: today,
+		goals: [{ id: 1, orderNumber: 1, title: 'Read', color: 'navy' }],
+		intentions: [
+			{
+				id: 1,
+				goalId: 1,
+				orderNumber: 1,
+				text: 'Read a chapter',
+				status: 'pending',
+				subIntentionQualifier: null
+			}
+		],
+		timer: {
+			kind: 'pomodoro',
+			status: 'running',
+			startedOn: today,
+			intentionId: 1,
+			intentionText: 'Read a chapter'
+		}
+	});
+	expect(body.timer.remainingSeconds).toBeGreaterThan(0);
+	expect(body.timer.endsAt).toMatch(/^\d{4}-\d{2}-\d{2}T/);
+});

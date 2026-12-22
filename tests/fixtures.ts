@@ -1,4 +1,42 @@
 import { DatabaseSync } from 'node:sqlite';
+import { expect, test as base, type Page } from '@playwright/test';
+
+export { expect };
+
+export const test = base.extend<{
+	allowExpectedErrors: (pattern: RegExp) => void;
+}>({
+	allowExpectedErrors: [
+		async ({ context }, use) => {
+			const allowed: RegExp[] = [];
+			const unexpected: string[] = [];
+			const isAllowed = (entry: string) => allowed.some((pattern) => pattern.test(entry));
+			const attach = (page: Page) => {
+				page.on('pageerror', (error) => {
+					const entry = `pageerror: ${error.message}`;
+					if (!isAllowed(entry)) unexpected.push(entry);
+				});
+				page.on('console', (message) => {
+					if (message.type() !== 'error') return;
+					const entry = `console.error: ${message.text()}`;
+					if (!isAllowed(entry)) unexpected.push(entry);
+				});
+				page.on('response', (response) => {
+					if (response.status() < 500) return;
+					const entry = `http ${response.status()}: ${response.url()}`;
+					if (!isAllowed(entry)) unexpected.push(entry);
+				});
+			};
+			for (const existing of context.pages()) attach(existing);
+			context.on('page', attach);
+			await use((pattern) => {
+				allowed.push(pattern);
+			});
+			expect(unexpected, 'Unexpected browser or server errors').toEqual([]);
+		},
+		{ auto: true }
+	]
+});
 
 export function openTestDb() {
 	const db = new DatabaseSync(process.env.DATABASE_PATH!);

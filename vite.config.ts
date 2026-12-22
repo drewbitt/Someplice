@@ -1,10 +1,23 @@
 import { resolve } from 'node:path';
 import { playwright } from 'vite-plus/test/browser-playwright';
 import { defineConfig, lazyPlugins } from 'vite-plus';
+import pkg from './package.json' with { type: 'json' };
 
 const browserTests = 'src/**/*.browser.test.ts';
+const bundledDependencies = Object.keys(pkg.dependencies);
 
 export default defineConfig({
+	ssr: {
+		// All runtime dependencies are pure JS; bundling them eliminates node_modules in production.
+		noExternal: bundledDependencies
+	},
+	environments: {
+		ssr: {
+			build: {
+				minify: true
+			}
+		}
+	},
 	lint: {
 		// Enable options.typeAware once Oxlint supports TS 7.1 contentMappers (oxc-project/oxc#31011).
 		jsPlugins: [{ name: 'vite-plus', specifier: 'vite-plus/oxlint-plugin' }],
