@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.4.1](https://github.com/drewbitt/Someplice/compare/v0.4.0...v0.4.1) (2026-12-26)
+
+
+### Bug Fixes
+
+* **ui:** stabilize break options and settings scopes ([#318](https://github.com/drewbitt/Someplice/issues/318)) ([c9f8b97](https://github.com/drewbitt/Someplice/commit/c9f8b979b8520c67ece931db92704eee6232e0f4))
+
 ## [0.4.0](https://github.com/drewbitt/Someplice/compare/v0.3.5...v0.4.0) (2026-12-22)
 
 
