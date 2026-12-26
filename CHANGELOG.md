@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.4.2](https://github.com/drewbitt/Someplice/compare/v0.4.1...v0.4.2) (2026-12-26)
+
+
+### Bug Fixes
+
+* **auth:** allow external OIDC redirects ([#320](https://github.com/drewbitt/Someplice/issues/320)) ([029e4ca](https://github.com/drewbitt/Someplice/commit/029e4ca06250b3129a1822f4ff0c9ba69be689b1))
+
 ## [0.4.1](https://github.com/drewbitt/Someplice/compare/v0.4.0...v0.4.1) (2026-12-26)
 
 
