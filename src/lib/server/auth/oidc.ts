@@ -82,7 +82,13 @@ export async function getOidcClientConfig(): Promise<{
 				options.execute = [client.allowInsecureRequests];
 			}
 			const promise = client
-				.discovery(issuerUrl, env.clientId, env.clientSecret, undefined, options)
+				.discovery(
+					issuerUrl,
+					env.clientId,
+					env.clientSecret,
+					env.clientSecret ? client.ClientSecretBasic(env.clientSecret) : undefined,
+					options
+				)
 				.then((discovered) => {
 					cachedDiscovery = { key, config: discovered, expiresAt: Date.now() + DISCOVERY_TTL_MS };
 					return discovered;
