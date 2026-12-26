@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.4.4](https://github.com/drewbitt/Someplice/compare/v0.4.3...v0.4.4) (2026-12-26)
+
+
+### Bug Fixes
+
+* **auth:** hydrate profile and group claims from UserInfo ([#325](https://github.com/drewbitt/Someplice/issues/325)) ([18c450d](https://github.com/drewbitt/Someplice/commit/18c450d1c8f7e7ae97ea701773528d76ddbd1d86))
+
 ## [0.4.3](https://github.com/drewbitt/Someplice/compare/v0.4.2...v0.4.3) (2026-12-26)
 
 
