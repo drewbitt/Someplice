@@ -339,14 +339,16 @@
 				{breakLabel}
 			</button>
 			{#if !longBreakDue}
-				<details class="group">
+				<details class="group relative">
 					<summary
 						class="btn min-h-11 w-full list-none rounded-lg border-transparent btn-soft min-[560px]:w-fit [&::-webkit-details-marker]:hidden"
 					>
 						Break options
 						<ChevronDown class="size-4 group-open:rotate-180" aria-hidden="true" />
 					</summary>
-					<div class="mt-2">
+					<div
+						class="mt-2 min-[560px]:absolute min-[560px]:top-full min-[560px]:left-0 min-[560px]:z-20 min-[560px]:mt-1 min-[560px]:rounded-lg min-[560px]:bg-base-100 min-[560px]:shadow-lg"
+					>
 						<button
 							type="button"
 							class="btn min-h-11 w-full rounded-lg border-transparent btn-soft min-[560px]:w-fit"

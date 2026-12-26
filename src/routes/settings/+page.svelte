@@ -237,7 +237,7 @@
 				<fieldset class="flex flex-wrap gap-2">
 					<legend class="mb-1 text-xs font-semibold text-base-content/70">Scopes</legend>
 					{#each data.availableScopes as scope (scope)}
-						<label class="label cursor-pointer gap-1.5 rounded border border-base-300 px-2 py-1">
+						<label class="label cursor-pointer gap-1.5 px-2 py-1">
 							<input
 								type="checkbox"
 								name="scopes"
