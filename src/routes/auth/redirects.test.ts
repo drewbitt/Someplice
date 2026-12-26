@@ -12,7 +12,7 @@ const mocks = vi.hoisted(() => ({
 
 vi.mock('#lib/server/auth/config.js', () => ({
 	getAuthMode: () => mocks.authMode,
-	getPublicOrigin: () => 'https://someplice.drewbitt.com',
+	getPublicOrigin: () => 'https://app.example.com',
 	safeRedirectPath: (next?: string | null) => next || '/today'
 }));
 
@@ -38,7 +38,7 @@ function eventFor(path: string, sessionId: string | null = null) {
 		serialize: vi.fn()
 	};
 	const event = {
-		url: new URL(`https://someplice.drewbitt.com${path}`),
+		url: new URL(`https://app.example.com${path}`),
 		cookies,
 		locals: { user: null, sessionId, authMode: 'oidc' }
 	} as unknown as Parameters<typeof loginGet>[0];
@@ -50,12 +50,12 @@ beforeEach(() => {
 	mocks.authMode = 'oidc';
 	mocks.loginRedirect.mockResolvedValue({
 		authorizationUrl: new URL(
-			'https://auth.drewbitt.com/api/oidc/authorization?client_id=someplice&code_challenge_method=S256'
+			'https://id.example.com/api/oidc/authorization?client_id=someplice&code_challenge_method=S256'
 		),
 		oidcState: { codeVerifier: 'verifier', state: 'state', nonce: 'nonce', next: '/today' }
 	});
 	mocks.logoutUrl.mockResolvedValue(
-		new URL('https://auth.drewbitt.com/api/oidc/end-session?client_id=someplice')
+		new URL('https://id.example.com/api/oidc/end-session?client_id=someplice')
 	);
 });
 
@@ -65,7 +65,7 @@ describe('OIDC HTTP route redirects', () => {
 		await expect(loginGet(event)).rejects.toMatchObject({
 			status: 302,
 			location:
-				'https://auth.drewbitt.com/api/oidc/authorization?client_id=someplice&code_challenge_method=S256'
+				'https://id.example.com/api/oidc/authorization?client_id=someplice&code_challenge_method=S256'
 		});
 		expect(set).toHaveBeenCalledWith(
 			'someplice_oidc_state',
@@ -80,7 +80,7 @@ describe('OIDC HTTP route redirects', () => {
 			logoutPost(event as unknown as Parameters<typeof logoutPost>[0])
 		).rejects.toMatchObject({
 			status: 303,
-			location: 'https://auth.drewbitt.com/api/oidc/end-session?client_id=someplice'
+			location: 'https://id.example.com/api/oidc/end-session?client_id=someplice'
 		});
 		expect(mocks.invalidateSession).toHaveBeenCalledOnce();
 	});
