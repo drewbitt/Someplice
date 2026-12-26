@@ -111,7 +111,7 @@ describe('CSRF Fetch Metadata guard', () => {
 });
 
 describe('OIDC flow (openid-client v6)', () => {
-	async function startMockOidcServer() {
+	async function startMockOidcServer(options: { requireBasicAuth?: boolean } = {}) {
 		const { publicKey, privateKey } = generateKeyPairSync('rsa', { modulusLength: 2048 });
 		const jwk = {
 			...publicKey.export({ format: 'jwk' }),
@@ -166,6 +166,22 @@ describe('OIDC flow (openid-client v6)', () => {
 					req.resume();
 					req.once('end', resolve);
 				});
+				let basicOk = false;
+				const authorization = req.headers.authorization;
+				if (authorization?.startsWith('Basic ')) {
+					const decoded = Buffer.from(authorization.slice(6), 'base64').toString('utf8');
+					const colon = decoded.indexOf(':');
+					if (colon >= 0) {
+						basicOk =
+							decodeURIComponent(decoded.slice(0, colon)) === 'someplice-test' &&
+							decodeURIComponent(decoded.slice(colon + 1)) === 'secret-test';
+					}
+				}
+				if (options.requireBasicAuth && !basicOk) {
+					res.writeHead(401, { 'content-type': 'application/json' });
+					res.end(JSON.stringify({ error: 'invalid_client' }));
+					return;
+				}
 				const nowSec = Math.floor(Date.now() / 1000);
 				const idToken = signJwt({
 					iss: issuer,
@@ -258,6 +274,33 @@ describe('OIDC flow (openid-client v6)', () => {
 			expect(bob.username).toBe('bob');
 			expect(bob.role).toBe('user');
 			expect(bob.id).not.toBe(alice.id);
+		} finally {
+			await mockIdp.close();
+			await db.destroy();
+		}
+	});
+
+	it('uses client_secret_basic for confidential token exchange', async () => {
+		const mockIdp = await startMockOidcServer({ requireBasicAuth: true });
+		const db = createDb(':memory:');
+		await runMigrations(db);
+		try {
+			vi.stubEnv('SOMEPLICE_OIDC_ISSUER', mockIdp.issuer);
+			vi.stubEnv('SOMEPLICE_OIDC_CLIENT_ID', 'someplice-test');
+			vi.stubEnv('SOMEPLICE_OIDC_CLIENT_SECRET', 'secret-test');
+			vi.stubEnv('SOMEPLICE_ALLOW_SIGNUP', 'false');
+
+			const login = await buildOidcLoginRedirect('http://localhost:3000', '/today');
+			mockIdp.setIdentity('sub-basic', 'basicuser', login.oidcState.nonce);
+			const user = await completeOidcCallback(
+				db,
+				new URL(
+					`http://localhost:3000/auth/oidc/callback?code=basic&state=${login.oidcState.state}`
+				),
+				login.oidcState
+			);
+			expect(user.username).toBe('basicuser');
+			expect(user.role).toBe('admin');
 		} finally {
 			await mockIdp.close();
 			await db.destroy();
