@@ -111,6 +111,43 @@ test('Pomodoro survives navigation/reload and reconciles expiration across tabs 
 	await other.close();
 });
 
+test('Break options stays anchored without shifting Timer settings', async ({ page }) => {
+	for (const width of [390, 559, 560, 1280]) {
+		await page.setViewportSize({ width, height: 844 });
+		await page.goto('/today?view=focus');
+		const trigger = page.locator('summary', { hasText: 'Break options' });
+		const settings = page.getByRole('button', { name: 'Timer settings', exact: true });
+		const before = await settings.boundingBox();
+		expect(before).not.toBeNull();
+
+		await trigger.click();
+		const longBreak = page.getByRole('button', { name: 'Start long break · 20m', exact: true });
+		await expect(longBreak).toBeVisible();
+		const after = await settings.boundingBox();
+		const triggerBox = await trigger.boundingBox();
+		const longBreakBox = await longBreak.boundingBox();
+
+		expect(after?.x, `Timer settings x at ${width}px`).toBe(before!.x);
+		if (width >= 560) expect(after?.y, `Timer settings y at ${width}px`).toBe(before!.y);
+		expect(longBreakBox?.x, `Long break alignment at ${width}px`).toBe(triggerBox?.x);
+		expect(longBreakBox?.height, `Long break matches trigger height at ${width}px`).toBe(
+			triggerBox?.height
+		);
+		const overlaps =
+			after &&
+			longBreakBox &&
+			after.x < longBreakBox.x + longBreakBox.width &&
+			after.x + after.width > longBreakBox.x &&
+			after.y < longBreakBox.y + longBreakBox.height &&
+			after.y + after.height > longBreakBox.y;
+		expect(overlaps, `Break option overlaps Timer settings at ${width}px`).toBe(false);
+		expect(
+			await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth),
+			`Horizontal overflow at ${width}px`
+		).toBeLessThanOrEqual(0);
+	}
+});
+
 test('hourglass saves partial time, excludes its pause and restores persisted preferences', async ({
 	page
 }) => {

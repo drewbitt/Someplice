@@ -171,6 +171,22 @@ test('Tailwind and DaisyUI layout keeps pages and modals within the viewport', a
 	expect(box!.y + box!.height).toBeLessThanOrEqual(844);
 });
 
+test('Settings API scopes stay borderless and fit mobile', async ({ page }) => {
+	await page.setViewportSize({ width: 390, height: 844 });
+	await page.goto('/settings');
+	const scopes = page.getByRole('group', { name: 'Scopes', exact: true });
+	await expect(scopes.locator('label').first()).toBeVisible();
+	for (const label of await scopes.locator('label').all()) {
+		await expect(label).toHaveCSS('border-top-width', '0px');
+		await expect(label).toHaveCSS('border-right-width', '0px');
+		await expect(label).toHaveCSS('border-bottom-width', '0px');
+		await expect(label).toHaveCSS('border-left-width', '0px');
+	}
+	expect(
+		await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)
+	).toBeLessThanOrEqual(0);
+});
+
 test('a new goal stays unsaved until submission and cancellation leaves no history', async ({
 	page
 }) => {
