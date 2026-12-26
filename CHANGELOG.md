@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.4.3](https://github.com/drewbitt/Someplice/compare/v0.4.2...v0.4.3) (2026-12-26)
+
+
+### Bug Fixes
+
+* **auth:** use Basic auth for OIDC token exchange ([#323](https://github.com/drewbitt/Someplice/issues/323)) ([bbcfec8](https://github.com/drewbitt/Someplice/commit/bbcfec8441436df4e346103b83fdcb7a835e0d0f))
+
 ## [0.4.2](https://github.com/drewbitt/Someplice/compare/v0.4.1...v0.4.2) (2026-12-26)
 
 
