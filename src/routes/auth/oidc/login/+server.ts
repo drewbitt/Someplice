@@ -26,5 +26,5 @@ export const GET: RequestHandler = async ({ url, cookies }) => {
 		maxAge: 600
 	});
 
-	redirect(302, authorizationUrl.href);
+	redirect(302, authorizationUrl.href, { external: true });
 };

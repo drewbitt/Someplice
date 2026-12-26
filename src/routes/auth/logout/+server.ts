@@ -13,5 +13,6 @@ export const POST: RequestHandler = async ({ locals, cookies, url }) => {
 	clearSessionCookie(cookies, isSecure);
 
 	const endSession = await buildOidcLogoutUrl(url.origin);
-	redirect(303, endSession ? endSession.href : '/login');
+	if (endSession) redirect(303, endSession.href, { external: true });
+	redirect(303, '/login');
 };
