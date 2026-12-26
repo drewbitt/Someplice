@@ -188,8 +188,7 @@ async function pickUniqueUsername(db: Kysely<DB>, candidate: string): Promise<st
 	return `user-${randomBytes(6).toString('hex')}`;
 }
 
-function extractGroups(claims: Record<string, unknown>): string[] {
-	const raw = claims.groups;
+function extractGroups(raw: unknown): string[] {
 	if (Array.isArray(raw)) {
 		return raw.filter((g): g is string => typeof g === 'string');
 	}
@@ -209,24 +208,31 @@ export async function completeOidcCallback(
 		idTokenExpected: true
 	});
 
-	const claims = tokens.claims();
-	if (!claims?.sub) {
+	const idClaims = tokens.claims();
+	if (!idClaims?.sub) {
 		throw new OidcAuthError('invalid_claims', 'OIDC provider did not return a subject (sub).');
 	}
-
-	const groups = extractGroups(claims as Record<string, unknown>);
+	const subject = idClaims.sub;
+	// Profile/email claims come from UserInfo when advertised, with per-claim ID token fallback.
+	const userInfo = config.serverMetadata().userinfo_endpoint
+		? await client.fetchUserInfo(config, tokens.access_token, subject)
+		: undefined;
+	const preferredUsername = userInfo?.preferred_username ?? idClaims.preferred_username;
+	const email = userInfo?.email ?? idClaims.email;
+	const name = userInfo?.name ?? idClaims.name;
+	const rawGroups = userInfo && 'groups' in userInfo ? userInfo.groups : idClaims.groups;
+	const groups = extractGroups(rawGroups);
 	if (allowedGroup && !groups.includes(allowedGroup)) {
 		throw new OidcAuthError('group_denied', 'Your account is not in an allowed group.');
 	}
 
-	const providerSub = claims.sub;
 	const preferredName =
-		(typeof claims.preferred_username === 'string' && claims.preferred_username) ||
-		(typeof claims.email === 'string' && claims.email.split('@')[0]) ||
-		providerSub;
+		(typeof preferredUsername === 'string' && preferredUsername) ||
+		(typeof email === 'string' && email.split('@')[0]) ||
+		subject;
 	const displayName =
-		(typeof claims.name === 'string' && claims.name.trim()) ||
-		(typeof claims.preferred_username === 'string' && claims.preferred_username.trim()) ||
+		(typeof name === 'string' && name.trim()) ||
+		(typeof preferredUsername === 'string' && preferredUsername.trim()) ||
 		null;
 
 	return await db.transaction().execute(async (trx) => {
@@ -235,7 +241,7 @@ export async function completeOidcCallback(
 			.innerJoin('users', 'users.id', 'oauth_accounts.userId')
 			.select(['users.id', 'users.username', 'users.displayName', 'users.role'])
 			.where('oauth_accounts.provider', '=', issuer)
-			.where('oauth_accounts.providerUserId', '=', providerSub)
+			.where('oauth_accounts.providerUserId', '=', subject)
 			.executeTakeFirst();
 
 		if (linked) {
@@ -282,7 +288,7 @@ export async function completeOidcCallback(
 						.insertInto('oauth_accounts')
 						.values({
 							provider: issuer,
-							providerUserId: providerSub,
+							providerUserId: subject,
 							userId: DEFAULT_USER_ID,
 							createdAt: new Date().toISOString()
 						})
@@ -317,7 +323,7 @@ export async function completeOidcCallback(
 			.insertInto('oauth_accounts')
 			.values({
 				provider: issuer,
-				providerUserId: providerSub,
+				providerUserId: subject,
 				userId: id,
 				createdAt: now
 			})

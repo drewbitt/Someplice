@@ -111,7 +111,15 @@ describe('CSRF Fetch Metadata guard', () => {
 });
 
 describe('OIDC flow (openid-client v6)', () => {
-	async function startMockOidcServer(options: { requireBasicAuth?: boolean } = {}) {
+	async function startMockOidcServer(
+		options: {
+			requireBasicAuth?: boolean;
+			advertiseUserInfo?: boolean;
+			profileInIdToken?: boolean;
+			idTokenExtra?: Record<string, unknown>;
+			userInfoExtra?: Record<string, unknown>;
+		} = {}
+	) {
 		const { publicKey, privateKey } = generateKeyPairSync('rsa', { modulusLength: 2048 });
 		const jwk = {
 			...publicKey.export({ format: 'jwk' }),
@@ -134,6 +142,8 @@ describe('OIDC flow (openid-client v6)', () => {
 		let nextSub = 'sub-alice';
 		let nextUsername = 'alice';
 		let nextNonce = '';
+		let nextGroups: string[] = ['someplice-users'];
+		let userInfoRequests = 0;
 
 		const server: Server = createServer(async (req, res) => {
 			const addr = server.address();
@@ -147,6 +157,9 @@ describe('OIDC flow (openid-client v6)', () => {
 						issuer,
 						authorization_endpoint: `${issuer}/authorize`,
 						token_endpoint: `${issuer}/token`,
+						...(options.advertiseUserInfo === false
+							? {}
+							: { userinfo_endpoint: `${issuer}/userinfo` }),
 						jwks_uri: `${issuer}/jwks`,
 						response_types_supported: ['code'],
 						subject_types_supported: ['public'],
@@ -159,6 +172,26 @@ describe('OIDC flow (openid-client v6)', () => {
 			if (req.url === '/jwks') {
 				res.writeHead(200, { 'content-type': 'application/json' });
 				res.end(JSON.stringify({ keys: [jwk] }));
+				return;
+			}
+			if (req.url === '/userinfo' && req.method === 'GET') {
+				userInfoRequests += 1;
+				if (req.headers.authorization !== 'Bearer mock-access-token') {
+					res.writeHead(401, { 'content-type': 'application/json' });
+					res.end(JSON.stringify({ error: 'invalid_token' }));
+					return;
+				}
+				res.writeHead(200, { 'content-type': 'application/json' });
+				res.end(
+					JSON.stringify({
+						sub: nextSub,
+						preferred_username: nextUsername,
+						name: nextUsername.toUpperCase(),
+						email: `${nextUsername}@example.test`,
+						groups: nextGroups,
+						...options.userInfoExtra
+					})
+				);
 				return;
 			}
 			if (req.url === '/token' && req.method === 'POST') {
@@ -187,11 +220,18 @@ describe('OIDC flow (openid-client v6)', () => {
 					iss: issuer,
 					aud: 'someplice-test',
 					sub: nextSub,
-					preferred_username: nextUsername,
-					name: nextUsername.toUpperCase(),
+					...(options.profileInIdToken
+						? {
+								preferred_username: nextUsername,
+								name: nextUsername.toUpperCase(),
+								email: `${nextUsername}@example.test`,
+								groups: nextGroups
+							}
+						: {}),
 					nonce: nextNonce,
 					iat: nowSec,
-					exp: nowSec + 300
+					exp: nowSec + 300,
+					...options.idTokenExtra
 				});
 
 				res.writeHead(200, { 'content-type': 'application/json' });
@@ -212,17 +252,27 @@ describe('OIDC flow (openid-client v6)', () => {
 		const port = typeof addr === 'object' && addr ? addr.port : 0;
 		return {
 			issuer: `http://127.0.0.1:${port}`,
-			setIdentity(sub: string, username: string, nonce: string) {
+			userInfoRequests: () => userInfoRequests,
+			setIdentity(
+				sub: string,
+				username: string,
+				nonce: string,
+				groups: string[] = ['someplice-users']
+			) {
 				nextSub = sub;
 				nextUsername = username;
 				nextNonce = nonce;
+				nextGroups = groups;
 			},
 			close: () => new Promise<void>((resolve) => server.close(() => resolve()))
 		};
 	}
 
 	it('provisions first user as admin, blocks second user when signup disabled, and allows when enabled', async () => {
-		const mockIdp = await startMockOidcServer();
+		const mockIdp = await startMockOidcServer({
+			advertiseUserInfo: false,
+			profileInIdToken: true
+		});
 		const db = createDb(':memory:');
 		await runMigrations(db);
 		try {
@@ -274,6 +324,7 @@ describe('OIDC flow (openid-client v6)', () => {
 			expect(bob.username).toBe('bob');
 			expect(bob.role).toBe('user');
 			expect(bob.id).not.toBe(alice.id);
+			expect(mockIdp.userInfoRequests()).toBe(0);
 		} finally {
 			await mockIdp.close();
 			await db.destroy();
@@ -281,7 +332,11 @@ describe('OIDC flow (openid-client v6)', () => {
 	});
 
 	it('uses client_secret_basic for confidential token exchange', async () => {
-		const mockIdp = await startMockOidcServer({ requireBasicAuth: true });
+		const mockIdp = await startMockOidcServer({
+			requireBasicAuth: true,
+			advertiseUserInfo: false,
+			profileInIdToken: true
+		});
 		const db = createDb(':memory:');
 		await runMigrations(db);
 		try {
@@ -301,6 +356,162 @@ describe('OIDC flow (openid-client v6)', () => {
 			);
 			expect(user.username).toBe('basicuser');
 			expect(user.role).toBe('admin');
+		} finally {
+			await mockIdp.close();
+			await db.destroy();
+		}
+	});
+
+	it('hydrates profile and group claims from UserInfo and keeps identity anchored to sub', async () => {
+		const mockIdp = await startMockOidcServer({ requireBasicAuth: true });
+		const db = createDb(':memory:');
+		await runMigrations(db);
+		try {
+			await seedTestUser(db, createTestUser('existing-user-id', 'existing'));
+			vi.stubEnv('SOMEPLICE_OIDC_ISSUER', mockIdp.issuer);
+			vi.stubEnv('SOMEPLICE_OIDC_CLIENT_ID', 'someplice-test');
+			vi.stubEnv('SOMEPLICE_OIDC_CLIENT_SECRET', 'secret-test');
+			vi.stubEnv('SOMEPLICE_ALLOW_SIGNUP', 'true');
+			vi.stubEnv('SOMEPLICE_OIDC_ADMIN_GROUP', 'userinfo-admins');
+
+			const login = await buildOidcLoginRedirect('http://localhost:3000', '/today');
+			mockIdp.setIdentity('sub-userinfo', 'userinfo-alice', login.oidcState.nonce, [
+				'userinfo-admins'
+			]);
+			const user = await completeOidcCallback(
+				db,
+				new URL(
+					`http://localhost:3000/auth/oidc/callback?code=userinfo&state=${login.oidcState.state}`
+				),
+				login.oidcState
+			);
+
+			expect(user.role).toBe('admin');
+			expect(user.username).toBe('userinfo-alice');
+			expect(user.displayName).toBe('USERINFO-ALICE');
+			expect(user.id).not.toBe('existing-user-id');
+			const link = await db
+				.selectFrom('oauth_accounts')
+				.select('providerUserId')
+				.where('userId', '=', user.id)
+				.executeTakeFirstOrThrow();
+			expect(link.providerUserId).toBe('sub-userinfo');
+
+			const secondLogin = await buildOidcLoginRedirect('http://localhost:3000', '/today');
+			mockIdp.setIdentity('sub-userinfo', 'renamed-later', secondLogin.oidcState.nonce, [
+				'userinfo-admins'
+			]);
+			const relinked = await completeOidcCallback(
+				db,
+				new URL(
+					`http://localhost:3000/auth/oidc/callback?code=userinfo2&state=${secondLogin.oidcState.state}`
+				),
+				secondLogin.oidcState
+			);
+			expect(relinked.id).toBe(user.id);
+			expect(relinked.username).toBe('userinfo-alice');
+			expect(mockIdp.userInfoRequests()).toBe(2);
+		} finally {
+			await mockIdp.close();
+			await db.destroy();
+		}
+	});
+
+	it('rejects UserInfo for a different subject without creating a user', async () => {
+		const mockIdp = await startMockOidcServer({ userInfoExtra: { sub: 'sub-wrong-user' } });
+		const db = createDb(':memory:');
+		await runMigrations(db);
+		try {
+			vi.stubEnv('SOMEPLICE_OIDC_ISSUER', mockIdp.issuer);
+			vi.stubEnv('SOMEPLICE_OIDC_CLIENT_ID', 'someplice-test');
+			vi.stubEnv('SOMEPLICE_OIDC_CLIENT_SECRET', 'secret-test');
+			vi.stubEnv('SOMEPLICE_ALLOW_SIGNUP', 'true');
+
+			const login = await buildOidcLoginRedirect('http://localhost:3000', '/today');
+			mockIdp.setIdentity('sub-expected', 'expected-user', login.oidcState.nonce);
+			await expect(
+				completeOidcCallback(
+					db,
+					new URL(
+						`http://localhost:3000/auth/oidc/callback?code=swap&state=${login.oidcState.state}`
+					),
+					login.oidcState
+				)
+			).rejects.toThrow();
+			expect(mockIdp.userInfoRequests()).toBe(1);
+			expect(await db.selectFrom('users').select('id').execute()).toHaveLength(0);
+			expect(await db.selectFrom('oauth_accounts').select('userId').execute()).toHaveLength(0);
+		} finally {
+			await mockIdp.close();
+			await db.destroy();
+		}
+	});
+
+	it('prefers present UserInfo claims and fills omitted ones from ID token claims', async () => {
+		const mockIdp = await startMockOidcServer({
+			profileInIdToken: true,
+			idTokenExtra: { preferred_username: 'id-token-name', name: 'ID Token Name' },
+			// JSON.stringify omits undefined properties, simulating an omitted claim.
+			userInfoExtra: { preferred_username: 'userinfo-name', name: undefined }
+		});
+		const db = createDb(':memory:');
+		await runMigrations(db);
+		try {
+			vi.stubEnv('SOMEPLICE_OIDC_ISSUER', mockIdp.issuer);
+			vi.stubEnv('SOMEPLICE_OIDC_CLIENT_ID', 'someplice-test');
+			vi.stubEnv('SOMEPLICE_OIDC_CLIENT_SECRET', 'secret-test');
+
+			const login = await buildOidcLoginRedirect('http://localhost:3000', '/today');
+			mockIdp.setIdentity('sub-mixed', 'userinfo-name', login.oidcState.nonce);
+			const user = await completeOidcCallback(
+				db,
+				new URL(
+					`http://localhost:3000/auth/oidc/callback?code=mixed&state=${login.oidcState.state}`
+				),
+				login.oidcState
+			);
+
+			expect(user.username).toBe('userinfo-name');
+			expect(user.displayName).toBe('ID Token Name');
+		} finally {
+			await mockIdp.close();
+			await db.destroy();
+		}
+	});
+
+	it('honors explicit empty UserInfo groups over stale ID token groups', async () => {
+		const userInfoExtra: Record<string, unknown> = { groups: [] };
+		const mockIdp = await startMockOidcServer({
+			profileInIdToken: true,
+			userInfoExtra
+		});
+		const db = createDb(':memory:');
+		await runMigrations(db);
+		try {
+			await seedTestUser(db, createTestUser('existing-user-id', 'existing'));
+			vi.stubEnv('SOMEPLICE_OIDC_ISSUER', mockIdp.issuer);
+			vi.stubEnv('SOMEPLICE_OIDC_CLIENT_ID', 'someplice-test');
+			vi.stubEnv('SOMEPLICE_OIDC_CLIENT_SECRET', 'secret-test');
+			vi.stubEnv('SOMEPLICE_ALLOW_SIGNUP', 'true');
+			vi.stubEnv('SOMEPLICE_OIDC_ADMIN_GROUP', 'group-admin');
+
+			for (const value of [[], null]) {
+				userInfoExtra.groups = value;
+				const login = await buildOidcLoginRedirect('http://localhost:3000', '/today');
+				mockIdp.setIdentity('sub-group-change', 'groupuser', login.oidcState.nonce, [
+					'group-admin'
+				]);
+				const user = await completeOidcCallback(
+					db,
+					new URL(
+						`http://localhost:3000/auth/oidc/callback?code=groups&state=${login.oidcState.state}`
+					),
+					login.oidcState
+				);
+
+				expect(user.role).toBe('user');
+				expect(user.username).toBe('groupuser');
+			}
 		} finally {
 			await mockIdp.close();
 			await db.destroy();
