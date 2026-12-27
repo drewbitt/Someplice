@@ -8,13 +8,16 @@ import { elapsedSeconds, FOCUS_DEFAULTS, FOCUS_KINDS, MAX_FOCUS_MINUTES } from '
 import { dateKeyInZone } from '#lib/utils/index.js';
 import { authed, scoped } from '../base.js';
 import type { Context } from '../context.js';
-import { INTENTION_STATUSES } from '../enums.js';
+import { INTENTION_STATUSES, VERDICTS } from '../enums.js';
+import type { JourneyWindow } from '#lib/components/journey/windows.js';
 import { goals } from './goals.js';
 import { intentions, IntentionsSchema } from './intentions.js';
+import { journey } from './journey.js';
+import { outcomes } from './outcomes.js';
 import { priorities, PrioritySchema } from './priorities.js';
 import { focus, loadTimerPreferences, TimerPreferences } from './focus.js';
 
-const internalRouter = { goals, intentions, priorities, focus };
+const internalRouter = { goals, intentions, priorities, focus, outcomes, journey };
 const internal = (context: Context) => createRouterClient(internalRouter, { context });
 
 const PUBLIC_INTENTION_COLUMNS = [
@@ -25,6 +28,17 @@ const PUBLIC_INTENTION_COLUMNS = [
 	'text',
 	'subIntentionQualifier',
 	'date'
+] as const;
+
+const PUBLIC_PRIORITY_COLUMNS = [
+	'id',
+	'goalId',
+	'text',
+	'description',
+	'checkInDate',
+	'createdAt',
+	'completedAt',
+	'reflection'
 ] as const;
 
 const PersistedId = z.number().int().positive();
@@ -44,12 +58,89 @@ const PublicIntentionSchema = IntentionsSchema.extend({
 	day: z.string()
 });
 
-const GoalWithPrioritySchema = PublicGoalSchema.extend({
-	priority: PrioritySchema.extend({
-		id: PersistedId,
-		checkInDate: z.string().nullable()
-	}).nullable()
+const PublicPrioritySchema = PrioritySchema.extend({
+	id: PersistedId,
+	checkInDate: z.string().nullable()
 });
+
+const GoalWithPrioritySchema = PublicGoalSchema.extend({
+	priority: PublicPrioritySchema.nullable()
+});
+
+const PublicVerdictSchema = z.object({
+	goalId: PersistedId,
+	verdict: z.enum(VERDICTS),
+	note: z.string().nullable()
+});
+
+const PublicOutcomeSummarySchema = z.object({
+	id: PersistedId,
+	date: z.string(),
+	reviewed: z.boolean()
+});
+
+const PublicOutcomeSchema = PublicOutcomeSummarySchema.extend({
+	verdicts: z.array(PublicVerdictSchema)
+});
+
+const PublicJourneyFocusSessionSchema = z.object({
+	id: z.string(),
+	kind: z.enum(['pomodoro', 'hourglass']),
+	intentionText: z.string().nullable(),
+	elapsedSeconds: z.number().int()
+});
+
+const PublicJourneyWindowSchema = z.object({
+	intentionsByDate: z.record(z.string(), z.array(PublicIntentionSchema)),
+	goalsByDate: z.record(z.string(), z.array(PublicGoalSchema)),
+	outcomes: z.array(PublicOutcomeSummarySchema),
+	verdicts: z.array(
+		PublicVerdictSchema.extend({
+			id: PersistedId,
+			outcomeId: PersistedId
+		})
+	),
+	completedPriorities: z.array(PublicPrioritySchema),
+	focusByDate: z.record(z.string(), z.array(PublicJourneyFocusSessionSchema))
+});
+
+function toPublicJourneyWindow(window: JourneyWindow) {
+	return {
+		intentionsByDate: Object.fromEntries(
+			Object.entries(window.intentionsByDate).map(([day, rows]) => [
+				day,
+				rows.map(toPublicIntention)
+			])
+		),
+		goalsByDate: Object.fromEntries(
+			Object.entries(window.goalsByDate).map(([day, rows]) => [
+				day,
+				rows.map((g) => ({
+					id: g.id!,
+					active: g.active,
+					orderNumber: g.orderNumber,
+					title: g.title,
+					description: g.description,
+					color: g.color
+				}))
+			])
+		),
+		outcomes: window.outcomes.map((o) => ({
+			id: o.id!,
+			date: o.date,
+			reviewed: Boolean(o.reviewed)
+		})),
+		verdicts: window.verdicts.map((v) => ({
+			id: v.id!,
+			outcomeId: v.outcomeId,
+			goalId: v.goalId,
+			verdict: v.verdict,
+			note: v.note
+		})),
+		completedPriorities: window.completedPriorities.map((p) => ({ ...p, id: p.id! })),
+		focusByDate: window.focusByDate
+	};
+}
 
 function toPublicIntention<
 	T extends {
@@ -658,6 +749,225 @@ export const v1 = {
 				...state,
 				intentions: state.intentions.map((i) => ({ ...i, id: i.id! })),
 				creditIntentions: state.creditIntentions.map((i) => ({ ...i, id: i.id! }))
+			};
+		}),
+
+	upsertGoalPriority: scoped('goals:write')
+		.route({
+			method: 'PUT',
+			path: '/goals/{id}/priority',
+			summary: 'Set or update the active top priority for a goal',
+			tags: ['Goals']
+		})
+		.input(
+			z.object({
+				id: z.coerce.number().int().positive(),
+				text: z.string().trim().min(1).max(200),
+				description: z.string().trim().max(1000).nullable().optional(),
+				checkInDate: z.iso.date().nullable().optional()
+			})
+		)
+		.output(z.object({ priority: PublicPrioritySchema }))
+		.handler(async ({ context, input }) => {
+			const saved = await internal(context).priorities.upsert({
+				goalId: input.id,
+				text: input.text,
+				description: input.description,
+				checkInDate: input.checkInDate
+			});
+			const row = await getDb()
+				.selectFrom('priorities')
+				.select(PUBLIC_PRIORITY_COLUMNS)
+				.where('id', '=', saved.id!)
+				.executeTakeFirstOrThrow();
+			return { priority: { ...row, id: row.id! } };
+		}),
+
+	completeGoalPriority: scoped('goals:write')
+		.route({
+			method: 'POST',
+			path: '/goals/{id}/priority/complete',
+			summary: 'Complete the active top priority for a goal with an optional reflection',
+			tags: ['Goals']
+		})
+		.input(
+			z.object({
+				id: z.coerce.number().int().positive(),
+				reflection: z.string().trim().max(1000).nullable().optional()
+			})
+		)
+		.output(z.object({ priority: PublicPrioritySchema }))
+		.handler(async ({ context, input }) => {
+			const db = getDb();
+			const completedAt = (await configuredZoneNow(db, context.user.id)).toISOString();
+			const updated = await db
+				.updateTable('priorities')
+				.set({
+					completedAt,
+					reflection: input.reflection ?? null
+				})
+				.where('goalId', '=', input.id)
+				.where('completedAt', 'is', null)
+				.where((eb) =>
+					eb.exists(
+						eb
+							.selectFrom('goals')
+							.select('id')
+							.whereRef('goals.id', '=', 'priorities.goalId')
+							.where('goals.userId', '=', context.user.id)
+					)
+				)
+				.returning(PUBLIC_PRIORITY_COLUMNS)
+				.executeTakeFirst();
+			if (!updated) {
+				throw new ORPCError('NOT_FOUND', { message: 'Active priority not found for goal.' });
+			}
+			return { priority: { ...updated, id: updated.id! } };
+		}),
+
+	listOutcomes: scoped('outcomes:read')
+		.route({
+			method: 'GET',
+			path: '/outcomes',
+			summary: 'List daily outcomes and goal verdicts, newest first',
+			tags: ['Outcomes']
+		})
+		.input(
+			z
+				.object({
+					startDate: z.iso.date().optional(),
+					endDate: z.iso.date().optional(),
+					limit: z.coerce.number().int().min(1).max(100).optional().default(15)
+				})
+				.optional()
+		)
+		.output(z.object({ outcomes: z.array(PublicOutcomeSchema) }))
+		.handler(async ({ context, input }) => {
+			const client = internal(context);
+			const outcomeRows = await client.outcomes.list({
+				startDate: input?.startDate ? new Date(`${input.startDate}T12:00:00.000Z`) : undefined,
+				endDate: input?.endDate ? new Date(`${input.endDate}T12:00:00.000Z`) : undefined,
+				limit: input?.limit ?? 15,
+				order: 'desc',
+				orderBy: 'date'
+			});
+			const outcomeIds = outcomeRows.flatMap((o) => (o.id === null ? [] : [o.id]));
+			const verdicts = await client.outcomes.verdictsByOutcomeIds({ outcomeIds });
+			const verdictsByOutcome = new Map<number, z.output<typeof PublicVerdictSchema>[]>();
+			for (const v of verdicts) {
+				const list = verdictsByOutcome.get(v.outcomeId) ?? [];
+				list.push({ goalId: v.goalId, verdict: v.verdict, note: v.note });
+				verdictsByOutcome.set(v.outcomeId, list);
+			}
+			return {
+				outcomes: outcomeRows.map((o) => ({
+					id: o.id!,
+					date: o.date,
+					reviewed: Boolean(o.reviewed),
+					verdicts: verdictsByOutcome.get(o.id!) ?? []
+				}))
+			};
+		}),
+
+	saveOutcomeReview: scoped('outcomes:write')
+		.route({
+			method: 'PUT',
+			path: '/outcomes/{date}',
+			summary: 'Save or update a daily outcome review, intention statuses, and goal verdicts',
+			tags: ['Outcomes']
+		})
+		.input(
+			z.object({
+				date: z.iso.date(),
+				reviewed: z.boolean().optional().default(true),
+				statuses: z
+					.array(
+						z.object({
+							intentionId: PersistedId,
+							status: z.enum(INTENTION_STATUSES)
+						})
+					)
+					.optional()
+					.default([]),
+				verdicts: z
+					.array(
+						z.object({
+							goalId: PersistedId,
+							verdict: z.enum(VERDICTS),
+							note: z.string().trim().max(1000).nullable().optional()
+						})
+					)
+					.refine((list) => new Set(list.map((v) => v.goalId)).size === list.length, {
+						message: 'Duplicate goalId in verdicts.'
+					})
+					.optional()
+			})
+		)
+		.output(z.object({ outcome: PublicOutcomeSummarySchema }))
+		.handler(async ({ context, input }) => {
+			const result = await internal(context).outcomes.saveReview({
+				outcome: { date: input.date, reviewed: input.reviewed ? 1 : 0 },
+				newIntentions: [],
+				statuses: input.statuses,
+				// Omit verdictEdits when verdicts is provided (full replace); pass empty verdictEdits when omitted (preserve existing).
+				...(input.verdicts === undefined
+					? { verdicts: [], verdictEdits: [] }
+					: { verdicts: input.verdicts })
+			});
+			return {
+				outcome: {
+					id: result.outcomeId!,
+					date: input.date,
+					reviewed: input.reviewed
+				}
+			};
+		}),
+
+	listJourney: scoped('journey:read')
+		.route({
+			method: 'GET',
+			path: '/journey',
+			summary: 'Get a paginated window of Journey day history',
+			tags: ['Journey']
+		})
+		.input(z.object({ before: z.iso.date().optional() }).optional())
+		.output(
+			z.object({
+				oldestLoadedDate: z.string(),
+				hasMore: z.boolean(),
+				window: PublicJourneyWindowSchema
+			})
+		)
+		.handler(async ({ context, input }) => {
+			const page = await internal(context).journey.page(
+				input?.before ? { before: input.before } : undefined
+			);
+			return {
+				oldestLoadedDate: page.oldestLoadedDate,
+				hasMore: page.hasMore,
+				window: toPublicJourneyWindow(page.window)
+			};
+		}),
+
+	getJourneyDay: scoped('journey:read')
+		.route({
+			method: 'GET',
+			path: '/journey/{date}',
+			summary: 'Get Journey history for a single calendar date (YYYY-MM-DD)',
+			tags: ['Journey']
+		})
+		.input(z.object({ date: z.iso.date() }))
+		.output(
+			z.object({
+				day: z.string(),
+				window: PublicJourneyWindowSchema
+			})
+		)
+		.handler(async ({ context, input }) => {
+			const window = await internal(context).journey.day(input.date);
+			return {
+				day: input.date,
+				window: toPublicJourneyWindow(window)
 			};
 		})
 };
