@@ -19,6 +19,7 @@ import { authenticateBearerToken, createApiToken, revokeApiToken } from './api-t
 import {
 	buildOidcLoginRedirect,
 	completeOidcCallback,
+	describeOidcError,
 	OidcAuthError,
 	OidcLoginStateSchema,
 	resetOidcCache
@@ -516,6 +517,51 @@ describe('OIDC flow (openid-client v6)', () => {
 			await mockIdp.close();
 			await db.destroy();
 		}
+	});
+
+	it('sanitizes OIDC errors without leaking attached tokens or raw non-Error values', () => {
+		expect(describeOidcError(new OidcAuthError('signup_disabled', 'Disabled'))).toEqual({
+			name: 'OidcAuthError',
+			code: 'signup_disabled',
+			message: 'Disabled'
+		});
+
+		const cause = new Error('ECONNREFUSED');
+		const err = Object.assign(new Error('fetch failed', { cause }), {
+			code: 'OAUTH_RESPONSE_BODY_ERROR',
+			error: 'invalid_grant',
+			status: 400,
+			response: { body: 'secret-token' }
+		});
+		expect(describeOidcError(err)).toEqual({
+			name: 'Error',
+			message: 'fetch failed',
+			code: 'OAUTH_RESPONSE_BODY_ERROR',
+			oauthError: 'invalid_grant',
+			status: 400,
+			cause: 'ECONNREFUSED'
+		});
+
+		expect(describeOidcError({ access_token: 'raw-secret' })).toEqual({
+			name: 'UnknownError',
+			message: 'Non-Error thrown during OIDC flow'
+		});
+
+		const bodyCauseErr = new Error('unexpected response', {
+			cause: new URLSearchParams({ code: 'secret-auth-code' })
+		});
+		expect(describeOidcError(bodyCauseErr)).toEqual({
+			name: 'Error',
+			message: 'unexpected response'
+		});
+
+		const emptyCauseErr = new Error('fetch failed', {
+			cause: new AggregateError([new Error('ECONNREFUSED')], '')
+		});
+		expect(describeOidcError(emptyCauseErr)).toEqual({
+			name: 'Error',
+			message: 'fetch failed'
+		});
 	});
 });
 

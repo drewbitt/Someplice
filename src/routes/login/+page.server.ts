@@ -11,11 +11,11 @@ const ERROR_MESSAGES: Record<string, string> = {
 };
 
 export const load: PageServerLoad = ({ locals, url }) => {
+	const next = safeRedirectPath(url.searchParams.get('next'));
 	if (locals.user) {
-		redirect(303, '/today');
+		redirect(303, next);
 	}
 	const errorCode = url.searchParams.get('error');
-	const next = safeRedirectPath(url.searchParams.get('next'));
 	return {
 		authMode: getAuthMode(),
 		oidcEnabled: getOidcConfig() !== null,
