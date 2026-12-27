@@ -111,8 +111,11 @@
 				use:enhance={() => {
 					savingTimeZone = true;
 					return async ({ update }) => {
-						await update({ reset: false });
-						savingTimeZone = false;
+						try {
+							await update({ reset: false });
+						} finally {
+							savingTimeZone = false;
+						}
 					};
 				}}
 				class="flex flex-col gap-2"
@@ -130,7 +133,7 @@
 						autocapitalize="none"
 						spellcheck="false"
 						enterkeyhint="done"
-						class="input-bordered input flex-1"
+						class="input flex-1"
 						required
 					/>
 					<datalist id="iana-timezones">
@@ -205,11 +208,14 @@
 				use:enhance={() => {
 					creatingToken = true;
 					return async ({ result, update }) => {
-						await update();
-						if (result.type === 'success') {
-							selectedScopes = ['today:read'];
+						try {
+							await update();
+							if (result.type === 'success') {
+								selectedScopes = ['today:read'];
+							}
+						} finally {
+							creatingToken = false;
 						}
-						creatingToken = false;
 					};
 				}}
 				class="flex flex-col gap-3"
@@ -223,14 +229,14 @@
 							name="name"
 							placeholder="e.g. Raycast, Status Bar, Cron Script"
 							enterkeyhint="done"
-							class="input-bordered input w-full"
+							class="input w-full"
 							required
 							maxlength="80"
 						/>
 					</div>
 					<div class="flex flex-col gap-1">
 						<label for="token-expiry-select" class="text-sm font-medium">Expiration</label>
-						<select id="token-expiry-select" name="expiresInDays" class="select-bordered select">
+						<select id="token-expiry-select" name="expiresInDays" class="select">
 							<option value="">Never</option>
 							<option value="30">30 days</option>
 							<option value="90">90 days</option>

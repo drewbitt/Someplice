@@ -30,7 +30,7 @@
 		{@const priority = priorityForGoal(goal.id)}
 		<button
 			class="priority-card flex items-center gap-1 rounded-md border-2 px-3 py-1.5 font-semibold goal-text"
-			style="border-color: {goal.color}; --goal-color: {goal.color}"
+			style="--goal-color: {goal.color}"
 			aria-label={priority ? undefined : `Set top priority for goal ${goal.orderNumber}`}
 			onclick={() => openModal(goal)}
 		>

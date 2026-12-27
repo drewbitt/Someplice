@@ -260,7 +260,7 @@
 			<div
 				class="flex items-center justify-end gap-x-3 gap-y-1 {active
 					? ''
-					: 'max-[375px]:flex-wrap'}"
+					: 'max-[480px]:flex-wrap'}"
 			>
 				{#if active?.intentionText}
 					<p
@@ -271,7 +271,7 @@
 					</p>
 				{:else if timerState && !active}
 					<div
-						class="max-w-64 min-w-0 text-right text-sm text-base-content/75 max-[375px]:max-w-full max-[375px]:basis-full"
+						class="max-w-64 min-w-0 text-right text-sm text-base-content/75 max-[480px]:max-w-full max-[480px]:basis-full"
 					>
 						<p
 							id="{headingId}-work-target"
