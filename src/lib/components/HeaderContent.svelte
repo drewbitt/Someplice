@@ -40,17 +40,18 @@
 			<span translate="no" class="hidden text-xl text-blue-500 sm:block">Someplice</span>
 		</a>
 		{#if page.data.user}
-			<ul class="menu menu-horizontal flex gap-1 p-0 max-[400px]:flex-nowrap max-[400px]:gap-0.5">
+			<ul class="flex items-center gap-1 p-0 max-[400px]:flex-nowrap max-[400px]:gap-0.5">
 				<li>
 					<a
 						href="/today"
 						aria-current={page.route.id === '/today' || page.route.id === '/today/focus'
 							? 'page'
 							: undefined}
-						class="rounded-md focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary focus-visible:outline-solid max-[400px]:px-2 max-[400px]:text-xs"
+						class="inline-flex items-center rounded-md px-3 py-1.5 text-sm transition-colors hover:bg-base-content/10 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary focus-visible:outline-solid max-[400px]:px-2 max-[400px]:text-xs"
 						class:bg-primary={page.route.id === '/today' || page.route.id === '/today/focus'}
 						class:text-primary-content={page.route.id === '/today' ||
 							page.route.id === '/today/focus'}
+						class:hover:bg-primary={page.route.id === '/today' || page.route.id === '/today/focus'}
 					>
 						Today
 					</a>
@@ -59,9 +60,10 @@
 					<a
 						href="/goals"
 						aria-current={page.url.pathname === '/goals' ? 'page' : undefined}
-						class="rounded-md focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary focus-visible:outline-solid max-[400px]:px-2 max-[400px]:text-xs"
+						class="inline-flex items-center rounded-md px-3 py-1.5 text-sm transition-colors hover:bg-base-content/10 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary focus-visible:outline-solid max-[400px]:px-2 max-[400px]:text-xs"
 						class:bg-primary={page.url.pathname === '/goals'}
 						class:text-primary-content={page.url.pathname === '/goals'}
+						class:hover:bg-primary={page.url.pathname === '/goals'}
 					>
 						Goals
 					</a>
@@ -70,9 +72,10 @@
 					<a
 						href="/journey"
 						aria-current={page.url.pathname === '/journey' ? 'page' : undefined}
-						class="rounded-md focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary focus-visible:outline-solid max-[400px]:px-2 max-[400px]:text-xs"
+						class="inline-flex items-center rounded-md px-3 py-1.5 text-sm transition-colors hover:bg-base-content/10 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary focus-visible:outline-solid max-[400px]:px-2 max-[400px]:text-xs"
 						class:bg-primary={page.url.pathname === '/journey'}
 						class:text-primary-content={page.url.pathname === '/journey'}
+						class:hover:bg-primary={page.url.pathname === '/journey'}
 					>
 						Journey
 					</a>

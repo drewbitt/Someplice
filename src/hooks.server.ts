@@ -14,6 +14,7 @@ import {
 	validateSession
 } from '#lib/server/auth/session.js';
 import { isCsrfSafe } from '#lib/server/auth/csrf.js';
+import { applySecurityHeaders } from '#lib/server/security-headers.js';
 
 const rpcPrefix = '/api/rpc';
 const apiV1Prefix = '/api/v1/';
@@ -45,14 +46,17 @@ function isPublicPage(pathname: string): boolean {
 	return pathname === '/login' || pathname === '/healthz' || pathname.startsWith('/auth/');
 }
 
-export const handle: Handle = async ({ event, resolve }) => {
+async function handleRequest(
+	event: Parameters<Handle>[0]['event'],
+	resolve: Parameters<Handle>[0]['resolve']
+): Promise<{ response: Response; noStore?: boolean }> {
 	const authMode = getAuthMode();
 	event.locals.authMode = authMode;
 	event.locals.user = null;
 	event.locals.sessionId = null;
 
 	if (building) {
-		return resolve(event);
+		return { response: await resolve(event) };
 	}
 
 	await ensureInitialized();
@@ -60,16 +64,16 @@ export const handle: Handle = async ({ event, resolve }) => {
 	const { pathname } = event.url;
 
 	if (pathname === '/healthz') {
-		return resolve(event);
+		return { response: await resolve(event) };
 	}
 
 	if (pathname === '/api/docs') {
-		return new Response(null, { status: 302, headers: { location: '/api/v1/docs' } });
+		return { response: new Response(null, { status: 302, headers: { location: '/api/v1/docs' } }) };
 	}
 
 	// REST API v1 uses Bearer token authentication (no cookies, no CSRF) via oRPC OpenAPIHandler.
 	if (pathname.startsWith(apiV1Prefix)) {
-		return handleApiV1Request(event.request, event.url);
+		return { response: await handleApiV1Request(event.request, event.url) };
 	}
 
 	const isSecure = getPublicOrigin(event.url.origin).startsWith('https://');
@@ -93,35 +97,51 @@ export const handle: Handle = async ({ event, resolve }) => {
 
 	if (pathname === rpcPrefix || pathname.startsWith(`${rpcPrefix}/`)) {
 		if (!isCsrfSafe(event.request, event.url.origin)) {
-			return new Response(
-				JSON.stringify({ error: 'forbidden', message: 'Cross-site request blocked' }),
-				{
-					status: 403,
-					headers: { 'content-type': 'application/json' }
-				}
-			);
+			return {
+				noStore: true,
+				response: new Response(
+					JSON.stringify({ error: 'forbidden', message: 'Cross-site request blocked' }),
+					{
+						status: 403,
+						headers: { 'content-type': 'application/json' }
+					}
+				)
+			};
 		}
 		const { matched, response } = await rpcHandler.handle(event.request, {
 			prefix: rpcPrefix,
 			context: createContext(event)
 		});
 		if (matched) {
-			return response;
+			return { response, noStore: true };
 		}
-		return new Response(JSON.stringify({ error: 'not_found', message: 'Procedure not found' }), {
-			status: 404,
-			headers: { 'content-type': 'application/json' }
-		});
+		return {
+			noStore: true,
+			response: new Response(
+				JSON.stringify({ error: 'not_found', message: 'Procedure not found' }),
+				{
+					status: 404,
+					headers: { 'content-type': 'application/json' }
+				}
+			)
+		};
 	}
 
 	if (!event.locals.user && !isPublicPage(pathname)) {
 		const targetPath = pathname.replace(/\/__data\.json$/, '') || '/';
 		const next = `${targetPath}${event.url.search}`;
-		return new Response(null, {
-			status: 303,
-			headers: { location: `/login?next=${encodeURIComponent(next)}` }
-		});
+		return {
+			response: new Response(null, {
+				status: 303,
+				headers: { location: `/login?next=${encodeURIComponent(next)}` }
+			})
+		};
 	}
 
-	return resolve(event);
+	return { response: await resolve(event) };
+}
+
+export const handle: Handle = async ({ event, resolve }) => {
+	const { response, noStore } = await handleRequest(event, resolve);
+	return applySecurityHeaders(response, noStore);
 };

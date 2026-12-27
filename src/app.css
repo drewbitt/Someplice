@@ -7,7 +7,7 @@
 	logs: false;
 	include:
 		properties, rootcolor, rootscrollgutter, rootscrolllock, scrollbar, svg, modal, badge, toast,
-		button, checkbox, indicator, loading, alert, input, select, textarea, tooltip, menu, radius;
+		button, checkbox, indicator, alert, input, select, textarea, radius;
 }
 
 @custom-variant dark (&:where([data-theme='dark'], [data-theme='dark'] *));

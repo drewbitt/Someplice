@@ -168,8 +168,8 @@
 							</label>
 							{#if onNotTodayToggled}
 								<button
-									class="ml-1 flex opacity-40 transition-opacity hover:opacity-100 md:tooltip md:tooltip-right"
-									data-tip={intention.status === 'not_today' ? 'Mark pending' : 'Not today'}
+									class="ml-1 flex opacity-40 transition-opacity hover:opacity-100"
+									title={intention.status === 'not_today' ? 'Mark pending' : 'Not today'}
 									aria-label={intention.status === 'not_today'
 										? `Mark ${intention.text} as pending`
 										: `Mark ${intention.text} as not today`}
@@ -197,8 +197,8 @@
 				/>
 			{/each}
 			<button
-				class="flex justify-self-start pe-1 pb-1 transition-colors duration-300 md:tooltip md:tooltip-right"
-				data-tip="Add another outcome not already listed"
+				class="flex justify-self-start pe-1 pb-1 transition-colors duration-300"
+				title="Add another outcome not already listed"
 				aria-label="Add another outcome not already listed"
 				onclick={handlePlusNewOutcome}
 			>

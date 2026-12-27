@@ -92,37 +92,39 @@
 	<div class="modal-box border-t-4 border-t-(--goal-color)">
 		<h3 class="text-lg font-bold goal-text">{modalTitle}</h3>
 		<div class="py-4">
-			<ul class="menu w-56 text-lg">
+			<ul class="flex w-56 flex-col gap-1 text-lg">
 				<li>
 					<button
-						class="flex items-center gap-3 focus:text-base-content"
+						class="flex w-full items-center gap-3 rounded-lg px-3 py-2 text-left transition-colors hover:bg-base-content/10 focus:text-base-content"
 						onclick={() => {
 							showAppendModal = true;
 							closeIntentionsModal();
 						}}
 					>
-						<TextCursorInput class="size-6" />
+						<TextCursorInput class="size-6 shrink-0" />
 						<span>Append Text</span>
 					</button>
 				</li>
 				<li>
-					<button class="flex items-center gap-3 focus:text-base-content" onclick={toggleNotToday}>
+					<button
+						class="flex w-full items-center gap-3 rounded-lg px-3 py-2 text-left transition-colors hover:bg-base-content/10 focus:text-base-content"
+						onclick={toggleNotToday}
+					>
 						{#if intention.status === 'not_today'}
-							<Undo2 class="size-6" />
+							<Undo2 class="size-6 shrink-0" />
 							<span>Mark pending</span>
 						{:else}
-							<CalendarX class="size-6" />
+							<CalendarX class="size-6 shrink-0" />
 							<span>Not today</span>
 						{/if}
 					</button>
 				</li>
 				<li>
 					<button
-						class="flex items-center gap-3 focus:text-base-content"
-						style="grid-template-columns: 0.5rem auto;"
+						class="flex w-full items-center gap-3 rounded-lg px-3 py-2 text-left transition-colors hover:bg-base-content/10 focus:text-base-content"
 						onclick={deleteIntention}
 					>
-						<Trash2 class="h-6 w-6" />
+						<Trash2 class="size-6 shrink-0" />
 						<span>Delete</span>
 					</button>
 				</li>

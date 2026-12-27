@@ -15,6 +15,7 @@
 	import { refreshAll } from '$app/navigation';
 	import { todayPageErrorStore } from '#lib/stores/errors.svelte.js';
 	import { SvelteMap } from 'svelte/reactivity';
+	import LoaderCircle from 'virtual:icons/lucide/loader-circle';
 
 	import {
 		guardReviewDraft,
@@ -238,9 +239,11 @@
 				: `${daysAgo} days ago`}:
 		</p>
 		{#if showPageLoadingSpinner}
-			<div class="flex justify-center">
-				<span class="loading loading-lg loading-spinner motion-reduce:[animation-duration:2s]"
-				></span>
+			<div class="flex justify-center" role="status" aria-label="Loading review">
+				<LoaderCircle
+					class="size-8 animate-spin text-base-content/70 motion-reduce:[animation-duration:2s]"
+					aria-hidden="true"
+				/>
 			</div>
 		{:else if loadError}
 			<div role="alert" class="alert alert-error">
