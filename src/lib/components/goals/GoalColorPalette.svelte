@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { modalDialog } from '#lib/attachments/modal-dialog.js';
 	import { orpc } from '#lib/orpc/client.js';
+	import { lightenHSL } from '#lib/utils/index.js';
 	import { colors } from './colors';
 
 	let { goalColor = $bindable(), goalId }: { goalColor: string; goalId?: number | null } = $props();
@@ -68,8 +69,8 @@
 	aria-label="Choose goal color"
 	aria-haspopup="dialog"
 	aria-expanded={opened}
-	style="--goal-color: {goalColor}"
-	class="flex h-8 w-14 cursor-pointer items-center justify-center rounded-sm goal-surface-soft"
+	style="background-color: {lightenHSL(goalColor, 0.2)}"
+	class="flex h-8 w-14 cursor-pointer items-center justify-center"
 	onclick={() => {
 		loadColors();
 		opened = true;
