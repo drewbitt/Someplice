@@ -6,24 +6,6 @@ import { dateKeyInZone, wallClockInZone } from '../utils';
 import { dbLogger } from '../utils/logger';
 
 /**
- * Link an intention to an outcome, ignoring an already-existing link.
- * @returns true when the link was inserted.
- */
-export const linkIntentionToOutcome = async (
-	db: Kysely<DB>,
-	outcomeId: number,
-	intentionId: number
-): Promise<boolean> => {
-	const row = await db
-		.insertInto('outcomes_intentions')
-		.values({ outcomeId, intentionId })
-		.onConflict((oc) => oc.doNothing())
-		.returning('outcomeId')
-		.executeTakeFirst();
-	return row !== undefined;
-};
-
-/**
  * Delete any of the given outcomes (owned by `userId`) that no longer have intentions or verdicts linked.
  */
 export const deleteOrphanedOutcomes = async (
@@ -42,9 +24,10 @@ export const deleteOrphanedOutcomes = async (
 				eb.not(
 					eb.exists(
 						eb
-							.selectFrom('outcomes_intentions')
-							.select('outcomeId')
-							.whereRef('outcomes_intentions.outcomeId', '=', 'outcomes.id')
+							.selectFrom('intentions')
+							.select('id')
+							.whereRef('intentions.userId', '=', 'outcomes.userId')
+							.whereRef('intentions.day', '=', 'outcomes.date')
 					)
 				),
 				eb.not(

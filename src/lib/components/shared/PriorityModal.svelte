@@ -93,15 +93,18 @@
 			reportError(error);
 		}
 	};
+	const headingId = $props.id();
 </script>
 
 <dialog
 	{@attach modalDialog(() => showModal, { restoreFocus: true })}
 	class="modal"
+	closedby="any"
+	aria-labelledby={headingId}
 	onclose={() => (showModal = false)}
 >
 	<div class="modal-box">
-		<h3 class="text-lg font-bold">
+		<h3 id={headingId} class="text-lg font-bold">
 			{goal.orderNumber} · {goal.title} — Top priority
 		</h3>
 		{#if modalError}
@@ -154,6 +157,6 @@
 		</div>
 	</div>
 	<form method="dialog" class="modal-backdrop">
-		<button tabindex="-1">close</button>
+		<button tabindex="-1" aria-hidden="true">close</button>
 	</form>
 </dialog>

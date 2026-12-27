@@ -1,9 +1,7 @@
-import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
+import { createHash, randomBytes } from 'node:crypto';
 import type { Kysely } from 'kysely';
 import type { DB } from '#lib/types/data.js';
 import type { AuthUser, UserId } from '#lib/types/auth.js';
-import { getAuthMode } from './config.js';
-import { ensureDefaultUser } from './session.js';
 
 export const API_SCOPES = [
 	'today:read',
@@ -23,7 +21,6 @@ export type ApiScope = (typeof API_SCOPES)[number];
 const TOKEN_PREFIX = 'spl_';
 
 const sha256Hex = (value: string): string => createHash('sha256').update(value).digest('hex');
-const sha256Buf = (value: string): Buffer => createHash('sha256').update(value).digest();
 
 export interface CreatedApiToken {
 	id: string;
@@ -107,7 +104,7 @@ export async function revokeApiToken(
 export interface AuthenticatedToken {
 	user: AuthUser;
 	scopes: ApiScope[];
-	tokenId: string | null;
+	tokenId: string;
 }
 
 export async function authenticateBearerToken(
@@ -118,7 +115,6 @@ export async function authenticateBearerToken(
 	const credential = /^Bearer (\S+)$/i.exec(authorizationHeader ?? '')?.[1];
 	if (!credential) return null;
 
-	// Check per-user hashed API tokens first.
 	const tokenHash = sha256Hex(credential);
 	const row = await db
 		.selectFrom('api_tokens')
@@ -136,43 +132,25 @@ export async function authenticateBearerToken(
 		.where('api_tokens.tokenHash', '=', tokenHash)
 		.executeTakeFirst();
 
-	if (row) {
-		if (row.expiresAt !== null && now >= row.expiresAt) {
-			return null;
-		}
-		if (row.lastUsedAt === null || now - row.lastUsedAt > 60_000) {
-			await db
-				.updateTable('api_tokens')
-				.set({ lastUsedAt: now })
-				.where('id', '=', row.tokenId)
-				.execute();
-		}
-		return {
-			user: {
-				id: row.userId,
-				username: row.username,
-				displayName: row.displayName,
-				role: row.role
-			},
-			scopes: row.scopes.split(' ').filter(Boolean) as ApiScope[],
-			tokenId: row.tokenId
-		};
+	if (!row) return null;
+	if (row.expiresAt !== null && now >= row.expiresAt) {
+		return null;
 	}
-
-	// Legacy single-user SOMEPLICE_API_TOKEN fallback (only when AUTH_MODE=none).
-	const legacyToken = process.env.SOMEPLICE_API_TOKEN;
-	if (
-		legacyToken &&
-		getAuthMode() === 'none' &&
-		timingSafeEqual(sha256Buf(credential), sha256Buf(legacyToken))
-	) {
-		const user = await ensureDefaultUser(db);
-		return {
-			user,
-			scopes: ['today:read'],
-			tokenId: null
-		};
+	if (row.lastUsedAt === null || now - row.lastUsedAt > 60_000) {
+		await db
+			.updateTable('api_tokens')
+			.set({ lastUsedAt: now })
+			.where('id', '=', row.tokenId)
+			.execute();
 	}
-
-	return null;
+	return {
+		user: {
+			id: row.userId,
+			username: row.username,
+			displayName: row.displayName,
+			role: row.role
+		},
+		scopes: row.scopes.split(' ').filter(Boolean) as ApiScope[],
+		tokenId: row.tokenId
+	};
 }

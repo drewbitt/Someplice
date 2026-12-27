@@ -34,7 +34,6 @@ export default defineConfig({
 		command: 'node --run db:migrate && node --run build && node build/index.js',
 		env: {
 			DATABASE_PATH: process.env.DATABASE_PATH,
-			SOMEPLICE_API_TOKEN: 'e2e-api-token',
 			SOMEPLICE_TIMEZONE: 'UTC',
 			TZ: 'Pacific/Kiritimati',
 			NODE_ENV: 'production',

@@ -3,7 +3,6 @@ import {
 	adjustToUTCStartAndEndOfDay,
 	dateKeyInZone,
 	dayOfWeekFromDate,
-	dayOfWeekInZone,
 	goalColorForIntention,
 	goalOrderNumberForId,
 	goalsForJourneyDay,
@@ -69,12 +68,6 @@ describe('utils', () => {
 		expect(dateKeyInZone('America/New_York', new Date('2026-03-08T09:00:00.000Z'), 5)).toBe(
 			'2026-03-08'
 		);
-	});
-
-	it('dayOfWeekInZone names the weekday in the zone, not the environment', () => {
-		const instant = new Date('2024-06-03T20:30:00.000Z'); // Monday UTC, Tuesday in Kiritimati
-		expect(dayOfWeekInZone('Pacific/Kiritimati', instant)).toBe('Tuesday');
-		expect(dayOfWeekInZone('UTC', instant)).toBe('Monday');
 	});
 
 	it('adjustToUTCStartAndEndOfDay bounds the UTC day', () => {

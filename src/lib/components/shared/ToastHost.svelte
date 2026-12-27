@@ -25,7 +25,7 @@
 				aria-label="Dismiss notification"
 				onclick={() => activeStore.setError(null)}
 			>
-				<X />
+				<X aria-hidden="true" />
 			</button>
 			<p>{activeStore.current}</p>
 		</div>

@@ -45,7 +45,7 @@ curl -H "Authorization: Bearer $TOKEN" http://localhost:3000/api/v1/today
 curl -H "Authorization: Bearer $TOKEN" -H "Accept: text/plain" http://localhost:3000/api/v1/today
 ```
 
-In single-user mode (`SOMEPLICE_AUTH_MODE=none`), a legacy `SOMEPLICE_API_TOKEN` environment variable is still accepted for `GET /api/v1/today`. Use HTTPS when calling the API over a network.
+Use HTTPS when calling the API over a network.
 
 ## Development
 

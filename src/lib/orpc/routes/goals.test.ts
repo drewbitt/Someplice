@@ -60,22 +60,6 @@ describe('goals', () => {
 		}
 	});
 
-	it('rejects duplicate goal IDs without changing the stored order or history', async () => {
-		const added = await caller.goals.add(TEST_GOAL);
-		const goal = (await caller.goals.list(1))[0];
-		const logs = await db.selectFrom('goal_logs').selectAll().execute();
-		await expect(
-			caller.goals.updateGoals({
-				goals: [
-					{ ...goal, id: added.id!, orderNumber: 1 },
-					{ ...goal, id: added.id!, orderNumber: 2 }
-				]
-			})
-		).rejects.toMatchObject({ code: 'BAD_REQUEST' });
-		expect(await caller.goals.list(1)).toEqual([goal]);
-		expect(await db.selectFrom('goal_logs').selectAll().execute()).toEqual(logs);
-	});
-
 	it.each(['2026-11-01T01:55:00.000Z', '2026-11-01T01:05:00.000Z'])(
 		'orders lifecycle events by ID when restored at %s',
 		async (restoredAt) => {
@@ -108,7 +92,13 @@ describe('goals', () => {
 				{ id, orderNumber: 2 }
 			]);
 			expect(await caller.goals.listGoalsSortedByDate(0)).toMatchObject([
-				{ id, date: restoredAt, startDate: restoredAt, endDate: '2026-11-01T01:55:00.000Z' }
+				{
+					id,
+					orderNumber: 2,
+					date: restoredAt,
+					startDate: restoredAt,
+					endDate: '2026-11-01T01:55:00.000Z'
+				}
 			]);
 		}
 	);
@@ -234,113 +224,6 @@ describe('goals', () => {
 		expect(logEntries[0].type).toEqual('start');
 	});
 
-	it('updateGoals trims titles and rejects blank or over-length fields', async () => {
-		await caller.goals.add({ ...TEST_GOAL });
-		const goal = (await caller.goals.list(1))[0];
-		await caller.goals.updateGoals({
-			goals: [{ ...goal, title: '  Padded title  ' }]
-		});
-		expect((await caller.goals.list(1))[0].title).toBe('Padded title');
-		for (const bad of [
-			{ title: '   ' },
-			{ title: 'x'.repeat(121) },
-			{ description: 'x'.repeat(501) }
-		]) {
-			await expect(
-				caller.goals.updateGoals({ goals: [{ ...goal, ...bad }] })
-			).rejects.toMatchObject({ code: 'BAD_REQUEST' });
-		}
-	});
-
-	it('updateGoals still saves rows stored before the length limits', async () => {
-		const legacy = { title: 'x'.repeat(130), description: 'd'.repeat(600), color: 'red' };
-		const [{ id }] = await db
-			.insertInto('goals')
-			.values({ ...legacy, userId: DEFAULT_USER_ID, active: 1, orderNumber: 1 })
-			.returning('id')
-			.execute();
-		await caller.goals.updateGoals({
-			goals: [{ id, orderNumber: 1, ...legacy }]
-		});
-		expect((await caller.goals.list(1))[0].title).toHaveLength(130);
-	});
-
-	it.each(['archive', 'delete'] as const)(
-		'updateGoals rejects updates after another client runs %s',
-		async (action) => {
-			await caller.goals.add({ ...TEST_GOAL });
-			const goal = (await caller.goals.list(1))[0];
-			await caller.goals[action](goal.id!);
-			await expect(
-				caller.goals.updateGoals({ goals: [{ ...goal, title: 'Stale edit' }] })
-			).rejects.toMatchObject({ code: 'CONFLICT' });
-		}
-	);
-
-	it('updateGoals with multiple goals', async () => {
-		// Add multiple goals
-		const added1 = (await caller.goals.add(TEST_GOAL)) as GoalResult;
-		const id1 = Number(added1.id);
-
-		const added2 = (await caller.goals.add({ ...TEST_GOAL, title: 'Test Goal 2' })) as GoalResult;
-		const id2 = Number(added2.id);
-
-		const added3 = (await caller.goals.add({ ...TEST_GOAL, title: 'Test Goal 3' })) as GoalResult;
-		const id3 = Number(added3.id);
-
-		// Prepare the goals to be updated
-		const goalToEdit1 = await db
-			.selectFrom('goals')
-			.selectAll()
-			.where('id', '=', id1)
-			.executeTakeFirst();
-		const editedGoal1 = { ...goalToEdit1, title: 'Modified Test Goal 1' };
-
-		const goalToEdit2 = await db
-			.selectFrom('goals')
-			.selectAll()
-			.where('id', '=', id2)
-			.executeTakeFirst();
-		const editedGoal2 = { ...goalToEdit2, title: 'Modified Test Goal 2' };
-
-		const goalToEdit3 = await db
-			.selectFrom('goals')
-			.selectAll()
-			.where('id', '=', id3)
-			.executeTakeFirst();
-		const editedGoal3 = { ...goalToEdit3, title: 'Modified Test Goal 3' };
-
-		// Call updateGoals with the updated goals
-		const result = await caller.goals.updateGoals({
-			goals: [editedGoal1, editedGoal2, editedGoal3] as Goal[]
-		});
-
-		expect(result).toBeInstanceOf(Array);
-		expect(result).toHaveLength(3);
-
-		// Check that the goals have been updated correctly
-		const updatedGoal1 = await db
-			.selectFrom('goals')
-			.selectAll()
-			.where('id', '=', id1)
-			.executeTakeFirst();
-		expect(updatedGoal1?.title).toEqual('Modified Test Goal 1');
-
-		const updatedGoal2 = await db
-			.selectFrom('goals')
-			.selectAll()
-			.where('id', '=', id2)
-			.executeTakeFirst();
-		expect(updatedGoal2?.title).toEqual('Modified Test Goal 2');
-
-		const updatedGoal3 = await db
-			.selectFrom('goals')
-			.selectAll()
-			.where('id', '=', id3)
-			.executeTakeFirst();
-		expect(updatedGoal3?.title).toEqual('Modified Test Goal 3');
-	});
-
 	it('delete', async () => {
 		const added = (await caller.goals.add(TEST_GOAL)) as GoalResult;
 		const id = Number(added.id);
@@ -442,7 +325,7 @@ describe('goals', () => {
 		expect(error).toBeDefined();
 	});
 
-	it('updateGoals reordering writes reorder logs and does not trip the unique index', async () => {
+	it('reorder writes reorder logs and does not trip the unique index', async () => {
 		const added1 = (await caller.goals.add(TEST_GOAL)) as GoalResult;
 		const added2 = (await caller.goals.add({ ...TEST_GOAL, title: 'Test Goal 2' })) as GoalResult;
 		const added3 = (await caller.goals.add({ ...TEST_GOAL, title: 'Test Goal 3' })) as GoalResult;
@@ -450,13 +333,8 @@ describe('goals', () => {
 		const id2 = Number(added2.id);
 		const id3 = Number(added3.id);
 
-		const rows = await db.selectFrom('goals').selectAll().orderBy('id', 'asc').execute();
 		// Swap positions 1 and 3: a permutation that only succeeds via the two-phase update
-		const reordered = rows.map((row) => ({
-			...row,
-			orderNumber: row.orderNumber === 1 ? 3 : row.orderNumber === 3 ? 1 : 2
-		}));
-		await caller.goals.updateGoals({ goals: reordered as Goal[] });
+		await caller.goals.reorder([id3, id2, id1]);
 
 		const updated = await db
 			.selectFrom('goals')
@@ -490,46 +368,6 @@ describe('goals', () => {
 		expect(goal3Logs[1].orderNumber).toEqual(1);
 	});
 
-	it('updateGoals rejects duplicate orderNumbers for active goals', async () => {
-		(await caller.goals.add(TEST_GOAL)) as GoalResult;
-		(await caller.goals.add({ ...TEST_GOAL, title: 'Test Goal 2' })) as GoalResult;
-
-		const rows = await db.selectFrom('goals').selectAll().orderBy('id', 'asc').execute();
-		const duplicated = rows.map((row) => ({ ...row, orderNumber: 1 }));
-
-		let error;
-		try {
-			await caller.goals.updateGoals({ goals: duplicated as Goal[] });
-		} catch (e) {
-			error = e;
-		}
-		expect(error).toBeDefined();
-
-		// And nothing was persisted
-		const after = await db.selectFrom('goals').selectAll().orderBy('id', 'asc').execute();
-		expect(after[0].orderNumber).toEqual(1);
-		expect(after[1].orderNumber).toEqual(2);
-	});
-
-	it('updateGoals rejects a non-contiguous orderNumber set', async () => {
-		(await caller.goals.add(TEST_GOAL)) as GoalResult;
-		(await caller.goals.add({ ...TEST_GOAL, title: 'Test Goal 2' })) as GoalResult;
-
-		const rows = await db.selectFrom('goals').selectAll().orderBy('id', 'asc').execute();
-		const gapped = rows.map((row, index) => ({
-			...row,
-			orderNumber: index === 0 ? 1 : 9
-		}));
-
-		let error: { code?: string } | undefined;
-		try {
-			await caller.goals.updateGoals({ goals: gapped as Goal[] });
-		} catch (e) {
-			error = e as { code?: string };
-		}
-		expect(error?.code).toEqual('BAD_REQUEST');
-	});
-
 	it('listGoalsOnDate reflects reorder logs on a later date', async () => {
 		const added1 = (await caller.goals.add(TEST_GOAL)) as GoalResult;
 		const added2 = (await caller.goals.add({ ...TEST_GOAL, title: 'Test Goal 2' })) as GoalResult;
@@ -537,12 +375,7 @@ describe('goals', () => {
 		const id2 = Number(added2.id);
 
 		// Reorder: goal2 moves to the front
-		const rows = await db.selectFrom('goals').selectAll().orderBy('id', 'asc').execute();
-		const reordered = rows.map((row) => ({
-			...row,
-			orderNumber: row.orderNumber === 1 ? 2 : 1
-		}));
-		await caller.goals.updateGoals({ goals: reordered as Goal[] });
+		await caller.goals.reorder([id2, id1]);
 
 		const goalsOnDate = (await caller.goals.listGoalsOnDate({
 			active: 1,

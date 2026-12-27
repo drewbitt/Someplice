@@ -8,7 +8,6 @@
 	import PriorityModal from '../shared/PriorityModal.svelte';
 	import type { Goal, Priority } from '#lib/orpc/types.js';
 	import { goalPageErrorStore } from '#lib/stores/errors.svelte.js';
-	import { readableTextColor } from '#lib/utils/index.js';
 
 	let {
 		goal,
@@ -100,7 +99,7 @@
 	>
 		<span
 			class="pl-2 font-mono {editing ? 'text-4xl font-semibold' : 'text-7xl'}"
-			style:color={editing ? undefined : readableTextColor(goal.color)}
+			class:goal-contrast={!editing}
 		>
 			{goal.active ? goal.orderNumber : 'X'}
 		</span>

@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { expect, test } from '@playwright/test';
 import { createORPCClient } from '@orpc/client';
 import { RPCLink } from '@orpc/client/fetch';
@@ -29,10 +30,10 @@ function seedIntention() {
 	const db = openTestDb();
 	try {
 		db.prepare(
-			"INSERT INTO goals(id,active,orderNumber,title,color) VALUES(1,1,1,'Read','navy')"
+			"INSERT INTO goals(id,userId,active,orderNumber,title,color) VALUES(1,'default',1,1,'Read','navy')"
 		).run();
 		db.prepare(
-			"INSERT INTO intentions(id,goalId,orderNumber,status,text,date) VALUES(1,1,1,'pending','Read','2026-01-02T12:00:00.000Z')"
+			"INSERT INTO intentions(id,userId,goalId,orderNumber,status,text,day,date) VALUES(1,'default',1,1,'pending','Read','2026-01-02','2026-01-02T12:00:00.000Z')"
 		).run();
 	} finally {
 		db.close();
@@ -152,14 +153,19 @@ test('HTTP /api/v1/today enforces Bearer auth and returns today data with active
 	baseURL
 }) => {
 	const today = new Date().toISOString().slice(0, 10);
+	const apiToken = 'spl_e2e-api-token';
+	const tokenHash = createHash('sha256').update(apiToken).digest('hex');
 	const db = openTestDb();
 	try {
 		db.prepare(
-			"INSERT INTO goals(id,active,orderNumber,title,color) VALUES(1,1,1,'Read','navy')"
+			"INSERT INTO goals(id,userId,active,orderNumber,title,color) VALUES(1,'default',1,1,'Read','navy')"
 		).run();
 		db.prepare(
-			"INSERT INTO intentions(id,goalId,orderNumber,status,text,date) VALUES(1,1,1,'pending','Read a chapter',?)"
-		).run(`${today}T12:00:00.000Z`);
+			"INSERT INTO intentions(id,userId,goalId,orderNumber,status,text,day,date) VALUES(1,'default',1,1,'pending','Read a chapter',?,?)"
+		).run(today, `${today}T12:00:00.000Z`);
+		db.prepare(
+			"INSERT INTO api_tokens(id,userId,name,tokenPrefix,tokenHash,scopes,lastUsedAt,expiresAt,createdAt) VALUES('e2e-token','default','e2e',?,?,'today:read',NULL,NULL,?)"
+		).run(apiToken.slice(0, 12), tokenHash, Date.now());
 	} finally {
 		db.close();
 	}
@@ -182,7 +188,7 @@ test('HTTP /api/v1/today enforces Bearer auth and returns today data with active
 	});
 
 	const ok = await request.get('/api/v1/today', {
-		headers: { Authorization: 'Bearer e2e-api-token' }
+		headers: { Authorization: `Bearer ${apiToken}` }
 	});
 	expect(ok.status()).toBe(200);
 	expect(ok.headers()['cache-control']).toBe('no-store');

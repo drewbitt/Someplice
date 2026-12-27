@@ -3,7 +3,6 @@ import type { Goal, Intention } from '#lib/orpc/types.js';
 import '../../app.css';
 
 export const api = {
-	goalLogs: vi.fn(),
 	journeyPage: vi.fn(),
 	journeyDay: vi.fn(),
 	deleteGoal: vi.fn(),
@@ -28,7 +27,6 @@ export const navigation = {
 	beforeNavigate: vi.fn()
 };
 export const client = {
-	goal_logs: { getAllForGoal: api.goalLogs },
 	journey: { page: api.journeyPage, day: api.journeyDay },
 	goals: {
 		add: api.addGoal,
@@ -68,7 +66,6 @@ export const intention: Intention = {
 
 beforeEach(() => {
 	vi.resetAllMocks();
-	api.goalLogs.mockResolvedValue([]);
 	api.journeyPage.mockResolvedValue({ hasMore: false });
 	api.journeyDay.mockResolvedValue({
 		intentionsByDate: {},

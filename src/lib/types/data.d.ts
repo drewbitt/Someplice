@@ -43,7 +43,7 @@ export interface GoalLogs {
 	goalId: number;
 	id: Generated<number | null>;
 	orderNumber: number | null;
-	type: string;
+	type: 'start' | 'end' | 'reorder';
 }
 
 export interface Goals {
@@ -58,6 +58,7 @@ export interface Goals {
 
 export interface Intentions {
 	date: string;
+	day: string;
 	goalId: number;
 	id: Generated<number | null>;
 	orderNumber: number;
@@ -89,11 +90,6 @@ export interface Outcomes {
 	userId: UserId;
 }
 
-export interface OutcomesIntentions {
-	intentionId: number;
-	outcomeId: number;
-}
-
 export interface Priorities {
 	checkInDate: string | null;
 	completedAt: string | null;
@@ -111,11 +107,6 @@ export interface Sessions {
 	id: SessionIdHash;
 	lastUsedAt: number;
 	userId: UserId;
-}
-
-export interface Settings {
-	key: string;
-	value: string;
 }
 
 export interface UserSettings {
@@ -141,10 +132,8 @@ export interface DB {
 	oauth_accounts: OauthAccounts;
 	outcome_verdicts: OutcomeVerdicts;
 	outcomes: Outcomes;
-	outcomes_intentions: OutcomesIntentions;
 	priorities: Priorities;
 	sessions: Sessions;
-	settings: Settings;
 	user_settings: UserSettings;
 	users: Users;
 }

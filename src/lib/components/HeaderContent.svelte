@@ -3,6 +3,9 @@
 	import logo from '#lib/assets/someplice-compressed-logo-2023-01-21.svg';
 	import theme from '#lib/stores/theme.js';
 	import { onMount } from 'svelte';
+	import Moon from 'virtual:icons/lucide/moon';
+	import Settings from 'virtual:icons/lucide/settings';
+	import Sun from 'virtual:icons/lucide/sun';
 
 	let { toggleTheme }: { toggleTheme: () => void } = $props();
 
@@ -10,12 +13,15 @@
 	let mod = $state('');
 
 	onMount(() => {
-		os = navigator.platform.includes('Mac') ? 'macos' : 'other';
+		const platform =
+			(navigator as Navigator & { userAgentData?: { platform?: string } }).userAgentData
+				?.platform || navigator.userAgent;
+		os = /Mac/i.test(platform) ? 'macos' : 'other';
 		mod = os === 'macos' ? '⌘' : 'ctrl';
 	});
 
 	function handleKeydown(e: KeyboardEvent) {
-		if ((e.metaKey || e.ctrlKey) && e.key === 'j') {
+		if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'j') {
 			e.preventDefault();
 			toggleTheme();
 		}
@@ -37,7 +43,9 @@
 				class="scale-125 max-[400px]:h-7 max-[400px]:w-7 min-[400px]:scale-180"
 				style="filter: invert(39%) sepia(96%) saturate(1162%) hue-rotate(187deg) brightness(96%) contrast(87%);"
 			/>
-			<span translate="no" class="hidden text-xl text-blue-500 sm:block">Someplice</span>
+			<span translate="no" class="hidden text-xl text-blue-600 sm:block dark:text-blue-400">
+				Someplice
+			</span>
 		</a>
 		{#if page.data.user}
 			<ul class="flex items-center gap-1 p-0 max-[400px]:flex-nowrap max-[400px]:gap-0.5">
@@ -92,68 +100,21 @@
 				class="btn btn-ghost px-2 btn-sm max-[400px]:btn-square"
 				class:btn-active={page.url.pathname === '/settings'}
 			>
-				<svg
-					xmlns="http://www.w3.org/2000/svg"
-					width="18"
-					height="18"
-					viewBox="0 0 24 24"
-					fill="none"
-					stroke="currentColor"
-					stroke-width="2"
-					stroke-linecap="round"
-					stroke-linejoin="round"
-					aria-hidden="true"
-				>
-					<circle cx="12" cy="12" r="3"></circle>
-					<path
-						d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"
-					></path>
-				</svg>
+				<Settings class="size-[18px]" aria-hidden="true" />
 				<span class="hidden sm:inline">Settings</span>
 			</a>
 		{/if}
 		<button
+			type="button"
 			class="btn btn-square btn-ghost max-[400px]:btn-sm"
 			onclick={toggleTheme}
 			aria-label="Toggle theme"
 			title={mod ? `Toggle theme (${mod} + J)` : 'Toggle theme'}
 		>
 			{#if isDark}
-				<svg
-					xmlns="http://www.w3.org/2000/svg"
-					width="20"
-					height="20"
-					viewBox="0 0 24 24"
-					fill="none"
-					stroke="currentColor"
-					stroke-width="2"
-					stroke-linecap="round"
-					stroke-linejoin="round"
-				>
-					<circle cx="12" cy="12" r="5"></circle>
-					<line x1="12" y1="1" x2="12" y2="3"></line>
-					<line x1="12" y1="21" x2="12" y2="23"></line>
-					<line x1="4.22" y1="4.22" x2="5.64" y2="5.64"></line>
-					<line x1="18.36" y1="18.36" x2="19.78" y2="19.78"></line>
-					<line x1="1" y1="12" x2="3" y2="12"></line>
-					<line x1="21" y1="12" x2="23" y2="12"></line>
-					<line x1="4.22" y1="19.78" x2="5.64" y2="18.36"></line>
-					<line x1="18.36" y1="5.64" x2="19.78" y2="4.22"></line>
-				</svg>
+				<Sun class="size-5" aria-hidden="true" />
 			{:else}
-				<svg
-					xmlns="http://www.w3.org/2000/svg"
-					width="20"
-					height="20"
-					viewBox="0 0 24 24"
-					fill="none"
-					stroke="currentColor"
-					stroke-width="2"
-					stroke-linecap="round"
-					stroke-linejoin="round"
-				>
-					<path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"></path>
-				</svg>
+				<Moon class="size-5" aria-hidden="true" />
 			{/if}
 		</button>
 	</div>

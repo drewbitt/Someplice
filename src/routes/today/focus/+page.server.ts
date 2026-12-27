@@ -10,12 +10,13 @@ export const load: PageServerLoad = async (event) => {
 	const { timeZone, dayStartHour } = await resolveRequestDaySettings(event.locals, getDb());
 	const now = wallClockInZone(timeZone, new Date(), dayStartHour);
 	const today = now.toISOString().slice(0, 10);
-	const [goals, intentions, recent] = await orpcLoad(event, (caller) =>
+	const [goals, intentions, recent, focusState] = await orpcLoad(event, (caller) =>
 		Promise.all([
 			caller.goals.list(1),
 			caller.intentions.list({ startDate: now, endDate: now }),
-			loadRecentIntentions(caller, now)
+			loadRecentIntentions(caller, now),
+			caller.focus.state()
 		])
 	);
-	return { today, goals, intentions, recentIntentions: recent };
+	return { today, goals, intentions, recentIntentions: recent, focusState };
 };

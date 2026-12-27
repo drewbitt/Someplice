@@ -2,7 +2,6 @@
 	import Archive from 'virtual:icons/lucide/archive';
 	import ArchiveRestore from 'virtual:icons/lucide/archive-restore';
 	import Trash from 'virtual:icons/lucide/trash-2';
-	import { readableTextColor } from '#lib/utils/index.js';
 
 	let {
 		currentlyEditing,
@@ -21,10 +20,6 @@
 		handleRestoreGoal: () => Promise<void>;
 		isInactiveGoal?: boolean;
 	} = $props();
-
-	const descriptionColor = $derived(
-		`color-mix(in srgb, ${readableTextColor(goalColor)} 80%, transparent)`
-	);
 </script>
 
 {#if currentlyEditing && !isInactiveGoal}
@@ -44,7 +39,7 @@
 					class="rounded-lg bg-blue-600 p-1.5 btn-sm"
 					onclick={handleArchiveGoal}
 				>
-					<Archive class="text-white" />
+					<Archive class="text-white" aria-hidden="true" />
 				</button>
 				<button
 					id="goal-box-delete-button"
@@ -53,7 +48,7 @@
 					class="rounded-lg bg-red-600 p-1.5 btn-sm"
 					onclick={handleDeleteGoal}
 				>
-					<Trash class="text-white" />
+					<Trash class="text-white" aria-hidden="true" />
 				</button>
 			</div>
 		</div>
@@ -61,7 +56,11 @@
 {:else if currentlyEditing && isInactiveGoal}
 	<div class="goal-box-description w-full">
 		<div class="flex items-center justify-between">
-			<p class="min-w-0 break-words" style="color: {descriptionColor}" title={description ?? ''}>
+			<p
+				class="min-w-0 break-words goal-contrast-muted"
+				style="--goal-color: {goalColor}"
+				title={description ?? ''}
+			>
 				{description ?? ''}
 			</p>
 			<div class="flex">
@@ -72,7 +71,7 @@
 					class="mr-2 rounded-lg bg-blue-600 p-1.5 btn-sm"
 					onclick={handleRestoreGoal}
 				>
-					<ArchiveRestore class="text-white" />
+					<ArchiveRestore class="text-white" aria-hidden="true" />
 				</button>
 				<button
 					id="goal-box-delete-button"
@@ -81,14 +80,17 @@
 					class="mr-3.5 rounded-lg bg-red-600 p-1.5 btn-sm"
 					onclick={handleDeleteGoal}
 				>
-					<Trash class="text-white" />
+					<Trash class="text-white" aria-hidden="true" />
 				</button>
 			</div>
 		</div>
 	</div>
 {:else}
 	<div class="goal-box-description w-full">
-		<p class="leading-relaxed break-words whitespace-pre-wrap" style="color: {descriptionColor}">
+		<p
+			class="leading-relaxed break-words whitespace-pre-wrap goal-contrast-muted"
+			style="--goal-color: {goalColor}"
+		>
 			{description ?? ''}
 		</p>
 	</div>

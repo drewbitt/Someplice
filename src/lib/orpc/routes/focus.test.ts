@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vite-plus/test';
 import { randomUUID } from 'node:crypto';
+import { DatabaseSync } from 'node:sqlite';
 import { sql } from 'kysely';
 import { createDb, getDb, setDb } from '#lib/db/db.js';
 import { runMigrations } from '#lib/db/migrate-to-latest.js';
@@ -35,6 +36,7 @@ describe('focus sessions', () => {
 		await setUserSetting(getDb(), DEFAULT_USER_ID, 'timezone', 'UTC');
 	});
 	afterEach(async () => {
+		vi.restoreAllMocks();
 		vi.useRealTimers();
 		await getDb().destroy();
 	});
@@ -55,6 +57,7 @@ describe('focus sessions', () => {
 					status: 'pending',
 					orderNumber: 1,
 					text: 'Read chapter one',
+					day,
 					date: `${day}T12:00:00.000Z`
 				})
 				.returning('id')
@@ -289,5 +292,24 @@ describe('focus sessions', () => {
 				.execute()
 		).rejects.toThrow();
 		expect((await sql`PRAGMA foreign_key_check`.execute(getDb())).rows).toEqual([]);
+	});
+
+	it('uses read-only transactions for activity() and state() unless a running timer expired', async () => {
+		await start('pomodoro');
+		const prepare = vi.spyOn(DatabaseSync.prototype, 'prepare');
+
+		await caller.focus.activity();
+		await caller.focus.state();
+		expect(prepare.mock.calls.filter(([query]) => query === 'begin immediate')).toHaveLength(0);
+		expect(
+			prepare.mock.calls.filter(([query]) => query === 'begin deferred').length
+		).toBeGreaterThanOrEqual(2);
+
+		prepare.mockClear();
+		advance(1500);
+		const reconciled = await caller.focus.activity();
+		expect(reconciled.active).toBeNull();
+		expect(reconciled.latest?.status).toBe('completed');
+		expect(prepare.mock.calls.filter(([query]) => query === 'begin immediate')).toHaveLength(1);
 	});
 });

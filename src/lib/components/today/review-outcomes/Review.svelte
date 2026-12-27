@@ -1,3 +1,12 @@
+<script module lang="ts">
+	const reviewHeadingFormatter = new Intl.DateTimeFormat('en-US', {
+		weekday: 'long',
+		month: 'short',
+		day: 'numeric',
+		timeZone: 'UTC'
+	});
+</script>
+
 <script lang="ts">
 	import { orpc } from '#lib/orpc/client.js';
 	import type {
@@ -13,6 +22,7 @@
 	import { appDayStartHour, appTimeZone } from '#lib/stores/timezone.svelte.js';
 	import { refreshAll } from '$app/navigation';
 	import { todayPageErrorStore } from '#lib/stores/errors.svelte.js';
+	import { untrack } from 'svelte';
 	import { SvelteMap } from 'svelte/reactivity';
 	import LoaderCircle from 'virtual:icons/lucide/loader-circle';
 
@@ -25,22 +35,60 @@
 	} from '../../shared/review-draft.js';
 
 	let {
+		today,
 		intentionsOnLatestDate,
-		setHasOutstandingOutcome
-	}: { intentionsOnLatestDate: Intention[]; setHasOutstandingOutcome: (value: boolean) => void } =
-		$props();
+		setHasOutstandingOutcome,
+		initialGoals,
+		initialPriorities
+	}: {
+		today?: string;
+		intentionsOnLatestDate: Intention[];
+		setHasOutstandingOutcome: (value: boolean) => void;
+		initialGoals?: Goal[];
+		initialPriorities?: Priority[];
+	} = $props();
 
 	let intentionDate = $derived(
 		intentionsOnLatestDate[0] ? new Date(intentionsOnLatestDate[0].date) : new Date()
 	);
-	let showPageLoadingSpinner = $state(true);
-	let loaded = $state(false);
+	const computeDaysAgo = (targetDate: Date, todayKey?: string) => {
+		const [year, month, day] = todayKey
+			? todayKey.split('-').map(Number)
+			: (() => {
+					const currentDate = wallClockInZone(
+						appTimeZone.current,
+						new Date(),
+						appDayStartHour.current
+					);
+					return [
+						currentDate.getUTCFullYear(),
+						currentDate.getUTCMonth() + 1,
+						currentDate.getUTCDate()
+					];
+				})();
+		// difference in calendar days (UTC), not elapsed 24h periods
+		return Math.round(
+			(Date.UTC(year, month - 1, day) -
+				Date.UTC(targetDate.getUTCFullYear(), targetDate.getUTCMonth(), targetDate.getUTCDate())) /
+				86400000
+		);
+	};
+	const hasPreloaded = () => initialGoals !== undefined && intentionsOnLatestDate.length > 0;
+	const initialDateKey = () =>
+		intentionsOnLatestDate[0] ? intentionsOnLatestDate[0].date.slice(0, 10) : '';
+
+	let showPageLoadingSpinner = $state(untrack(() => !hasPreloaded()));
+	let loaded = $state(untrack(() => hasPreloaded()));
 	let loadError = $state('');
 	let retry = $state(0);
-	let daysAgo = $state(0);
-	let goalsOnDate = $state<Goal[]>([]);
-	let intentionsOnDate = $state<Intention[]>([]);
-	let prioritiesOnDate = $state<Priority[]>([]);
+	let daysAgo = $state(untrack(() => (hasPreloaded() ? computeDaysAgo(intentionDate, today) : 0)));
+	let goalsOnDate = $state<Goal[]>(untrack(() => (hasPreloaded() ? (initialGoals ?? []) : [])));
+	let intentionsOnDate = $state<Intention[]>(
+		untrack(() => (hasPreloaded() ? intentionsOnLatestDate : []))
+	);
+	let prioritiesOnDate = $state<Priority[]>(
+		untrack(() => (hasPreloaded() ? (initialPriorities ?? []) : []))
+	);
 	let newIntentionsToInsert = $state<Omit<Intention, 'id'>[]>([]);
 	let maxOrderNumber = $derived(
 		Math.max(0, ...intentionsOnDate.map(({ orderNumber }) => orderNumber))
@@ -49,6 +97,8 @@
 	let saving = $state(false);
 	let verdicts = new SvelteMap<number, VerdictEdit>();
 	let statusOverrides = new SvelteMap<number, IntentionStatus>();
+	let lastDateKey = untrack(() => initialDateKey());
+	let lastInitialPriorities = untrack(() => initialPriorities);
 	let displayIntentions = $derived(
 		intentionsOnDate.map((intention) =>
 			intention.id !== null && statusOverrides.has(intention.id)
@@ -64,8 +114,20 @@
 		() => newIntentionsToInsert.length > 0 || verdicts.size > 0 || statusOverrides.size > 0
 	);
 
+	const resetDraftState = () => {
+		newIntentionsToInsert = [];
+		verdicts.clear();
+		statusOverrides.clear();
+		loadError = '';
+		saveRevision += 1;
+	};
+
 	$effect(() => {
 		if (!intentionsOnLatestDate || intentionsOnLatestDate.length === 0) {
+			if (lastDateKey !== '') {
+				lastDateKey = '';
+				untrack(resetDraftState);
+			}
 			loaded = false;
 			showPageLoadingSpinner = false;
 			goalsOnDate = [];
@@ -74,17 +136,30 @@
 			return;
 		}
 
+		const targetDate = new Date(intentionDate);
+		const dateKey = targetDate.toISOString().slice(0, 10);
+		if (dateKey !== lastDateKey) {
+			lastDateKey = dateKey;
+			untrack(resetDraftState);
+		}
+		if (initialGoals !== undefined) {
+			goalsOnDate = initialGoals;
+			intentionsOnDate = intentionsOnLatestDate;
+			if (initialPriorities !== lastInitialPriorities) {
+				lastInitialPriorities = initialPriorities;
+				prioritiesOnDate = initialPriorities ?? [];
+			}
+			daysAgo = computeDaysAgo(targetDate, today);
+			loadError = '';
+			showPageLoadingSpinner = false;
+			loaded = true;
+			return;
+		}
+
 		void retry;
 		loaded = false;
 		loadError = '';
-		const targetDate = new Date(intentionDate);
-		const currentDate = wallClockInZone(appTimeZone.current, new Date(), appDayStartHour.current);
-		// difference in calendar days (UTC), not elapsed 24h periods
-		daysAgo = Math.round(
-			(Date.UTC(currentDate.getUTCFullYear(), currentDate.getUTCMonth(), currentDate.getUTCDate()) -
-				Date.UTC(targetDate.getUTCFullYear(), targetDate.getUTCMonth(), targetDate.getUTCDate())) /
-				86400000
-		);
+		daysAgo = computeDaysAgo(targetDate, today);
 
 		let cancelled = false;
 		showPageLoadingSpinner = true;
@@ -220,12 +295,7 @@
 >
 	<section class="w-full items-center p-4 pb-6 2xl:pb-7">
 		<h1 class="mb-5 text-center text-2xl">
-			Finish reviewing {intentionDate.toLocaleDateString('en-US', {
-				weekday: 'long',
-				month: 'short',
-				day: 'numeric',
-				timeZone: 'UTC'
-			})}
+			Finish reviewing {reviewHeadingFormatter.format(intentionDate)}
 		</h1>
 		<p class="mb-5 text-center text-lg">
 			Reflect on what you did towards your goals {daysAgo === 1

@@ -1,6 +1,6 @@
 import { dbLogger } from '../utils/logger.ts';
 import { createNodeSqliteDialect } from './node-sqlite.ts';
-import { DatabaseSync, type SQLOutputValue } from 'node:sqlite';
+import { DatabaseSync } from 'node:sqlite';
 import { HandleEmptyInListsPlugin, Kysely, replaceWithNoncontingentExpression } from 'kysely';
 import type { DB } from '../types/data';
 import fs from 'node:fs';
@@ -8,11 +8,7 @@ import path from 'node:path';
 
 const dbFilePath = () => process.env.DATABASE_PATH ?? './data/db.sqlite';
 
-const MAX_REGEX_CACHE = 64;
-const regexCache = new Map<string, RegExp>();
-
-// Shared by the app and tests: REGEXP must exist before any intentions writes
-// (the table has a CHECK that uses it)
+// Shared by the app and tests.
 export const configureSqlite = (sqlite: DatabaseSync): void => {
 	sqlite.enableDefensive(true);
 	sqlite.exec('PRAGMA journal_mode = WAL');
@@ -23,24 +19,6 @@ export const configureSqlite = (sqlite: DatabaseSync): void => {
 	sqlite.exec('PRAGMA foreign_keys = ON');
 	sqlite.exec('PRAGMA analysis_limit = 400');
 	sqlite.exec('PRAGMA optimize = 0x10002');
-	sqlite.function(
-		'regexp',
-		{ deterministic: true },
-		(regex: SQLOutputValue, text: SQLOutputValue) => {
-			if (typeof regex === 'string' && typeof text === 'string') {
-				let compiled = regexCache.get(regex);
-				if (!compiled) {
-					if (regexCache.size >= MAX_REGEX_CACHE) {
-						regexCache.clear();
-					}
-					compiled = new RegExp(regex);
-					regexCache.set(regex, compiled);
-				}
-				return compiled.test(text) ? 1 : 0;
-			}
-			return null;
-		}
-	);
 };
 
 interface DbHandle {

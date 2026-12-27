@@ -25,7 +25,6 @@ import {
 	resetOidcCache
 } from './oidc.js';
 import { createTestUser, seedTestUser, testContext } from './test-helpers.js';
-import { DEFAULT_USER_ID } from '#lib/types/auth.js';
 
 function apiV1(path: string, init?: RequestInit) {
 	const url = new URL(path, 'http://localhost');
@@ -727,15 +726,6 @@ describe('multi-user tenant isolation and REST API v1', () => {
 				500
 			);
 			expect(await authenticateBearerToken(db, `Bearer ${expiredToken.token}`, 1_000)).toBeNull();
-
-			// Legacy SOMEPLICE_API_TOKEN is ignored when AUTH_MODE=oidc
-			vi.stubEnv('SOMEPLICE_API_TOKEN', 'legacy-secret-token');
-			vi.stubEnv('SOMEPLICE_AUTH_MODE', 'oidc');
-			expect(await authenticateBearerToken(db, 'Bearer legacy-secret-token')).toBeNull();
-			vi.stubEnv('SOMEPLICE_AUTH_MODE', 'none');
-			const legacyAuth = await authenticateBearerToken(db, 'Bearer legacy-secret-token');
-			expect(legacyAuth?.user.id).toBe(DEFAULT_USER_ID);
-			expect(legacyAuth?.scopes).toEqual(['today:read']);
 
 			// Revoked token is rejected
 			expect(await revokeApiToken(db, alice.id, readOnlyToken.id)).toBe(true);

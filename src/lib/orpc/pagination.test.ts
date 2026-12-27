@@ -22,7 +22,6 @@ const lists = [
 		async (input: Pagination) =>
 			Object.values(await caller.intentions.listByDate({ ...range, ...input })).flat()
 	],
-	['intention dates', (input: Pagination) => caller.intentions.listUniqueDates(input)],
 	['outcomes', (input: Pagination) => caller.outcomes.list(input)],
 	['completed priorities', (input: Pagination) => caller.priorities.listCompleted(input)]
 ] as const;
@@ -53,6 +52,7 @@ beforeEach(async () => {
 				orderNumber: 1,
 				status: 'pending',
 				text: 'Read',
+				day: date,
 				date: timestamp
 			})
 			.execute();

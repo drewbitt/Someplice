@@ -40,13 +40,9 @@ test('Today renders the same goal codes and configured date before and after hyd
 			timeZone
 		);
 		for (let id = 1; id <= 4; id++) {
-			db.prepare('INSERT INTO goals(id,active,orderNumber,title,color) VALUES(?,?,?,?,?)').run(
-				id,
-				id === 4 ? 0 : 1,
-				id === 4 ? 0 : id,
-				`SSR goal ${id}`,
-				'navy'
-			);
+			db.prepare(
+				"INSERT INTO goals(id,userId,active,orderNumber,title,color) VALUES(?,'default',?,?,?,?)"
+			).run(id, id === 4 ? 0 : 1, id === 4 ? 0 : id, `SSR goal ${id}`, 'navy');
 			db.prepare('INSERT INTO goal_logs(goalId,type,date,orderNumber) VALUES(?,?,?,?)').run(
 				id,
 				id === 4 ? 'end' : 'start',
@@ -54,21 +50,22 @@ test('Today renders the same goal codes and configured date before and after hyd
 				id
 			);
 			db.prepare(
-				'INSERT INTO intentions(goalId,orderNumber,status,text,subIntentionQualifier,date) VALUES(?,?,?,?,?,?)'
+				"INSERT INTO intentions(userId,goalId,orderNumber,status,text,subIntentionQualifier,day,date) VALUES('default',?,?,?,?,?,?,?)"
 			).run(
 				id,
 				id,
 				id === 3 ? 'not_today' : 'pending',
 				`SSR action ${id}`,
 				id === 2 ? 'a' : null,
+				day,
 				date
 			);
 		}
 		const yesterday = previousDateKey(day);
 		db.prepare(
-			"INSERT INTO intentions(goalId,orderNumber,status,text,date) VALUES(1,1,'pending','SSR action 1',?)"
-		).run(`${yesterday}T12:00:00.000Z`);
-		db.prepare('INSERT INTO outcomes(date,reviewed) VALUES(?,1)').run(yesterday);
+			"INSERT INTO intentions(userId,goalId,orderNumber,status,text,day,date) VALUES('default',1,1,'pending','SSR action 1',?,?)"
+		).run(yesterday, `${yesterday}T12:00:00.000Z`);
+		db.prepare("INSERT INTO outcomes(userId,date,reviewed) VALUES('default',?,1)").run(yesterday);
 	} finally {
 		db.close();
 	}
@@ -129,12 +126,13 @@ test('theme toggle persists dark mode across reload', async ({ page }) => {
 test('Tailwind and DaisyUI layout keeps pages and modals within the viewport', async ({ page }) => {
 	const db = openTestDb();
 	try {
+		const today = new Date().toISOString().slice(0, 10);
 		db.prepare(
-			"INSERT INTO goals(id,active,orderNumber,title,color) VALUES(1,1,1,'Read','navy')"
+			"INSERT INTO goals(id,userId,active,orderNumber,title,color) VALUES(1,'default',1,1,'Read','navy')"
 		).run();
 		db.prepare(
-			"INSERT INTO intentions(id,goalId,orderNumber,status,text,date) VALUES(1,1,1,'pending','Read a chapter',?)"
-		).run(`${new Date().toISOString().slice(0, 10)}T12:00:00.000Z`);
+			"INSERT INTO intentions(id,userId,goalId,orderNumber,status,text,day,date) VALUES(1,'default',1,1,'pending','Read a chapter',?,?)"
+		).run(today, `${today}T12:00:00.000Z`);
 	} finally {
 		db.close();
 	}
@@ -231,7 +229,7 @@ test('intentions typed on Today persist across reload', async ({ page }) => {
 	await editor.fill('1) write tests');
 	await expect(editor).toHaveValue('1) write tests');
 	await expect
-		.poll(() => page.evaluate(() => localStorage.getItem('todaysIntentions:v2')))
+		.poll(() => page.evaluate(() => localStorage.getItem('todaysIntentions')))
 		.toBe(JSON.stringify('1) write tests'));
 
 	await page.reload();
@@ -312,15 +310,14 @@ test('completed intentions collect above the active queue and reopening persists
 	await expect(page.locator('[aria-current="step"]')).toHaveCount(0);
 });
 
-test('a cleared migrated draft stays cleared across navigation and reload', async ({ page }) => {
+test('a cleared draft stays cleared across navigation and reload', async ({ page }) => {
 	await createGoal(page);
 	await page.evaluate(() => {
-		localStorage.removeItem('todaysIntentions:v2');
-		localStorage.setItem('todaysIntentions', '1) legacy draft');
+		localStorage.setItem('todaysIntentions', JSON.stringify('1) draft'));
 	});
 	await page.goto('/today');
 	const editor = page.getByRole('textbox', { name: 'Daily intentions' });
-	await expect(editor).toHaveValue('1) legacy draft');
+	await expect(editor).toHaveValue('1) draft');
 	await editor.fill('');
 	await page.getByRole('link', { name: 'Goals', exact: true }).click();
 	await page.getByRole('link', { name: 'Today', exact: true }).click();
@@ -347,13 +344,13 @@ test('Today loads missed intentions in the stored timezone on a fresh browser vi
 			"INSERT INTO user_settings(userId, key, value) VALUES('default', 'timezone', 'UTC') ON CONFLICT(userId, key) DO UPDATE SET value = excluded.value"
 		).run();
 		db.prepare(
-			"INSERT INTO goals(id,active,orderNumber,title,color) VALUES(1,1,1,'Read','navy')"
+			"INSERT INTO goals(id,userId,active,orderNumber,title,color) VALUES(1,'default',1,1,'Read','navy')"
 		).run();
 		for (const [index, date] of [threeDaysAgo, yesterday].entries()) {
 			db.prepare(
-				"INSERT INTO intentions(goalId,orderNumber,status,text,date) VALUES(1,1,'not_today',?,?)"
-			).run(`Stored-zone recovery ${index}`, `${date}T12:00:00.000Z`);
-			db.prepare('INSERT INTO outcomes(date,reviewed) VALUES(?,1)').run(date);
+				"INSERT INTO intentions(userId,goalId,orderNumber,status,text,day,date) VALUES('default',1,1,'not_today',?,?,?)"
+			).run(`Stored-zone recovery ${index}`, date, `${date}T12:00:00.000Z`);
+			db.prepare("INSERT INTO outcomes(userId,date,reviewed) VALUES('default',?,1)").run(date);
 		}
 	} finally {
 		db.close();
@@ -512,18 +509,18 @@ test('a Journey checkbox save preserves another tab’s verdict and completion',
 	const db = openTestDb();
 	try {
 		db.prepare(
-			"INSERT INTO goals(id,active,orderNumber,title,color) VALUES(1,1,1,'Read','navy')"
+			"INSERT INTO goals(id,userId,active,orderNumber,title,color) VALUES(1,'default',1,1,'Read','navy')"
 		).run();
 		db.prepare("INSERT INTO goal_logs(goalId,type,date,orderNumber) VALUES(1,'start',?,1)").run(
 			`${date}T00:00:00.000Z`
 		);
 		db.prepare(
-			"INSERT INTO intentions(goalId,orderNumber,status,text,date) VALUES(1,1,'pending','Read a chapter',?)"
-		).run(`${date}T12:00:00.000Z`);
+			"INSERT INTO intentions(userId,goalId,orderNumber,status,text,day,date) VALUES('default',1,1,'pending','Read a chapter',?,?)"
+		).run(date, `${date}T12:00:00.000Z`);
 		db.prepare(
-			"INSERT INTO intentions(goalId,orderNumber,status,text,date) VALUES(1,2,'pending','Read a summary',?)"
-		).run(`${date}T12:00:00.000Z`);
-		db.prepare('INSERT INTO outcomes(date, reviewed) VALUES(?, 1)').run(date);
+			"INSERT INTO intentions(userId,goalId,orderNumber,status,text,day,date) VALUES('default',1,2,'pending','Read a summary',?,?)"
+		).run(date, `${date}T12:00:00.000Z`);
+		db.prepare("INSERT INTO outcomes(userId,date,reviewed) VALUES('default',?,1)").run(date);
 
 		await page.goto('/journey');
 		const reverted = page.getByRole('checkbox', { name: 'Read a chapter' });
@@ -572,7 +569,7 @@ test('Journey refreshes server and paginated days without duplicating milestones
 	try {
 		const inserted = db
 			.prepare(
-				"INSERT INTO goals(active, title, description, color, orderNumber) VALUES(1, 'Journey goal', '', 'red', 1)"
+				"INSERT INTO goals(userId, active, title, description, color, orderNumber) VALUES('default', 1, 'Journey goal', '', 'red', 1)"
 			)
 			.run();
 		const goal = { id: Number(inserted.lastInsertRowid) };
@@ -584,7 +581,9 @@ test('Journey refreshes server and paginated days without duplicating milestones
 			`${olderDay}T00:00:00.000Z`,
 			goal.id
 		);
-		const insertOutcome = db.prepare('INSERT OR IGNORE INTO outcomes(date, reviewed) VALUES(?, 1)');
+		const insertOutcome = db.prepare(
+			"INSERT OR IGNORE INTO outcomes(userId, date, reviewed) VALUES('default', ?, 1)"
+		);
 		for (const date of dates) insertOutcome.run(date);
 		for (const [date, text] of [
 			[day, 'Server milestone'],
@@ -668,7 +667,7 @@ test('failed additional intention saves retry the corrected draft without rewrit
 	try {
 		const inserted = db
 			.prepare(
-				"INSERT INTO goals(active, title, description, color, orderNumber) VALUES(1, 'Read', '', 'navy', 1)"
+				"INSERT INTO goals(userId, active, title, description, color, orderNumber) VALUES('default', 1, 'Read', '', 'navy', 1)"
 			)
 			.run();
 		const goalId = Number(inserted.lastInsertRowid);
@@ -676,8 +675,8 @@ test('failed additional intention saves retry the corrected draft without rewrit
 			"INSERT INTO goal_logs(goalId, type, date, orderNumber) VALUES(?, 'start', ?, 1)"
 		).run(goalId, timestamp);
 		db.prepare(
-			"INSERT INTO intentions(goalId, text, date, orderNumber, status) VALUES(?, 'Original', ?, 1, 'pending')"
-		).run(goalId, timestamp);
+			"INSERT INTO intentions(userId, goalId, text, day, date, orderNumber, status) VALUES('default', ?, 'Original', ?, ?, 1, 'pending')"
+		).run(goalId, timestamp.slice(0, 10), timestamp);
 	} finally {
 		db.close();
 	}
@@ -842,15 +841,15 @@ test('NotDones is server rendered and hydrates persisted skips without a client 
 			"INSERT INTO user_settings(userId,key,value) VALUES('default','timezone','UTC')"
 		).run();
 		db.prepare(
-			"INSERT INTO goals(id,active,orderNumber,title,color) VALUES(1,1,1,'Learning','navy')"
+			"INSERT INTO goals(id,userId,active,orderNumber,title,color) VALUES(1,'default',1,1,'Learning','navy')"
 		).run();
 		db.prepare(
-			"INSERT INTO intentions(goalId,orderNumber,status,text,date) VALUES(1,1,'not_today','Deferred recovery',?)"
-		).run(`${yesterday}T12:00:00.000Z`);
+			"INSERT INTO intentions(userId,goalId,orderNumber,status,text,day,date) VALUES('default',1,1,'not_today','Deferred recovery',?,?)"
+		).run(yesterday, `${yesterday}T12:00:00.000Z`);
 		db.prepare(
-			"INSERT INTO intentions(goalId,orderNumber,status,text,date) VALUES(1,2,'pending','Unfinished recovery',?)"
-		).run(`${yesterday}T12:00:00.000Z`);
-		db.prepare('INSERT INTO outcomes(date,reviewed) VALUES(?,1)').run(yesterday);
+			"INSERT INTO intentions(userId,goalId,orderNumber,status,text,day,date) VALUES('default',1,2,'pending','Unfinished recovery',?,?)"
+		).run(yesterday, `${yesterday}T12:00:00.000Z`);
+		db.prepare("INSERT INTO outcomes(userId,date,reviewed) VALUES('default',?,1)").run(yesterday);
 	} finally {
 		db.close();
 	}

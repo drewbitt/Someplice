@@ -85,7 +85,7 @@ export const journey = {
 			const db = getDb();
 			const endDate = before ? new Date(before) : await configuredZoneNow(db, userId);
 			if (before) endDate.setUTCDate(endDate.getUTCDate() - 1);
-			const intentionsBefore = before !== undefined ? sql`AND DATE("date") < ${before}` : sql``;
+			const intentionsBefore = before !== undefined ? sql`AND "day" < ${before}` : sql``;
 			const outcomesBefore = before !== undefined ? sql`AND "date" < ${before}` : sql``;
 			const prioritiesBefore =
 				before !== undefined ? sql`AND "priorities"."completedAt" < ${before}` : sql``;
@@ -94,11 +94,11 @@ export const journey = {
 			const { rows: dates } = await sql<{ day: string }>`
 				SELECT day FROM (
 					SELECT day FROM (
-						SELECT DATE("date") AS day
+						SELECT "day"
 						FROM "intentions"
 						WHERE "userId" = ${userId} ${intentionsBefore}
-						GROUP BY DATE("date")
-						ORDER BY day DESC
+						GROUP BY "day"
+						ORDER BY "day" DESC
 						LIMIT ${branchLimit}
 					)
 					UNION

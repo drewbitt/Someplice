@@ -361,8 +361,7 @@ export const v1 = {
 							.selectFrom('intentions')
 							.select(['id', 'goalId', 'text', 'status', 'orderNumber', 'subIntentionQualifier'])
 							.where('userId', '=', userId)
-							.where('date', '>=', `${day}T00:00:00.000Z`)
-							.where('date', '<=', `${day}T23:59:59.999Z`)
+							.where('day', '=', day)
 							.orderBy('orderNumber')
 							.execute(),
 						db
@@ -549,6 +548,7 @@ export const v1 = {
 						.nullable()
 						.optional()
 						.default(null)
+						.transform((v) => v || null)
 				})
 				.refine((v) => v.goalId !== undefined || v.goalOrderNumber !== undefined, {
 					message: 'Provide either goalId or goalOrderNumber.'
@@ -593,8 +593,7 @@ export const v1 = {
 						.selectFrom('intentions')
 						.select(sql<number>`COALESCE(MAX("orderNumber"), 0)`.as('maxOrder'))
 						.where('userId', '=', userId)
-						.where('date', '>=', `${day}T00:00:00.000Z`)
-						.where('date', '<=', `${day}T23:59:59.999Z`)
+						.where('day', '=', day)
 						.executeTakeFirst();
 					const nextOrder = (maxRow?.maxOrder ?? 0) + 1;
 
@@ -607,7 +606,8 @@ export const v1 = {
 							status: 'pending',
 							text: input.text,
 							subIntentionQualifier: input.subIntentionQualifier,
-							date: now.toISOString()
+							date: now.toISOString(),
+							day
 						})
 						.returning(PUBLIC_INTENTION_COLUMNS)
 						.executeTakeFirstOrThrow();

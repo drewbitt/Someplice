@@ -3,6 +3,7 @@
 	import Editor from './actions-input/Editor.svelte';
 	import NotDonesPanel from './NotDonesPanel.svelte';
 	import { todaysIntentions } from '#lib/stores/todaysIntentions.js';
+	import { classifyHighlightLine } from '#lib/utils/intentions-parser.js';
 
 	let {
 		goals,
@@ -29,25 +30,17 @@
 	const SAFE_CSS_COLOR = /^#[0-9a-fA-F]{3,8}$|^[a-zA-Z]+$|^[a-zA-Z]+\([^"'<>;{}\\]{1,64}\)$/;
 
 	const highlight = (value: string) => {
-		// Match lines that start with a number followed by a letter or letters and a closing parenthesis
-		// Don't match when the parenthesis is followed by a letter/number without a space in between
-		const regex = /^[0-9](?:[a-zA-Z]{1,3})?\)(?![a-zA-Z0-9]).*$/g;
 		const lines = value.split('\n');
 		const highlightedLines = lines.map((line) => {
-			const matches = line.match(regex);
 			const escaped = escapeHtml(line);
-			if (matches) {
-				// Determine color from matched number
-				const number = parseInt(matches[0].slice(0, -1));
-				// Check goal for color
-				const goal = goals.find((goal: Goal) => goal.orderNumber === number);
-				if (goal) {
-					const style = SAFE_CSS_COLOR.test(goal.color)
-						? ` style="--goal-color: ${goal.color}"`
-						: '';
-					return `<span class="goal__editor__span goal-text"${style}>${escaped}</span>`;
-				}
-				// If no goal matches, add a dashed underline
+			const result = classifyHighlightLine(line, goals);
+			if (result.kind === 'goal') {
+				const style = SAFE_CSS_COLOR.test(result.goal.color)
+					? ` style="--goal-color: ${result.goal.color}"`
+					: '';
+				return `<span class="goal__editor__span goal-text"${style}>${escaped}</span>`;
+			}
+			if (result.kind === 'unknown') {
 				return `<span class="border-b-2 border-dashed border-blue-600">${escaped}</span>`;
 			}
 			return escaped;

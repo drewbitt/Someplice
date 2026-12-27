@@ -1,6 +1,5 @@
 <script lang="ts">
 	import type { Goal, Intention, Priority, VerdictValue } from '#lib/orpc/types.js';
-	import { readableTextColor } from '#lib/utils/index.js';
 	import CalendarX from 'virtual:icons/lucide/calendar-x';
 	import Plus from 'virtual:icons/lucide/plus';
 	import Undo2 from 'virtual:icons/lucide/undo-2';
@@ -108,8 +107,8 @@
 						{goal.orderNumber}
 					</span>
 					<span
-						style="background-color: {goal.color}; color: {readableTextColor(goal.color)}"
-						class="px-1.5 text-[1.1rem] leading-6 font-semibold tracking-wider"
+						style="background-color: {goal.color}; --goal-color: {goal.color}"
+						class="px-1.5 text-[1.1rem] leading-6 font-semibold tracking-wider goal-contrast"
 					>
 						{goal.title}
 					</span>
@@ -172,9 +171,9 @@
 									onclick={() => onNotTodayToggled({ intention })}
 								>
 									{#if intention.status === 'not_today'}
-										<Undo2 class="size-4 hover:bg-base-300" />
+										<Undo2 class="size-4 hover:bg-base-300" aria-hidden="true" />
 									{:else}
-										<CalendarX class="size-4 hover:bg-base-300" />
+										<CalendarX class="size-4 hover:bg-base-300" aria-hidden="true" />
 									{/if}
 								</button>
 							{/if}
@@ -198,7 +197,7 @@
 				aria-label="Add another outcome not already listed"
 				onclick={handlePlusNewOutcome}
 			>
-				<Plus class="size-5 hover:bg-base-300" />
+				<Plus class="size-5 hover:bg-base-300" aria-hidden="true" />
 			</button>
 			{#if onVerdictChanged}
 				{#if verdictAsBar && verdict?.verdict}

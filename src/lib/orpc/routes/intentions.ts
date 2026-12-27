@@ -83,9 +83,12 @@ export const intentions = {
 
 			if (input?.startDate && input?.endDate) {
 				const { startDate, endDate } = adjustToUTCStartAndEndOfDay(input.startDate, input.endDate);
-				query = query
-					.where('date', '>=', startDate.toISOString())
-					.where('date', '<=', endDate.toISOString());
+				const startDay = startDate.toISOString().slice(0, 10);
+				const endDay = endDate.toISOString().slice(0, 10);
+				query =
+					startDay === endDay
+						? query.where('day', '=', startDay)
+						: query.where('day', '>=', startDay).where('day', '<=', endDay);
 			}
 
 			if (input?.limit !== undefined) {
@@ -108,15 +111,17 @@ export const intentions = {
 		)
 		.handler(async ({ context, input }) => {
 			const { startDate, endDate } = adjustToUTCStartAndEndOfDay(input.startDate, input.endDate);
+			const startDay = startDate.toISOString().slice(0, 10);
+			const endDay = endDate.toISOString().slice(0, 10);
 
 			let query = getDb()
 				.selectFrom('intentions')
 				.select(intentionColumns)
 				.where('userId', '=', context.user.id)
-				.orderBy('date', 'desc')
+				.orderBy('day', 'desc')
 				.orderBy('orderNumber', 'asc')
-				.where('date', '>=', startDate.toISOString())
-				.where('date', '<=', endDate.toISOString());
+				.where('day', '>=', startDay)
+				.where('day', '<=', endDay);
 
 			if (input.limit !== undefined) {
 				query = query.limit(input.limit);
@@ -132,68 +137,32 @@ export const intentions = {
 			>;
 		}),
 
-	listUniqueDates: authed
-		.input(
-			z
-				.object({
-					startDate: z.date().optional(),
-					endDate: z.date().optional(),
-					...PaginationSchema.shape
-				})
-				.refine((data) => Boolean(data.startDate) === Boolean(data.endDate), {
-					message: 'Both startDate and endDate must be provided together.',
-					path: ['startDate', 'endDate']
-				})
-				.optional()
-		)
-		.handler(async ({ context, input }) => {
-			let query = getDb()
-				.selectFrom('intentions')
-				.select(sql<string>`DATE(date)`.as('date'))
-				.where('userId', '=', context.user.id)
-				.groupBy(sql`DATE(date)`)
-				.orderBy('date', 'desc');
-
-			if (input?.startDate && input?.endDate) {
-				const { startDate, endDate } = adjustToUTCStartAndEndOfDay(input.startDate, input.endDate);
-				query = query
-					.where(sql`DATE(date)`, '>=', startDate.toISOString().split('T')[0])
-					.where(sql`DATE(date)`, '<=', endDate.toISOString().split('T')[0]);
-			}
-
-			if (input?.limit !== undefined) {
-				query = query.limit(input.limit);
-			}
-			if (input?.offset !== undefined) {
-				query = query.limit(input.limit ?? -1).offset(input.offset);
-			}
-
-			return await query.execute();
-		}),
-
 	intentionsOnLatestDate: authed
 		.input(z.object({ before: z.string() }).optional())
 		.handler(async ({ context, input }) => {
 			let maxDateQuery = getDb()
 				.selectFrom('intentions')
-				.select(['id', 'date'])
+				.select('day')
 				.where('userId', '=', context.user.id)
-				.orderBy('date', 'desc');
+				.orderBy('day', 'desc');
 			if (input?.before) {
-				maxDateQuery = maxDateQuery.where('date', '<', input.before);
+				const before = input.before;
+				if (/^\d{4}-\d{2}-\d{2}(?:T00:00:00\.000Z)?$/.test(before)) {
+					maxDateQuery = maxDateQuery.where('day', '<', before.slice(0, 10));
+				} else {
+					maxDateQuery = maxDateQuery
+						.where('day', '<=', before.slice(0, 10))
+						.where('date', '<', before);
+				}
 			}
-			const maxDate = await maxDateQuery.executeTakeFirst();
+			const maxDate = await maxDateQuery.limit(1).executeTakeFirst();
 
 			if (maxDate) {
-				const maxDateObject = new Date(maxDate.date);
-				const { startDate, endDate } = adjustToUTCStartAndEndOfDay(maxDateObject, maxDateObject);
-
 				return await getDb()
 					.selectFrom('intentions')
 					.select(intentionColumns)
 					.where('userId', '=', context.user.id)
-					.where('date', '>=', startDate.toISOString())
-					.where('date', '<=', endDate.toISOString())
+					.where('day', '=', maxDate.day)
 					.orderBy('orderNumber', 'asc')
 					.execute();
 			}
@@ -235,7 +204,7 @@ export const intentions = {
 				.execute(async (trx) => {
 					const target = await trx
 						.selectFrom('intentions')
-						.select(intentionColumns)
+						.select([...intentionColumns, 'day'])
 						.where('id', '=', input.id)
 						.where('userId', '=', userId)
 						.executeTakeFirstOrThrow();
@@ -243,10 +212,10 @@ export const intentions = {
 						.selectFrom('intentions')
 						.select(intentionColumns)
 						.where('userId', '=', userId)
-						.where(sql`DATE(date)`, '=', target.date.slice(0, 10))
+						.where('day', '=', target.day)
 						.orderBy('orderNumber')
 						.execute();
-					const status = input.completed ? 'done' : 'pending';
+					const status: 'done' | 'pending' = input.completed ? 'done' : 'pending';
 					if (target.status === status) return rows;
 					await trx
 						.updateTable('intentions')
@@ -254,10 +223,19 @@ export const intentions = {
 						.where('id', '=', target.id)
 						.where('userId', '=', userId)
 						.execute();
+					const targetPublic = {
+						id: target.id,
+						goalId: target.goalId,
+						orderNumber: target.orderNumber,
+						status,
+						text: target.text,
+						subIntentionQualifier: target.subIntentionQualifier,
+						date: target.date
+					};
 					const others = rows.filter((row) => row.id !== target.id);
 					const ordered: typeof rows = [
 						...others.filter((row) => row.status === 'done'),
-						{ ...target, status },
+						targetPublic,
 						...others.filter((row) => row.status !== 'done')
 					];
 					if (ordered.some((row, index) => row.id !== rows[index].id)) {
@@ -291,12 +269,11 @@ export const intentions = {
 	appendText: authed
 		.input(
 			z.object({
-				id: z.number(),
+				id: z.number().int().positive(),
 				text: z.string()
 			})
 		)
 		.handler(async ({ context, input }) => {
-			if (!input.id) throw new Error('No id provided');
 			const query = getDb()
 				.updateTable('intentions')
 				.set({
@@ -333,7 +310,7 @@ export const intentions = {
 				.execute(async (trx) => {
 					const rows = await trx
 						.selectFrom('intentions')
-						.select(['id', 'date'])
+						.select(['id', 'day'])
 						.where('userId', '=', userId)
 						.where(
 							'id',
@@ -341,15 +318,15 @@ export const intentions = {
 							input.map((row) => row.id)
 						)
 						.execute();
-					const date = rows[0]?.date.slice(0, 10);
-					if (rows.length !== input.length || rows.some((row) => row.date.slice(0, 10) !== date)) {
+					const day = rows[0]?.day;
+					if (rows.length !== input.length || rows.some((row) => row.day !== day)) {
 						throw new ORPCError('BAD_REQUEST', { message: 'Reorder one complete day at a time.' });
 					}
 					const dayRows = await trx
 						.selectFrom('intentions')
 						.select('id')
 						.where('userId', '=', userId)
-						.where(sql`DATE(date)`, '=', date!)
+						.where('day', '=', day!)
 						.execute();
 					if (dayRows.length !== rows.length) {
 						throw new ORPCError('BAD_REQUEST', {
@@ -365,7 +342,7 @@ export const intentions = {
 						.selectFrom('intentions')
 						.select(intentionColumns)
 						.where('userId', '=', userId)
-						.where(sql`DATE(date)`, '=', date!)
+						.where('day', '=', day!)
 						.orderBy('orderNumber')
 						.execute();
 				});
@@ -396,9 +373,12 @@ export const intentions = {
 						throw new ORPCError('NOT_FOUND', { message: 'Goal not found.' });
 					}
 
+					const newRowDate = input.intentions.some((i) => i.id === null)
+						? (await configuredZoneNow(trx, userId)).toISOString()
+						: null;
 					const inputByDate = new Map<string, typeof input.intentions>();
 					for (const intention of input.intentions) {
-						const dateKey = intention.date.slice(0, 10);
+						const dateKey = (intention.id === null ? newRowDate! : intention.date).slice(0, 10);
 						inputByDate.set(dateKey, [...(inputByDate.get(dateKey) ?? []), intention]);
 					}
 
@@ -411,7 +391,7 @@ export const intentions = {
 					if (updateIds.length > 0) {
 						const existingDays = await trx
 							.selectFrom('intentions')
-							.select(['id', sql<string>`DATE("date")`.as('day')])
+							.select(['id', 'day'])
 							.where('userId', '=', userId)
 							.where('id', 'in', updateIds)
 							.execute();
@@ -439,7 +419,7 @@ export const intentions = {
 							.selectFrom('intentions')
 							.select(['id', 'orderNumber'])
 							.where('userId', '=', userId)
-							.where(sql`DATE("date")`, '=', dateKey)
+							.where('day', '=', dateKey)
 							.execute();
 						const inputIdSet = new Set(inputIds);
 						const submittedIds = existing
@@ -462,7 +442,7 @@ export const intentions = {
 									orderNumber: sql`"orderNumber" + ((SELECT COALESCE(MAX("orderNumber"), 0) FROM "intentions" WHERE "userId" = ${userId}) + 1)`
 								})
 								.where('userId', '=', userId)
-								.where(sql`DATE("date")`, '=', dateKey)
+								.where('day', '=', dateKey)
 								.execute();
 						} else {
 							await trx
@@ -476,16 +456,18 @@ export const intentions = {
 						}
 					}
 
-					const newRowDate = input.intentions.some((i) => i.id === null)
-						? (await configuredZoneNow(trx, userId)).toISOString()
-						: null;
 					const results = await trx
 						.insertInto('intentions')
 						.values(
-							input.intentions.map((i) => ({
-								...(i.id === null ? { ...i, date: newRowDate! } : i),
-								userId
-							}))
+							input.intentions.map((i) => {
+								const date = i.id === null ? newRowDate! : i.date;
+								return {
+									...i,
+									date,
+									day: date.slice(0, 10),
+									userId
+								};
+							})
 						)
 						.onConflict((oc) =>
 							oc.column('id').doUpdateSet((eb) => ({
@@ -494,6 +476,7 @@ export const intentions = {
 								status: eb.ref('excluded.status'),
 								text: eb.ref('excluded.text'),
 								subIntentionQualifier: eb.ref('excluded.subIntentionQualifier'),
+								day: eb.ref('excluded.day'),
 								date: eb.ref('excluded.date')
 							}))
 						)
@@ -508,7 +491,7 @@ export const intentions = {
 							.selectFrom('intentions')
 							.select(['id', 'orderNumber'])
 							.where('userId', '=', userId)
-							.where(sql`DATE("date")`, '=', dateKey)
+							.where('day', '=', dateKey)
 							.orderBy('orderNumber', 'asc');
 						if (persistedIds.size > 0) {
 							leftoverQuery = leftoverQuery.where('id', 'not in', [...persistedIds]);
@@ -537,20 +520,19 @@ export const intentions = {
 		return await getDb()
 			.transaction()
 			.execute(async (trx) => {
-				await trx
+				const existing = await trx
 					.selectFrom('intentions')
-					.select('id')
+					.select(['id', 'day'])
 					.where('id', '=', input)
 					.where('userId', '=', userId)
 					.executeTakeFirstOrThrow();
 
-				const outcomeIds = (
-					await trx
-						.selectFrom('outcomes_intentions')
-						.select('outcomeId')
-						.where('intentionId', '=', input)
-						.execute()
-				).map((row) => row.outcomeId);
+				const outcome = await trx
+					.selectFrom('outcomes')
+					.select('id')
+					.where('userId', '=', userId)
+					.where('date', '=', existing.day)
+					.executeTakeFirst();
 
 				const result = await trx
 					.deleteFrom('intentions')
@@ -558,7 +540,7 @@ export const intentions = {
 					.where('userId', '=', userId)
 					.execute();
 
-				await deleteOrphanedOutcomes(trx, outcomeIds, userId);
+				await deleteOrphanedOutcomes(trx, outcome?.id != null ? [outcome.id] : [], userId);
 
 				return result;
 			});

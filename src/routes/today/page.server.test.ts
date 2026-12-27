@@ -49,6 +49,7 @@ test.each(['UTC', 'America/New_York'])(
 					orderNumber: 1,
 					status: 'pending' as const,
 					text: 'Read a chapter',
+					day: date,
 					date: `${date}T00:01:00.000Z`
 				}))
 			)
@@ -60,12 +61,28 @@ test.each(['UTC', 'America/New_York'])(
 		expect(data.intentions.map((row) => row.date.slice(0, 10))).toEqual(['2026-10-19']);
 		expect(data.intentionsOnLatestDate.map((row) => row.date.slice(0, 10))).toEqual(['2026-10-18']);
 		expect(data.hasOutstandingOutcome).toBe(true);
+		expect(data.inactiveGoals).toEqual([]);
+		expect(data.reviewGoals).toEqual([]);
+
+		await db
+			.insertInto('goal_logs')
+			.values({
+				goalId: 1,
+				type: 'start',
+				orderNumber: 1,
+				date: '2026-10-17T00:00:00.000Z'
+			})
+			.execute();
+		const withLogs = await load(event);
+		expect(withLogs.reviewGoals.map((g) => g.id)).toEqual([1]);
 
 		await db
 			.insertInto('outcomes')
 			.values({ userId: DEFAULT_USER_ID, date: '2026-10-18', reviewed: 1 })
 			.execute();
-		expect((await load(event)).hasOutstandingOutcome).toBe(false);
+		const reviewed = await load(event);
+		expect(reviewed.hasOutstandingOutcome).toBe(false);
+		expect(reviewed.reviewGoals).toEqual([]);
 	}
 );
 
@@ -126,6 +143,7 @@ test.each([
 					orderNumber: 1,
 					status: (['pending', 'pending', 'not_today', 'done', 'pending'] as const)[index],
 					text: `Task ${index}`,
+					day: date.slice(0, 10),
 					date
 				}))
 			)

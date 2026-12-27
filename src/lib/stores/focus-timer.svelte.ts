@@ -71,7 +71,8 @@ function playCompletionChime() {
 export function createFocusTimer(
 	isToday: () => boolean,
 	refreshKey: () => unknown,
-	isEnabled: () => boolean = () => true
+	isEnabled: () => boolean = () => true,
+	initialSnapshot?: () => TimerSnapshot | undefined
 ) {
 	let activity = $state.raw<Activity>();
 	let details = $state.raw<TimerSnapshot>();
@@ -125,6 +126,7 @@ export function createFocusTimer(
 	let channel: BroadcastChannel | null = null;
 	let baseTitle: string | null = null;
 	let lastAppliedTitle: string | null = null;
+	let lastHydratedSnapshot: TimerSnapshot | undefined;
 
 	function broadcastSnapshot(snapshot: TimerSnapshot) {
 		try {
@@ -179,6 +181,12 @@ export function createFocusTimer(
 		lastDetailsAt = Date.now();
 		acceptActivity({ now: next.now, active: next.active, latest: next.latest });
 		if (broadcast) broadcastSnapshot(next);
+	}
+
+	const initial = untrack(() => initialSnapshot?.());
+	if (untrack(() => isEnabled()) && initial) {
+		acceptDetails(initial);
+		lastHydratedSnapshot = initial;
 	}
 
 	async function refresh({ includeDetails = isToday(), queue = true } = {}) {
@@ -319,6 +327,18 @@ export function createFocusTimer(
 	$effect(() => {
 		if (!isEnabled()) return;
 		if (isToday()) void refreshKey();
+		const snapshot = initialSnapshot?.();
+		if (snapshot) {
+			if (snapshot !== lastHydratedSnapshot) {
+				lastHydratedSnapshot = snapshot;
+				untrack(() => {
+					if (!pending && (!details || snapshot.now >= details.now)) {
+						acceptDetails(snapshot);
+					}
+				});
+			}
+			return;
+		}
 		untrack(() => void refresh());
 	});
 

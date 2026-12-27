@@ -6,7 +6,7 @@ import type { Transaction } from 'kysely';
 import type { DB } from '#lib/types/data.js';
 import { DEFAULT_USER_ID, type UserId } from '#lib/types/auth.js';
 import type { Goal } from '../types';
-import { configuredZoneNow, deleteOrphanedOutcomes, isUniqueViolation } from '#lib/db/queries.js';
+import { configuredZoneNow, deleteOrphanedOutcomes } from '#lib/db/queries.js';
 import { adjustToUTCStartAndEndOfDay } from '#lib/utils/index.js';
 import { ORPCError } from '@orpc/server';
 
@@ -211,35 +211,56 @@ export const goals = {
 			const goalsWithDate = await sql<
 				Goal & { date?: string | null; startDate?: string | null; endDate?: string | null }
 			>`
+				WITH ranked_logs AS (
+					SELECT
+						gl.goalId,
+						gl.orderNumber,
+						gl.type,
+						gl.date,
+						CASE WHEN gl.orderNumber IS NOT NULL THEN
+							ROW_NUMBER() OVER (
+								PARTITION BY gl.goalId, CASE WHEN gl.orderNumber IS NOT NULL THEN 1 ELSE 0 END
+								ORDER BY gl.id DESC
+							)
+						END AS rn_order,
+						CASE WHEN gl.type IN ('start', 'end') THEN
+							ROW_NUMBER() OVER (
+								PARTITION BY gl.goalId, CASE WHEN gl.type IN ('start', 'end') THEN 1 ELSE 0 END
+								ORDER BY gl.id DESC
+							)
+						END AS rn_lifecycle
+					FROM goal_logs gl
+					INNER JOIN goals g ON g.id = gl.goalId
+					WHERE g.userId = ${context.user.id}
+						AND g.active = ${input}
+				),
+				agg AS (
+					SELECT
+						goalId,
+						MAX(CASE WHEN rn_order = 1 THEN orderNumber END) AS latestOrderNumber,
+						MAX(CASE WHEN rn_lifecycle = 1 THEN date END) AS date,
+						MAX(CASE WHEN type = 'start' THEN date END) AS startDate,
+						MAX(CASE WHEN type = 'end' THEN date END) AS endDate,
+						MAX(CASE WHEN type IN ('start', 'end') THEN 1 ELSE 0 END) AS hasLifecycle
+					FROM ranked_logs
+					GROUP BY goalId
+				)
 				SELECT
 					goals.id,
 					goals.active,
-					COALESCE(
-						(SELECT gl2.orderNumber FROM goal_logs gl2
-						 WHERE gl2.goalId = goals.id
-						 ORDER BY gl2.id DESC LIMIT 1),
-						goals.orderNumber
-					) AS orderNumber,
+					COALESCE(agg.latestOrderNumber, goals.orderNumber) AS orderNumber,
 					goals.title,
 					goals.description,
 					goals.color,
-					(SELECT date FROM goal_logs gl3 WHERE gl3.goalId = goals.id AND gl3.type IN ('start', 'end') ORDER BY gl3.id DESC LIMIT 1) as date,
-					MAX(CASE WHEN goal_logs.type = 'start' THEN goal_logs.date END) AS startDate,
-					MAX(CASE WHEN goal_logs.type = 'end' THEN goal_logs.date END) AS endDate
-				FROM
-					goals
-				INNER JOIN
-					goal_logs ON goals.id = goal_logs.goalId
-				WHERE
-					goals.userId = ${context.user.id}
-				AND
-					goals.active = ${input}
-				AND
-					(goal_logs.type = 'start' OR goal_logs.type = 'end')
-				GROUP BY
-					goals.id
-				ORDER BY
-					date DESC
+					agg.date,
+					agg.startDate,
+					agg.endDate
+				FROM goals
+				INNER JOIN agg ON agg.goalId = goals.id
+				WHERE goals.userId = ${context.user.id}
+					AND goals.active = ${input}
+					AND agg.hasLifecycle = 1
+				ORDER BY agg.date DESC, orderNumber ASC, goals.id DESC
 			`.execute(getDb());
 
 			return goalsWithDate.rows;
@@ -275,116 +296,6 @@ export const goals = {
 				const orderNumber = count + 1;
 				return await insertGoal(trx, userId, { ...input, orderNumber }, now);
 			});
-		}),
-	updateGoals: authed
-		.input(
-			z.object({
-				goals: z.array(GoalSchema.omit({ active: true }))
-			})
-		)
-		.handler(async ({ context, input }) => {
-			const userId = context.user.id;
-			const db = getDb();
-			const now = (await configuredZoneNow(db, userId)).toISOString();
-			return await db
-				.transaction()
-				.execute(async (trx) => {
-					const existingGoals = await trx
-						.selectFrom('goals')
-						.select(['id', 'orderNumber', 'active', 'title', 'description'])
-						.where('userId', '=', userId)
-						.execute();
-					const existingById = new Map(existingGoals.map((g) => [g.id, g]));
-
-					const updates = input.goals.filter((goal) => goal.id !== null);
-					const inserts = input.goals.filter((goal) => goal.id === null);
-					if (new Set(updates.map((goal) => goal.id)).size !== updates.length) {
-						throw new ORPCError('BAD_REQUEST', { message: 'Goal IDs must be unique.' });
-					}
-
-					if (existingGoals.filter((g) => g.active === 1).length + inserts.length > MAX_GOALS) {
-						throw new ORPCError('BAD_REQUEST', {
-							message:
-								'You have reached the maximum number of 9 goals. Delete or archive a goal first.'
-						});
-					}
-
-					const updateIds = new Set(updates.map((goal) => goal.id));
-					for (const goal of updates) {
-						const existing = existingById.get(goal.id as number);
-						if (!existing || existing.active !== 1) {
-							throw goalListChanged();
-						}
-					}
-					const finalActiveOrderNumbers = [
-						...existingGoals
-							.filter((goal) => goal.active === 1 && !updateIds.has(goal.id))
-							.map((goal) => goal.orderNumber),
-						...updates.map((goal) => goal.orderNumber),
-						...inserts.map((goal) => goal.orderNumber)
-					];
-					const sortedOrderNumbers = finalActiveOrderNumbers.toSorted((a, b) => a - b);
-					if (!sortedOrderNumbers.every((orderNumber, index) => orderNumber === index + 1)) {
-						throw new ORPCError('BAD_REQUEST', {
-							message: 'Active goal orderNumbers must form a contiguous 1..N permutation.'
-						});
-					}
-
-					await stageGoalOrder(
-						trx,
-						userId,
-						updates.map((goal) => goal.id as number)
-					);
-
-					const results = [];
-
-					for (const goal of updates) {
-						const existing = existingById.get(goal.id as number)!;
-						if (goal.title !== existing.title.trim()) {
-							assertGoalLength(goal.title, GOAL_TITLE_MAX, 'Title');
-						}
-						if (goal.description !== (existing.description?.trim() ?? null)) {
-							assertGoalLength(goal.description, GOAL_DESCRIPTION_MAX, 'Description');
-						}
-						results.push(
-							await trx
-								.updateTable('goals')
-								.set({
-									orderNumber: goal.orderNumber,
-									title: goal.title,
-									description: goal.description,
-									color: goal.color
-								})
-								.where('id', '=', goal.id)
-								.where('userId', '=', userId)
-								.execute()
-						);
-						await insertReorderLog(trx, goal.id as number, existing, goal.orderNumber, now);
-					}
-
-					for (const goal of inserts) {
-						assertGoalLength(goal.title, GOAL_TITLE_MAX, 'Title');
-						assertGoalLength(goal.description, GOAL_DESCRIPTION_MAX, 'Description');
-						results.push(
-							await insertGoal(
-								trx,
-								userId,
-								{
-									orderNumber: goal.orderNumber,
-									title: goal.title,
-									description: goal.description,
-									color: goal.color
-								},
-								now
-							)
-						);
-					}
-
-					return results;
-				})
-				.catch((error: unknown) => {
-					throw isUniqueViolation(error) ? goalListChanged() : error;
-				});
 		}),
 	edit: authed
 		.input(
@@ -482,22 +393,31 @@ export const goals = {
 
 			const associatedOutcomeIds = (
 				await trx
-					.selectFrom('outcomes_intentions')
-					.innerJoin('intentions', 'intentions.id', 'outcomes_intentions.intentionId')
-					.select('outcomeId')
-					.where('intentions.goalId', '=', input)
-					.where('intentions.userId', '=', userId)
+					.selectFrom('outcomes')
+					.select('id')
+					.where('userId', '=', userId)
+					.where('id', 'is not', null)
+					.where((eb) =>
+						eb.or([
+							eb.exists(
+								eb
+									.selectFrom('intentions')
+									.select('intentions.id')
+									.where('intentions.userId', '=', userId)
+									.where('intentions.goalId', '=', input)
+									.whereRef('intentions.day', '=', 'outcomes.date')
+							),
+							eb.exists(
+								eb
+									.selectFrom('outcome_verdicts')
+									.select('outcome_verdicts.outcomeId')
+									.where('outcome_verdicts.goalId', '=', input)
+									.whereRef('outcome_verdicts.outcomeId', '=', 'outcomes.id')
+							)
+						])
+					)
 					.execute()
-			).map((row) => row.outcomeId);
-			associatedOutcomeIds.push(
-				...(
-					await trx
-						.selectFrom('outcome_verdicts')
-						.select('outcomeId')
-						.where('goalId', '=', input)
-						.execute()
-				).map((row) => row.outcomeId)
-			);
+			).flatMap((row) => (row.id === null ? [] : [row.id]));
 
 			const result = await trx
 				.deleteFrom('goals')
