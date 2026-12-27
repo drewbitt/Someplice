@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.4.5](https://github.com/drewbitt/Someplice/compare/v0.4.4...v0.4.5) (2026-12-27)
+
+
+### Bug Fixes
+
+* **auth:** protect root route and clean login UI ([#327](https://github.com/drewbitt/Someplice/issues/327)) ([cb98469](https://github.com/drewbitt/Someplice/commit/cb984691b17d3a02271aaaa949b983d7a121ff43))
+
 ## [0.4.4](https://github.com/drewbitt/Someplice/compare/v0.4.3...v0.4.4) (2026-12-26)
 
 
