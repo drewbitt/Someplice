@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.6.1](https://github.com/drewbitt/Someplice/compare/v0.6.0...v0.6.1) (2026-12-27)
+
+
+### Performance Improvements
+
+* eliminate N+1 goal queries, bound journey union, and memoize request day settings ([#340](https://github.com/drewbitt/Someplice/issues/340)) ([670b359](https://github.com/drewbitt/Someplice/commit/670b35954a690d9573a8bfa58f387ab80a9a1bdd))
+
 ## [0.6.0](https://github.com/drewbitt/Someplice/compare/v0.5.2...v0.6.0) (2026-12-27)
 
 
