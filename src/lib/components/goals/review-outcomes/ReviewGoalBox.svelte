@@ -1,6 +1,6 @@
 <script lang="ts">
 	import type { Goal, Intention, Priority, VerdictValue } from '#lib/orpc/types.js';
-	import { lightenHSL, readableTextColor } from '#lib/utils/index.js';
+	import { readableTextColor } from '#lib/utils/index.js';
 	import CalendarX from 'virtual:icons/lucide/calendar-x';
 	import Plus from 'virtual:icons/lucide/plus';
 	import Undo2 from 'virtual:icons/lucide/undo-2';
@@ -47,10 +47,6 @@
 		newOutcomeTexts = [];
 	});
 
-	const lighterGoalColor = (color: string) => {
-		return lightenHSL(color, 0.65);
-	};
-
 	function handlePlusNewOutcome() {
 		newOutcomeTexts = [...newOutcomeTexts, ''];
 		onPlusNewOutcomeButtonPressed?.({ goalId: goal.id });
@@ -88,7 +84,7 @@
 	);
 	const barClass = $derived(
 		verdict?.verdict === 'enough'
-			? ''
+			? 'goal-surface-soft goal-tint-text'
 			: verdict?.verdict === 'day_off'
 				? 'border border-dashed bg-transparent'
 				: 'bg-base-300 text-base-content'
@@ -106,8 +102,8 @@
 			<div id="goal-review-item-info">
 				<span class="flex">
 					<span
-						style="background-color: {lighterGoalColor(goal.color)}; color: {goal.color}"
-						class="px-1.5 font-mono text-2xl leading-none font-bold"
+						style="--goal-color: {goal.color}"
+						class="goal-surface px-1.5 font-mono text-2xl leading-none font-bold goal-tint-text"
 					>
 						{goal.orderNumber}
 					</span>
@@ -208,9 +204,7 @@
 				{#if verdictAsBar && verdict?.verdict}
 					<span
 						class={`w-fit px-1.5 font-mono text-lg leading-none font-bold ${barClass}`}
-						style={verdict.verdict === 'enough'
-							? `background-color: ${lightenHSL(goal.color, 0.2)}; color: ${goal.color}`
-							: ''}
+						style={verdict.verdict === 'enough' ? `--goal-color: ${goal.color}` : ''}
 					>
 						{barText}
 					</span>

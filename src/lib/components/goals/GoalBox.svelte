@@ -155,8 +155,8 @@
 	</div>
 	{#if !isInactiveGoal}
 		<button
-			class="mx-5 block w-[calc(100%-2.5rem)] truncate rounded-md px-3 py-1.5 text-left font-semibold hover:underline"
-			style="background-color: color-mix(in srgb, {goal.color} 12%, transparent); color: color-mix(in srgb, {goal.color} 65%, var(--color-base-content))"
+			class="mx-5 block w-[calc(100%-2.5rem)] truncate rounded-md goal-surface px-3 py-1.5 text-left font-semibold goal-tint-text hover:underline"
+			style="--goal-color: {goal.color}"
 			onclick={openPriorityModal}
 		>
 			Top Priority | {priority?.text ?? '+'}{#if priority?.checkInDate}

@@ -100,7 +100,7 @@
 		</div>
 	{/if}
 
-	<section class="flex flex-col gap-3 rounded-xl border border-base-300/70 bg-base-100 p-5 sm:p-6">
+	<section class="flex flex-col gap-3 surface-card">
 		<h2 id="timezone-heading" class="text-lg font-semibold">Timezone &amp; Day Rollover</h2>
 		<p id="timezone-help" class="text-xs text-base-content/70">
 			Controls day boundaries for Today, nightly outcome rollovers, and API queries. Hours before
@@ -185,7 +185,7 @@
 		{/if}
 	</section>
 
-	<section class="flex flex-col gap-4 rounded-xl border border-base-300/70 bg-base-100 p-5 sm:p-6">
+	<section class="flex flex-col gap-4 surface-card">
 		<div class="flex items-center justify-between gap-2">
 			<h2 id="tokens-heading" class="text-lg font-semibold">API Tokens</h2>
 			<div class="flex items-center gap-3 text-xs">

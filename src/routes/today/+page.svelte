@@ -217,8 +217,8 @@
 	{/if}
 
 	{#if showDBErrorNotification}
-		<div class="toast">
-			<div class="alert alert-error">
+		<div class="fixed right-4 bottom-4 z-50">
+			<div role="alert" class="alert alert-error shadow-lg">
 				<span>{saveError}</span>
 			</div>
 		</div>
