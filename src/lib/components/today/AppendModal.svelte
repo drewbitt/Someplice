@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { refreshAll } from '$app/navigation';
+	import { modalDialog } from '#lib/attachments/modal-dialog.js';
 	import { todayPageErrorStore } from '#lib/stores/errors.svelte.js';
 	import { orpc } from '#lib/orpc/client.js';
 	import type { Goal, Intention } from '#lib/orpc/types.js';
@@ -13,11 +14,9 @@
 	}: { goals: Goal[]; opened: boolean; intention: Intention; closeModal: () => void } = $props();
 
 	let showDBErrorNotification = $state(false);
-	let dialogEl: HTMLDialogElement;
 
 	let closeAppendModal = () => {
 		opened = false;
-		dialogEl?.close();
 		closeModal();
 	};
 	let appendText = async (text: string) => {
@@ -45,19 +44,9 @@
 	};
 
 	let modalTitle = $derived(goalOrderNumberForId(intention.goalId, goals) + ') ' + intention.text);
-
-	$effect(() => {
-		if (dialogEl) {
-			if (opened) {
-				dialogEl.showModal();
-			} else {
-				dialogEl.close();
-			}
-		}
-	});
 </script>
 
-<dialog class="modal" bind:this={dialogEl} onclose={closeAppendModal}>
+<dialog {@attach modalDialog(() => opened)} class="modal" onclose={closeAppendModal}>
 	<div class="modal-box">
 		<h3 class="text-center text-lg font-bold">Append to this intention</h3>
 		<p

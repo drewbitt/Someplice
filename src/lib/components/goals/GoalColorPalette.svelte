@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { modalDialog } from '#lib/attachments/modal-dialog.js';
 	import { orpc } from '#lib/orpc/client.js';
 	import { lightenHSL } from '#lib/utils/index.js';
 	import { colors } from './colors';
@@ -7,18 +8,6 @@
 	const headingId = $props.id();
 
 	let opened = $state(false);
-	let dialogEl: HTMLDialogElement;
-
-	$effect(() => {
-		if (dialogEl) {
-			if (opened) {
-				dialogEl.showModal();
-			} else {
-				dialogEl.close();
-			}
-		}
-	});
-
 	let availableColorsPromise = $state<Promise<string[]> | undefined>(undefined);
 
 	function loadColors() {
@@ -34,9 +23,9 @@
 </script>
 
 <dialog
+	{@attach modalDialog(() => opened)}
 	class="modal"
 	aria-labelledby={headingId}
-	bind:this={dialogEl}
 	onclose={() => (opened = false)}
 >
 	<div class="modal-box">

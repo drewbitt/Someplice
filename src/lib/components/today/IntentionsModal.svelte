@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { refreshAll } from '$app/navigation';
+	import { modalDialog } from '#lib/attachments/modal-dialog.js';
 	import type { Goal, Intention } from '#lib/orpc/types.js';
 	import { orpc } from '#lib/orpc/client.js';
 	import { todayPageErrorStore } from '#lib/stores/errors.svelte.js';
@@ -16,7 +17,6 @@
 		intention
 	}: { goals: Goal[]; opened: boolean; intention: Intention } = $props();
 
-	let dialog: HTMLDialogElement;
 	// Writable derived: follows the bound `opened` prop, but can be closed
 	// locally (e.g. while the append modal is open). A $state copy made at
 	// init never saw prop changes, so a reopened modal never showed.
@@ -24,17 +24,6 @@
 	let showAppendModal = $state(false);
 
 	let modalTitle = $derived(goalOrderNumberForId(intention.goalId, goals) + ') ' + intention.text);
-
-	$effect(() => {
-		if (dialog) {
-			if (intentionsModalOpened) {
-				dialog.showModal();
-				dialog.style.setProperty('--goal-color', goalColorForIntention(intention, goals));
-			} else {
-				dialog.close();
-			}
-		}
-	});
 
 	const restoreRowFocus = () =>
 		requestAnimationFrame(() => document.getElementById(`intention-text-${intention.id}`)?.focus());
@@ -59,7 +48,6 @@
 			try {
 				await orpc().intentions.delete(intention.id);
 				opened = false;
-				dialog?.close();
 				await refreshAll();
 			} catch (error) {
 				if (error instanceof Error) {
@@ -78,7 +66,6 @@
 				status
 			});
 			opened = false;
-			dialog?.close();
 			await refreshAll();
 		} catch (error) {
 			if (error instanceof Error) {
@@ -88,7 +75,12 @@
 	};
 </script>
 
-<dialog bind:this={dialog} class="modal" onclose={closeIntentionsModal}>
+<dialog
+	{@attach modalDialog(() => intentionsModalOpened)}
+	class="modal"
+	style="--goal-color: {goalColorForIntention(intention, goals)}"
+	onclose={closeIntentionsModal}
+>
 	<div class="modal-box border-t-4 border-t-(--goal-color)">
 		<h3 class="text-lg font-bold goal-text">{modalTitle}</h3>
 		<div class="py-4">

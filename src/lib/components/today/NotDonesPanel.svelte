@@ -7,6 +7,7 @@
 	import type { Goal } from '#lib/orpc/types.js';
 	import { goalColorForIntention, goalOrderNumberForId } from '#lib/utils/index.js';
 	import { groupNotDones, intentionMatchKey, type NotDoneGroup } from '#lib/utils/notDones.js';
+	import { modalDialog } from '#lib/attachments/modal-dialog.js';
 	import { notDoneSkips } from '#lib/stores/notDoneSkips.svelte.js';
 	import { tick, untrack } from 'svelte';
 	import { IsMounted } from 'runed';
@@ -38,11 +39,6 @@
 	let hidden = $state(untrack(() => initiallyCollapsed));
 	let confirmGroup = $state<NotDoneGroup | null>(null);
 	let strategy = $state('');
-	let dialog = $state<HTMLDialogElement>();
-
-	$effect(() => {
-		if (confirmGroup && dialog && !dialog.open) dialog.showModal();
-	});
 
 	const focusToggle = () => void tick().then(() => toggle?.focus({ preventScroll: true }));
 	const skip = (group: NotDoneGroup) => {
@@ -117,7 +113,6 @@
 	// Cancel must do nothing: previously it marked the group not_today, the
 	// opposite of what the button says.
 	const handleCancel = () => {
-		dialog?.close();
 		confirmGroup = null;
 		strategy = '';
 	};
@@ -125,7 +120,6 @@
 	const handleKeep = () => {
 		if (!confirmGroup) return;
 		importGroup(confirmGroup, strategy.trim());
-		dialog?.close();
 		confirmGroup = null;
 		strategy = '';
 	};
@@ -203,7 +197,7 @@
 {#if confirmGroup}
 	{@const group = confirmGroup}
 	<dialog
-		bind:this={dialog}
+		{@attach modalDialog(() => Boolean(confirmGroup), { restoreFocus: true })}
 		class="modal"
 		aria-labelledby="{panelId}-title"
 		aria-describedby="{panelId}-item"

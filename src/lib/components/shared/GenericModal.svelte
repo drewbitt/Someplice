@@ -1,4 +1,6 @@
 <script lang="ts">
+	import { modalDialog } from '#lib/attachments/modal-dialog.js';
+
 	let {
 		showModal = $bindable(),
 		onconfirm,
@@ -14,34 +16,13 @@
 		action: string;
 		actionButtonClass: string;
 	} = $props();
-
-	let dialog: HTMLDialogElement;
-	let returnFocus: HTMLElement | null = null;
-
-	$effect(() => {
-		if (dialog) {
-			if (showModal) {
-				returnFocus = document.activeElement as HTMLElement | null;
-				dialog.showModal();
-			} else {
-				dialog.close();
-			}
-		}
-	});
-
-	const restoreFocus = () => {
-		const el = returnFocus;
-		returnFocus = null;
-		if (el?.isConnected) requestAnimationFrame(() => el.focus());
-	};
 </script>
 
 <dialog
-	bind:this={dialog}
+	{@attach modalDialog(() => showModal, { restoreFocus: true })}
 	class="modal"
 	onclose={() => {
 		showModal = false;
-		restoreFocus();
 	}}
 >
 	<div class="modal-box">
@@ -52,7 +33,6 @@
 				class="btn btn-warning"
 				onclick={() => {
 					showModal = false;
-					restoreFocus();
 				}}
 			>
 				Cancel
@@ -62,7 +42,6 @@
 				onclick={() => {
 					if (!showModal) return;
 					showModal = false;
-					restoreFocus();
 					void onconfirm();
 				}}
 			>

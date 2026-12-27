@@ -1,4 +1,4 @@
-import { onMount, untrack } from 'svelte';
+import { createContext, onMount, untrack } from 'svelte';
 import {
 	createSessionId,
 	elapsedSeconds,
@@ -16,7 +16,12 @@ type Start = RouterInputs['focus']['start'];
 export type TimerSession = NonNullable<Activity['active']>;
 export type TimerMode = Exclude<Start['kind'], 'break'>;
 export type FocusTimerState = ReturnType<typeof createFocusTimer>;
-export const focusTimerContext = Symbol('focus timer');
+
+const [getFocusTimer, setFocusTimer, hasFocusTimer] = createContext<FocusTimerState>();
+export { getFocusTimer, setFocusTimer };
+export function getOptionalFocusTimer(): FocusTimerState | undefined {
+	return hasFocusTimer() ? getFocusTimer() : undefined;
+}
 
 export const timerSettings = [
 	{ key: 'workMinutes', label: 'Pomodoro minutes', max: MAX_FOCUS_MINUTES },

@@ -12,19 +12,19 @@
 	onMount(() => {
 		os = navigator.platform.includes('Mac') ? 'macos' : 'other';
 		mod = os === 'macos' ? '⌘' : 'ctrl';
-
-		const handler = (e: KeyboardEvent) => {
-			if ((e.metaKey || e.ctrlKey) && e.key === 'j') {
-				e.preventDefault();
-				toggleTheme();
-			}
-		};
-		document.addEventListener('keydown', handler);
-		return () => document.removeEventListener('keydown', handler);
 	});
+
+	function handleKeydown(e: KeyboardEvent) {
+		if ((e.metaKey || e.ctrlKey) && e.key === 'j') {
+			e.preventDefault();
+			toggleTheme();
+		}
+	}
 
 	let isDark = $derived(theme.current === 'dark');
 </script>
+
+<svelte:document onkeydown={handleKeydown} />
 
 <nav class="flex h-full w-full items-center justify-between px-5 max-[400px]:px-2">
 	<div class="flex items-center gap-6 max-[400px]:gap-1.5">
