@@ -24,6 +24,7 @@
 	let checkInDate = $state('');
 	let description = $state('');
 	let reflection = $state('');
+	let modalError = $state('');
 
 	$effect(() => {
 		if (dialog) {
@@ -32,6 +33,7 @@
 				checkInDate = priority?.checkInDate ?? '';
 				description = priority?.description ?? '';
 				reflection = '';
+				modalError = '';
 				if (!dialog.open) {
 					dialog.showModal();
 				}
@@ -45,13 +47,16 @@
 
 	const reportError = (error: unknown) => {
 		appLogger.error('Error saving priority', error);
+		const message = error instanceof Error ? error.message : 'Could not update priority.';
+		modalError = message;
 		if (error instanceof Error) {
-			onError?.(error.message);
+			onError?.(message);
 		}
 	};
 
 	const handleSave = async () => {
 		if (!text.trim()) return;
+		modalError = '';
 		try {
 			if (goal.id) {
 				await orpc().priorities.upsert({
@@ -71,6 +76,7 @@
 
 	const handleClear = async () => {
 		if (!goal.id) return;
+		modalError = '';
 		try {
 			await orpc().priorities.clear({ goalId: goal.id });
 			showModal = false;
@@ -83,6 +89,7 @@
 
 	const handleComplete = async () => {
 		if (!priority?.id) return;
+		modalError = '';
 		try {
 			await orpc().priorities.complete({
 				id: priority.id,
@@ -103,6 +110,11 @@
 			{goal.orderNumber}
 			{goal.title} — Top priority
 		</h3>
+		{#if modalError}
+			<div role="alert" class="mt-3 alert text-sm alert-error">
+				<span>{modalError}</span>
+			</div>
+		{/if}
 		<form
 			class="flex flex-col gap-3 py-4"
 			onsubmit={(event) => {
@@ -140,10 +152,10 @@
 		</form>
 		<div class="modal-action">
 			{#if priority?.id}
-				<button class="btn mr-auto btn-error" onclick={handleClear}>Clear</button>
-				<button class="btn btn-secondary" onclick={handleComplete}>Complete</button>
+				<button class="btn mr-auto btn-ghost text-error" onclick={handleClear}>Clear</button>
+				<button class="btn btn-soft" onclick={handleComplete}>Complete</button>
 			{/if}
-			<button class="btn" onclick={() => (showModal = false)}>Cancel</button>
+			<button class="btn btn-ghost" onclick={() => (showModal = false)}>Cancel</button>
 			<button class="btn btn-primary" disabled={!text.trim()} onclick={handleSave}>Save</button>
 		</div>
 	</div>

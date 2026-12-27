@@ -347,11 +347,11 @@
 						<ChevronDown class="size-4 group-open:rotate-180" aria-hidden="true" />
 					</summary>
 					<div
-						class="mt-2 min-[560px]:absolute min-[560px]:top-full min-[560px]:left-0 min-[560px]:z-20 min-[560px]:mt-1 min-[560px]:rounded-lg min-[560px]:bg-base-100 min-[560px]:shadow-lg"
+						class="mt-2 min-[560px]:absolute min-[560px]:top-full min-[560px]:left-0 min-[560px]:z-20 min-[560px]:mt-1 min-[560px]:rounded-lg min-[560px]:bg-base-100 min-[560px]:shadow-lg min-[560px]:ring-1 min-[560px]:ring-base-300"
 					>
 						<button
 							type="button"
-							class="btn min-h-11 w-full rounded-lg border-transparent btn-soft min-[560px]:w-fit"
+							class="btn min-h-11 w-full rounded-lg border-transparent btn-soft min-[560px]:w-fit min-[560px]:whitespace-nowrap"
 							disabled={pending}
 							onclick={() => timer.start('break', preferences.longBreakMinutes, null)}
 						>
