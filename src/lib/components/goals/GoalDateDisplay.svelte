@@ -1,13 +1,12 @@
 <script lang="ts">
-	import { lightenHSL } from '#lib/utils/index.js';
 	import type { Goal } from '#lib/orpc/types.js';
 
 	let { goal }: { goal: Goal & { startDate?: string | null; endDate?: string | null } } = $props();
 </script>
 
 <div
-	class="mx-5 flex items-center justify-between px-1 py-1"
-	style="background-color: {lightenHSL(goal.color, 0.4)}"
+	class="mx-5 flex items-center justify-between rounded-md goal-surface px-2 py-1 text-sm goal-tint-text"
+	style="--goal-color: {goal.color}"
 >
 	<span>
 		Start: {goal.startDate?.slice(0, 10) ?? ''}

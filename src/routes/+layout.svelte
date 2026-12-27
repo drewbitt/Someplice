@@ -8,6 +8,7 @@
 	import { onMount } from 'svelte';
 	import { page } from '$app/state';
 	import FocusTimer from '#lib/components/FocusTimer.svelte';
+	import ToastHost from '#lib/components/shared/ToastHost.svelte';
 	import { createFocusTimer, setFocusTimer } from '#lib/stores/focus-timer.svelte.js';
 
 	let { children, data } = $props();
@@ -109,4 +110,5 @@
 			{@render children()}
 		</div>
 	</main>
+	<ToastHost />
 </div>

@@ -136,10 +136,12 @@
 <fieldset disabled={saving} class="min-w-0" aria-label="Goals">
 	<div class="flex flex-wrap items-center gap-y-2">
 		<h1 class="text-3xl font-bold">Goals</h1>
-		<div class="indicator">
-			<span class={editButtonActive ? 'indicator-item badge translate-x-1/4 badge-secondary' : ''}
-			></span>
+		<div class="relative inline-flex items-center">
 			{#if editButtonActive}
+				<span
+					aria-hidden="true"
+					class="pointer-events-none absolute -top-1 right-0 z-10 badge badge-xs badge-secondary"
+				></span>
 				<button class="btn mx-2" disabled={saving} onclick={closeEditor}>Cancel</button>
 			{/if}
 			<button
@@ -154,9 +156,13 @@
 				{editButtonActive ? 'Save' : 'Edit'}
 			</button>
 		</div>
-		<div class="indicator">
-			<span class={dragDisabled ? '' : 'indicator-item badge translate-x-1/4 badge-secondary'}
-			></span>
+		<div class="relative inline-flex items-center">
+			{#if !dragDisabled}
+				<span
+					aria-hidden="true"
+					class="pointer-events-none absolute -top-1 right-0 z-10 badge badge-xs badge-secondary"
+				></span>
+			{/if}
 			<button
 				class="btn mx-2"
 				disabled={creatingGoal || editButtonActive || noGoals}

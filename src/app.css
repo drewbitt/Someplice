@@ -6,11 +6,22 @@
 		dark;
 	logs: false;
 	include:
-		properties, rootcolor, rootscrollgutter, rootscrolllock, scrollbar, svg, modal, badge, toast,
-		button, checkbox, indicator, alert, input, select, textarea, radius;
+		properties, rootcolor, rootscrollgutter, rootscrolllock, scrollbar, svg, modal, badge, button,
+		checkbox, alert, input, select, textarea, radius;
 }
 
 @custom-variant dark (&:where([data-theme='dark'], [data-theme='dark'] *));
+
+@utility surface-card {
+	border-radius: 0.75rem;
+	border: 1px solid color-mix(in oklab, var(--color-base-300) 70%, transparent);
+	background-color: var(--color-base-100);
+	padding: 1.25rem;
+
+	@media (width >= 40rem) {
+		padding: 1.5rem;
+	}
+}
 
 @utility goal-text {
 	color: var(--goal-color);
@@ -18,6 +29,18 @@
 	@variant dark {
 		color: oklch(from var(--goal-color) max(l, 0.7) c h);
 	}
+}
+
+@utility goal-tint-text {
+	color: color-mix(in oklab, var(--goal-color) 70%, var(--color-base-content));
+}
+
+@utility goal-surface {
+	background-color: color-mix(in oklab, var(--goal-color) 14%, var(--color-base-100));
+}
+
+@utility goal-surface-soft {
+	background-color: color-mix(in oklab, var(--goal-color) 24%, var(--color-base-100));
 }
 
 @layer base {
