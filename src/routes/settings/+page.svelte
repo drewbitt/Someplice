@@ -80,7 +80,7 @@
 					</form>
 				{/if}
 				<form method="POST" action="/auth/logout">
-					<button type="submit" class="btn btn-outline btn-sm">Sign out</button>
+					<button type="submit" class="btn btn-soft btn-sm">Sign out</button>
 				</form>
 			</div>
 		{/if}
@@ -98,180 +98,177 @@
 		</div>
 	{/if}
 
-	<section class="card border border-base-300 bg-base-100 shadow-sm">
-		<div class="card-body gap-3">
-			<h2 id="timezone-heading" class="card-title text-lg">Timezone</h2>
-			<p id="timezone-help" class="text-xs text-base-content/70">
-				Controls day boundaries for Today, nightly outcome rollovers, and API queries.
-			</p>
-			<form
-				method="POST"
-				action="?/setTimeZone"
-				aria-labelledby="timezone-heading"
-				use:enhance={() => {
-					savingTimeZone = true;
-					return async ({ update }) => {
-						try {
-							await update({ reset: false });
-						} finally {
-							savingTimeZone = false;
-						}
-					};
-				}}
-				class="flex flex-col gap-2"
-			>
-				<label for="timezone-input" class="text-sm font-medium">IANA Timezone</label>
-				<div class="flex flex-wrap gap-2">
-					<input
-						id="timezone-input"
-						type="text"
-						name="timeZone"
-						list="iana-timezones"
-						bind:value={timeZoneInput}
-						aria-describedby="timezone-help"
-						autocorrect="off"
-						autocapitalize="none"
-						spellcheck="false"
-						enterkeyhint="done"
-						class="input flex-1"
-						required
-					/>
-					<datalist id="iana-timezones">
-						{#each supportedTimeZones as zone (zone)}
-							<option value={zone}></option>
-						{/each}
-					</datalist>
-					<button type="submit" class="btn btn-primary" disabled={savingTimeZone}>
-						{savingTimeZone ? 'Saving…' : 'Save timezone'}
+	<section class="flex flex-col gap-3 rounded-xl border border-base-300/70 bg-base-100 p-5 sm:p-6">
+		<h2 id="timezone-heading" class="text-lg font-semibold">Timezone</h2>
+		<p id="timezone-help" class="text-xs text-base-content/70">
+			Controls day boundaries for Today, nightly outcome rollovers, and API queries.
+		</p>
+		<form
+			method="POST"
+			action="?/setTimeZone"
+			aria-labelledby="timezone-heading"
+			use:enhance={() => {
+				savingTimeZone = true;
+				return async ({ update }) => {
+					try {
+						await update({ reset: false });
+					} finally {
+						savingTimeZone = false;
+					}
+				};
+			}}
+			class="flex flex-col gap-2"
+		>
+			<label for="timezone-input" class="text-sm font-medium">IANA Timezone</label>
+			<div class="flex flex-wrap gap-2">
+				<input
+					id="timezone-input"
+					type="text"
+					name="timeZone"
+					list="iana-timezones"
+					bind:value={timeZoneInput}
+					aria-describedby="timezone-help"
+					autocorrect="off"
+					autocapitalize="none"
+					spellcheck="false"
+					enterkeyhint="done"
+					class="input flex-1"
+					required
+				/>
+				<datalist id="iana-timezones">
+					{#each supportedTimeZones as zone (zone)}
+						<option value={zone}></option>
+					{/each}
+				</datalist>
+				<button type="submit" class="btn btn-primary" disabled={savingTimeZone}>
+					{savingTimeZone ? 'Saving…' : 'Save timezone'}
+				</button>
+			</div>
+			{#if browserTimeZone && browserTimeZone !== timeZoneInput}
+				<div>
+					<button
+						type="button"
+						class="btn btn-ghost btn-xs"
+						onclick={() => {
+							if (browserTimeZone) timeZoneInput = browserTimeZone;
+						}}
+					>
+						Use browser timezone ({browserTimeZone})
 					</button>
 				</div>
-				{#if browserTimeZone && browserTimeZone !== timeZoneInput}
-					<div>
-						<button
-							type="button"
-							class="btn btn-ghost btn-xs"
-							onclick={() => {
-								if (browserTimeZone) timeZoneInput = browserTimeZone;
-							}}
-						>
-							Use browser timezone ({browserTimeZone})
-						</button>
-					</div>
-				{/if}
-			</form>
-			{#if form?.savedTimeZone}
-				<p role="status" class="text-xs text-success">
-					Timezone updated to <span class="font-mono">{form.savedTimeZone}</span>.
-				</p>
 			{/if}
-		</div>
+		</form>
+		{#if form?.savedTimeZone}
+			<p role="status" class="text-xs text-success">
+				Timezone updated to <span class="font-mono">{form.savedTimeZone}</span>.
+			</p>
+		{/if}
 	</section>
 
-	<section class="card border border-base-300 bg-base-100 shadow-sm">
-		<div class="card-body gap-4">
-			<div class="flex items-center justify-between gap-2">
-				<h2 id="tokens-heading" class="card-title text-lg">API Tokens</h2>
-				<div class="flex items-center gap-3 text-xs">
-					<a href="/api/v1/docs" target="_blank" rel="noopener" class="link link-primary">
-						API Docs
-					</a>
-					<a href="/api/v1/openapi.json" target="_blank" rel="noopener" class="link link-primary">
-						OpenAPI 3.1
-					</a>
-				</div>
+	<section class="flex flex-col gap-4 rounded-xl border border-base-300/70 bg-base-100 p-5 sm:p-6">
+		<div class="flex items-center justify-between gap-2">
+			<h2 id="tokens-heading" class="text-lg font-semibold">API Tokens</h2>
+			<div class="flex items-center gap-3 text-xs">
+				<a href="/api/v1/docs" target="_blank" rel="noopener" class="link link-primary">
+					API Docs
+				</a>
+				<a href="/api/v1/openapi.json" target="_blank" rel="noopener" class="link link-primary">
+					OpenAPI 3.1
+				</a>
 			</div>
+		</div>
 
-			{#if form?.createdToken}
-				<div role="status" class="alert flex flex-col items-start gap-2 text-sm alert-success">
-					<span>Copy this token now — it will not be shown again:</span>
-					<div class="flex w-full items-center gap-2">
-						<code
-							class="flex-1 overflow-x-auto rounded bg-base-100 px-2 py-1 text-xs text-base-content select-all"
-						>
-							{form.createdToken.token}
-						</code>
-						<button
-							type="button"
-							class="btn btn-xs"
-							onclick={() => copyToken(form.createdToken.token)}
-						>
-							{copyState === 'copied' ? 'Copied' : copyState === 'failed' ? 'Copy failed' : 'Copy'}
-						</button>
-					</div>
-				</div>
-			{/if}
-
-			<form
-				method="POST"
-				action="?/createToken"
-				aria-labelledby="tokens-heading"
-				use:enhance={() => {
-					creatingToken = true;
-					return async ({ result, update }) => {
-						try {
-							await update();
-							if (result.type === 'success') {
-								selectedScopes = ['today:read'];
-							}
-						} finally {
-							creatingToken = false;
-						}
-					};
-				}}
-				class="flex flex-col gap-3"
-			>
-				<div class="flex flex-wrap gap-3">
-					<div class="flex min-w-48 flex-1 flex-col gap-1">
-						<label for="token-name-input" class="text-sm font-medium">Token name</label>
-						<input
-							id="token-name-input"
-							type="text"
-							name="name"
-							placeholder="e.g. Raycast, Status Bar, Cron Script"
-							enterkeyhint="done"
-							class="input w-full"
-							required
-							maxlength="80"
-						/>
-					</div>
-					<div class="flex flex-col gap-1">
-						<label for="token-expiry-select" class="text-sm font-medium">Expiration</label>
-						<select id="token-expiry-select" name="expiresInDays" class="select">
-							<option value="">Never</option>
-							<option value="30">30 days</option>
-							<option value="90">90 days</option>
-							<option value="365">1 year</option>
-						</select>
-					</div>
-				</div>
-				<fieldset class="flex flex-wrap gap-2">
-					<legend class="mb-1 text-xs font-semibold text-base-content/70">Scopes</legend>
-					{#each data.availableScopes as scope (scope)}
-						<label class="label cursor-pointer gap-1.5 px-2 py-1">
-							<input
-								type="checkbox"
-								name="scopes"
-								value={scope}
-								bind:group={selectedScopes}
-								class="checkbox checkbox-xs"
-							/>
-							<span class="label-text font-mono text-xs">{scope}</span>
-						</label>
-					{/each}
-				</fieldset>
-				<div>
-					<button type="submit" class="btn btn-primary btn-sm" disabled={creatingToken}>
-						{creatingToken ? 'Creating…' : 'Create token'}
+		{#if form?.createdToken}
+			<div role="status" class="alert flex flex-col items-start gap-2 text-sm alert-success">
+				<span>Copy this token now — it will not be shown again:</span>
+				<div class="flex w-full items-center gap-2">
+					<code
+						class="flex-1 overflow-x-auto rounded bg-base-100 px-2 py-1 text-xs text-base-content select-all"
+					>
+						{form.createdToken.token}
+					</code>
+					<button
+						type="button"
+						class="btn btn-xs"
+						onclick={() => copyToken(form.createdToken.token)}
+					>
+						{copyState === 'copied' ? 'Copied' : copyState === 'failed' ? 'Copy failed' : 'Copy'}
 					</button>
 				</div>
-			</form>
+			</div>
+		{/if}
 
-			<div class="divider my-1"></div>
+		<form
+			method="POST"
+			action="?/createToken"
+			aria-labelledby="tokens-heading"
+			use:enhance={() => {
+				creatingToken = true;
+				return async ({ result, update }) => {
+					try {
+						await update();
+						if (result.type === 'success') {
+							selectedScopes = ['today:read'];
+						}
+					} finally {
+						creatingToken = false;
+					}
+				};
+			}}
+			class="flex flex-col gap-3"
+		>
+			<div class="flex flex-wrap gap-3">
+				<div class="flex min-w-48 flex-1 flex-col gap-1">
+					<label for="token-name-input" class="text-sm font-medium">Token name</label>
+					<input
+						id="token-name-input"
+						type="text"
+						name="name"
+						placeholder="e.g. Raycast, Status Bar, Cron Script"
+						enterkeyhint="done"
+						class="input w-full"
+						required
+						maxlength="80"
+					/>
+				</div>
+				<div class="flex flex-col gap-1">
+					<label for="token-expiry-select" class="text-sm font-medium">Expiration</label>
+					<select id="token-expiry-select" name="expiresInDays" class="select">
+						<option value="">Never</option>
+						<option value="30">30 days</option>
+						<option value="90">90 days</option>
+						<option value="365">1 year</option>
+					</select>
+				</div>
+			</div>
+			<fieldset class="flex flex-wrap gap-2">
+				<legend class="mb-1 text-xs font-semibold text-base-content/70">Scopes</legend>
+				{#each data.availableScopes as scope (scope)}
+					<label class="label cursor-pointer gap-1.5 px-2 py-1">
+						<input
+							type="checkbox"
+							name="scopes"
+							value={scope}
+							bind:group={selectedScopes}
+							class="checkbox checkbox-xs"
+						/>
+						<span class="label-text font-mono text-xs">{scope}</span>
+					</label>
+				{/each}
+			</fieldset>
+			<div>
+				<button type="submit" class="btn btn-primary btn-sm" disabled={creatingToken}>
+					{creatingToken ? 'Creating…' : 'Create token'}
+				</button>
+			</div>
+		</form>
+
+		<div class="border-t border-base-300/70 pt-4">
 			{#if data.tokens.length > 0}
 				<ul class="flex flex-col gap-2">
 					{#each data.tokens as token (token.id)}
 						<li
-							class="flex flex-wrap items-center justify-between gap-2 rounded border border-base-300 px-3 py-2 text-sm"
+							class="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-base-200/50 px-3.5 py-2.5 text-sm"
 						>
 							<div class="flex flex-col gap-0.5">
 								<div class="font-medium">
@@ -303,4 +300,8 @@
 			{/if}
 		</div>
 	</section>
+
+	<p class="pt-1 text-center font-mono text-xs text-base-content/40">
+		Someplice v{data.appVersion}
+	</p>
 </div>

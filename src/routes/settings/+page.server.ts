@@ -9,6 +9,7 @@ import {
 	type ApiScope
 } from '#lib/server/auth/api-token.js';
 import { invalidateOtherUserSessions } from '#lib/server/auth/session.js';
+import pkg from '../../../package.json' with { type: 'json' };
 import type { Actions, PageServerLoad } from './$types';
 
 export const load: PageServerLoad = async ({ locals }) => {
@@ -37,7 +38,8 @@ export const load: PageServerLoad = async ({ locals }) => {
 		timeZone,
 		tokens,
 		otherSessionCount,
-		availableScopes: [...API_SCOPES]
+		availableScopes: [...API_SCOPES],
+		appVersion: pkg.version
 	};
 };
 
