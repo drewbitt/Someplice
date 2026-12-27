@@ -247,6 +247,28 @@ describe('checkMissingOutcomes', () => {
 		expect(outcomes[0].date).toBe('2023-07-02');
 	});
 
+	it('defers outcome backfill until the configured dayStartHour', async () => {
+		const goalId = await insertGoal(db);
+		await db
+			.insertInto('user_settings')
+			.values([
+				{ userId: DEFAULT_USER_ID, key: 'timezone', value: 'UTC' },
+				{ userId: DEFAULT_USER_ID, key: 'dayStartHour', value: '5' }
+			])
+			.execute();
+		await insertIntention(db, goalId, '2026-07-02T22:00:00.000Z', 1);
+
+		// At 03:00 UTC on July 3, logical day is still July 2 -> no outcome backfilled yet.
+		await checkMissingOutcomes(new Date('2026-07-03T03:00:00.000Z'));
+		expect(await db.selectFrom('outcomes').selectAll().execute()).toHaveLength(0);
+
+		// At 05:00 UTC on July 3, logical day rolls over to July 3 -> July 2 gets backfilled.
+		await checkMissingOutcomes(new Date('2026-07-03T05:00:00.000Z'));
+		const outcomes = await db.selectFrom('outcomes').selectAll().execute();
+		expect(outcomes).toHaveLength(1);
+		expect(outcomes[0].date).toBe('2026-07-02');
+	});
+
 	it('does nothing when there are no intentions', async () => {
 		await checkMissingOutcomes();
 		expect(await db.selectFrom('outcomes').selectAll().execute()).toHaveLength(0);

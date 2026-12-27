@@ -77,4 +77,16 @@ describe('settings', () => {
 			delete process.env.SOMEPLICE_TIMEZONE;
 		}
 	});
+
+	it('getDayStartHour defaults to 0 and setDayStartHour validates 0..11', async () => {
+		expect(await caller.settings.getDayStartHour()).toBe(0);
+		await expect(caller.settings.setDayStartHour({ dayStartHour: -1 })).rejects.toMatchObject({
+			code: 'BAD_REQUEST'
+		});
+		await expect(caller.settings.setDayStartHour({ dayStartHour: 12 })).rejects.toMatchObject({
+			code: 'BAD_REQUEST'
+		});
+		expect(await caller.settings.setDayStartHour({ dayStartHour: 5 })).toBe(5);
+		expect(await caller.settings.getDayStartHour()).toBe(5);
+	});
 });

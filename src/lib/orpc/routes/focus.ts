@@ -3,7 +3,7 @@ import { sql, type Kysely } from 'kysely';
 import { z } from 'zod';
 import { getDb } from '#lib/db/db.js';
 import {
-	getConfiguredTimeZone,
+	getConfiguredDayKey,
 	getUserSetting,
 	isUniqueViolation,
 	setUserSetting
@@ -16,7 +16,6 @@ import {
 	MAX_POMODOROS_PER_LONG_BREAK,
 	type FocusCredits
 } from '#lib/focus.js';
-import { dateKeyInZone } from '#lib/utils/index.js';
 import type { DB } from '#lib/types/data.js';
 import type { UserId } from '#lib/types/auth.js';
 import { authed } from '../base.js';
@@ -116,7 +115,7 @@ async function timerActivity(db: Kysely<DB>, userId: UserId, now: number) {
 
 async function snapshot(db: Kysely<DB>, userId: UserId, now: number) {
 	const active = await reconcileFocusSession(db, userId, now);
-	const day = dateKeyInZone(await getConfiguredTimeZone(db, userId), new Date(now));
+	const day = await getConfiguredDayKey(db, userId, new Date(now));
 	const { start, end } = dayRange(day);
 	const [latest, recent, recordedWork, dayIntentions, preferences] = await Promise.all([
 		db
@@ -238,7 +237,7 @@ export const focus = {
 						.executeTakeFirst();
 					if (existing) return snapshot(db, userId, now);
 					if (active) throw conflict();
-					const day = dateKeyInZone(await getConfiguredTimeZone(db, userId), new Date(now));
+					const day = await getConfiguredDayKey(db, userId, new Date(now));
 					const { start, end } = dayRange(day);
 					let intentionText: string | null = null;
 					if (input.kind !== 'break' && input.intentionId !== null) {

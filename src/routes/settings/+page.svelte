@@ -5,12 +5,18 @@
 	let { data, form } = $props();
 
 	let timeZoneInput = $state('');
+	let dayStartHourInput = $state('0');
 	let browserTimeZone = $state<string | null>(null);
 	let savingTimeZone = $state(false);
 	let creatingToken = $state(false);
 	let selectedScopes = $state<string[]>(['today:read']);
 	let copyState = $state<'idle' | 'copied' | 'failed'>('idle');
 	let copyTimer: ReturnType<typeof setTimeout> | undefined;
+
+	const dayStartHourOptions = Array.from({ length: 12 }, (_, hour) => ({
+		value: String(hour),
+		label: hour === 0 ? '12:00 AM (Midnight)' : `${hour}:00 AM`
+	}));
 
 	const supportedTimeZones: readonly string[] =
 		typeof Intl !== 'undefined' && typeof Intl.supportedValuesOf === 'function'
@@ -19,6 +25,7 @@
 
 	$effect(() => {
 		timeZoneInput = data.timeZone;
+		dayStartHourInput = String(data.dayStartHour);
 	});
 
 	$effect(() => {
@@ -99,9 +106,10 @@
 	{/if}
 
 	<section class="flex flex-col gap-3 rounded-xl border border-base-300/70 bg-base-100 p-5 sm:p-6">
-		<h2 id="timezone-heading" class="text-lg font-semibold">Timezone</h2>
+		<h2 id="timezone-heading" class="text-lg font-semibold">Timezone &amp; Day Rollover</h2>
 		<p id="timezone-help" class="text-xs text-base-content/70">
-			Controls day boundaries for Today, nightly outcome rollovers, and API queries.
+			Controls day boundaries for Today, nightly outcome rollovers, and API queries. Hours before
+			the rollover time still count as the previous day.
 		</p>
 		<form
 			method="POST"
@@ -117,31 +125,47 @@
 					}
 				};
 			}}
-			class="flex flex-col gap-2"
+			class="flex flex-col gap-3"
 		>
-			<label for="timezone-input" class="text-sm font-medium">IANA Timezone</label>
-			<div class="flex flex-wrap gap-2">
-				<input
-					id="timezone-input"
-					type="text"
-					name="timeZone"
-					list="iana-timezones"
-					bind:value={timeZoneInput}
-					aria-describedby="timezone-help"
-					autocorrect="off"
-					autocapitalize="none"
-					spellcheck="false"
-					enterkeyhint="done"
-					class="input flex-1"
-					required
-				/>
-				<datalist id="iana-timezones">
-					{#each supportedTimeZones as zone (zone)}
-						<option value={zone}></option>
-					{/each}
-				</datalist>
+			<div class="flex flex-wrap items-end gap-3">
+				<div class="flex min-w-48 flex-1 flex-col gap-1">
+					<label for="timezone-input" class="text-sm font-medium">IANA Timezone</label>
+					<input
+						id="timezone-input"
+						type="text"
+						name="timeZone"
+						list="iana-timezones"
+						bind:value={timeZoneInput}
+						aria-describedby="timezone-help"
+						autocorrect="off"
+						autocapitalize="none"
+						spellcheck="false"
+						enterkeyhint="done"
+						class="input w-full"
+						required
+					/>
+					<datalist id="iana-timezones">
+						{#each supportedTimeZones as zone (zone)}
+							<option value={zone}></option>
+						{/each}
+					</datalist>
+				</div>
+				<div class="flex flex-col gap-1">
+					<label for="day-start-select" class="text-sm font-medium">Day starts at</label>
+					<select
+						id="day-start-select"
+						name="dayStartHour"
+						bind:value={dayStartHourInput}
+						aria-describedby="timezone-help"
+						class="select"
+					>
+						{#each dayStartHourOptions as opt (opt.value)}
+							<option value={opt.value}>{opt.label}</option>
+						{/each}
+					</select>
+				</div>
 				<button type="submit" class="btn btn-primary" disabled={savingTimeZone}>
-					{savingTimeZone ? 'Saving…' : 'Save timezone'}
+					{savingTimeZone ? 'Saving…' : 'Save'}
 				</button>
 			</div>
 			{#if browserTimeZone && browserTimeZone !== timeZoneInput}
@@ -160,7 +184,8 @@
 		</form>
 		{#if form?.savedTimeZone}
 			<p role="status" class="text-xs text-success">
-				Timezone updated to <span class="font-mono">{form.savedTimeZone}</span>.
+				Saved <span class="font-mono">{form.savedTimeZone}</span> · day starts at
+				{dayStartHourOptions[form.savedDayStartHour ?? 0]?.label}.
 			</p>
 		{/if}
 	</section>

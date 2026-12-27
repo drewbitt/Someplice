@@ -2,7 +2,7 @@ import { sql, type Kysely } from 'kysely';
 import type { DB } from '../types/data';
 import { DEFAULT_USER_ID, type UserId } from '../types/auth';
 import { getDb } from './db';
-import { wallClockInZone } from '../utils';
+import { dateKeyInZone, wallClockInZone } from '../utils';
 import { dbLogger } from '../utils/logger';
 
 /**
@@ -144,24 +144,64 @@ export function defaultTimeZone(): string {
 	return 'UTC';
 }
 
-export async function resolveTimeZone(db: Kysely<DB> = getDb(), userId: UserId = DEFAULT_USER_ID) {
-	const stored = await getUserSetting(db, userId, 'timezone');
-	if (stored !== null) {
-		if (isValidTimeZone(stored)) return { timeZone: stored, needsBrowserTimeZone: false };
-		dbLogger.error(`user_settings.timezone holds an invalid IANA zone: ${stored}; using UTC`);
-		return { timeZone: 'UTC', needsBrowserTimeZone: false };
+export const MAX_DAY_START_HOUR = 11;
+
+export const isValidDayStartHour = (hour: number): boolean =>
+	Number.isInteger(hour) && hour >= 0 && hour <= MAX_DAY_START_HOUR;
+
+export const parseDayStartHour = (raw: string | null | undefined): number => {
+	if (raw == null || raw.trim() === '') return 0;
+	const parsed = Number(raw);
+	if (isValidDayStartHour(parsed)) return parsed;
+	dbLogger.error(`user_settings.dayStartHour holds an invalid hour: ${raw}; using 0`);
+	return 0;
+};
+
+export async function resolveDaySettings(
+	db: Kysely<DB> = getDb(),
+	userId: UserId = DEFAULT_USER_ID
+): Promise<{ timeZone: string; dayStartHour: number; needsBrowserTimeZone: boolean }> {
+	const rows = await db
+		.selectFrom('user_settings')
+		.select(['key', 'value'])
+		.where('userId', '=', userId)
+		.where('key', 'in', ['timezone', 'dayStartHour'])
+		.execute();
+	const storedTz = rows.find((r) => r.key === 'timezone')?.value ?? null;
+	const dayStartHour = parseDayStartHour(rows.find((r) => r.key === 'dayStartHour')?.value);
+
+	if (storedTz !== null) {
+		if (isValidTimeZone(storedTz)) {
+			return { timeZone: storedTz, dayStartHour, needsBrowserTimeZone: false };
+		}
+		dbLogger.error(`user_settings.timezone holds an invalid IANA zone: ${storedTz}; using UTC`);
+		return { timeZone: 'UTC', dayStartHour, needsBrowserTimeZone: false };
 	}
 	const envZone = process.env.SOMEPLICE_TIMEZONE;
 	if (envZone && isValidTimeZone(envZone)) {
-		return { timeZone: envZone, needsBrowserTimeZone: false };
+		return { timeZone: envZone, dayStartHour, needsBrowserTimeZone: false };
 	}
-	return { timeZone: defaultTimeZone(), needsBrowserTimeZone: true };
+	return { timeZone: defaultTimeZone(), dayStartHour, needsBrowserTimeZone: true };
+}
+
+export async function resolveTimeZone(db: Kysely<DB> = getDb(), userId: UserId = DEFAULT_USER_ID) {
+	const { timeZone, needsBrowserTimeZone } = await resolveDaySettings(db, userId);
+	return { timeZone, needsBrowserTimeZone };
 }
 
 export const getConfiguredTimeZone = async (
 	db: Kysely<DB> = getDb(),
 	userId: UserId = DEFAULT_USER_ID
-): Promise<string> => (await resolveTimeZone(db, userId)).timeZone;
+): Promise<string> => (await resolveDaySettings(db, userId)).timeZone;
+
+export const getConfiguredDayKey = async (
+	db: Kysely<DB> = getDb(),
+	userId: UserId = DEFAULT_USER_ID,
+	instant: Date = new Date()
+): Promise<string> => {
+	const { timeZone, dayStartHour } = await resolveDaySettings(db, userId);
+	return dateKeyInZone(timeZone, instant, dayStartHour);
+};
 
 /** node:sqlite throws plain Errors for constraint violations — detect unique/PK kinds. */
 export const isUniqueViolation = (error: unknown): boolean => {
@@ -175,8 +215,11 @@ export const isUniqueViolation = (error: unknown): boolean => {
 	);
 };
 
-/** Wall-clock "now" in the user's configured zone (fake-Z Date convention). */
+/** Wall-clock "now" in the user's configured zone & dayStartHour (fake-Z Date convention). */
 export const configuredZoneNow = async (
 	db: Kysely<DB> = getDb(),
 	userId: UserId = DEFAULT_USER_ID
-): Promise<Date> => wallClockInZone(await getConfiguredTimeZone(db, userId));
+): Promise<Date> => {
+	const { timeZone, dayStartHour } = await resolveDaySettings(db, userId);
+	return wallClockInZone(timeZone, new Date(), dayStartHour);
+};

@@ -4,13 +4,20 @@ import { z } from 'zod';
 import { getDb } from '#lib/db/db.js';
 import {
 	getConfiguredTimeZone,
+	isValidDayStartHour,
 	isValidTimeZone,
+	MAX_DAY_START_HOUR,
+	resolveDaySettings,
 	setUserSetting,
 	setUserSettingIfAbsent
 } from '#lib/db/queries.js';
 
 const TimeZoneSchema = z.object({
 	timeZone: z.string()
+});
+
+const DayStartHourSchema = z.object({
+	dayStartHour: z.number().int().min(0).max(MAX_DAY_START_HOUR)
 });
 
 export const settings = {
@@ -50,5 +57,19 @@ export const settings = {
 			await setUserSettingIfAbsent(db, context.user.id, 'timezone', input.timeZone);
 		}
 		return getConfiguredTimeZone(db, context.user.id);
+	}),
+	/** Hour of day (0–11) at which a new logical day begins in the user's timezone. */
+	getDayStartHour: authed.route({ method: 'GET' }).handler(async ({ context }) => {
+		return (await resolveDaySettings(getDb(), context.user.id)).dayStartHour;
+	}),
+	/** Set the user's day rollover hour (0 = midnight, 5 = 5:00 AM, etc.). */
+	setDayStartHour: authed.input(DayStartHourSchema).handler(async ({ context, input }) => {
+		if (!isValidDayStartHour(input.dayStartHour)) {
+			throw new ORPCError('BAD_REQUEST', {
+				message: `Day start hour must be an integer between 0 and ${MAX_DAY_START_HOUR}`
+			});
+		}
+		await setUserSetting(getDb(), context.user.id, 'dayStartHour', String(input.dayStartHour));
+		return input.dayStartHour;
 	})
 };

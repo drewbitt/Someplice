@@ -12,7 +12,7 @@
 		goalsForJourneyDay,
 		wallClockInZone
 	} from '#lib/utils/index.js';
-	import { appTimeZone } from '#lib/stores/timezone.svelte.js';
+	import { appDayStartHour, appTimeZone } from '#lib/stores/timezone.svelte.js';
 	import CircleX from 'virtual:icons/lucide/x-circle';
 	import type { PageServerData } from './$types';
 	import { todaysIntentions } from '#lib/stores/todaysIntentions.js';
@@ -36,7 +36,11 @@
 	let parsedDraft = $derived.by(() => {
 		const rows: Intentions[] = [];
 		let valid = true;
-		const date = wallClockInZone(appTimeZone.current).toISOString();
+		const date = wallClockInZone(
+			appTimeZone.current,
+			new Date(),
+			appDayStartHour.current
+		).toISOString();
 		const maxOrder = Math.max(0, ...data.intentions.map(({ orderNumber }) => orderNumber));
 		for (const [index, line] of draft.split('\n').entries()) {
 			if (!line.trim()) continue;
@@ -67,7 +71,7 @@
 		let day = data.today;
 		let refreshing = false;
 		const checkDay = async (force = false) => {
-			const current = dateKeyInZone(appTimeZone.current);
+			const current = dateKeyInZone(appTimeZone.current, new Date(), appDayStartHour.current);
 			if (!refreshing && (force || current !== day)) {
 				refreshing = true;
 				try {

@@ -1,8 +1,9 @@
 import { Cron, scheduledJobs } from 'croner';
 import { sql } from 'kysely';
 import { getDb } from './db';
-import { defaultTimeZone, isValidTimeZone } from './queries';
+import { defaultTimeZone, isValidTimeZone, parseDayStartHour } from './queries';
 import { pruneExpiredSessions } from '../server/auth/session';
+import { dateKeyInZone } from '../utils';
 import { cronLogger } from '../utils/logger';
 
 const jobName = 'outcomeCron';
@@ -46,22 +47,28 @@ export async function checkMissingOutcomes(now: Date = new Date()) {
 		return;
 	}
 
-	// Batch-load all user timezone overrides in one query instead of per-user lookups.
-	const tzRows = await db
+	// Batch-load all user timezone and dayStartHour overrides in one query.
+	const settingRows = await db
 		.selectFrom('user_settings')
-		.select(['userId', 'value'])
-		.where('key', '=', 'timezone')
+		.select(['userId', 'key', 'value'])
+		.where('key', 'in', ['timezone', 'dayStartHour'])
 		.execute();
-	const tzByUser = new Map(tzRows.map((row) => [row.userId, row.value]));
+	const tzByUser = new Map<string, string>();
+	const dayStartByUser = new Map<string, number>();
+	for (const row of settingRows) {
+		if (row.key === 'timezone') tzByUser.set(row.userId, row.value);
+		else if (row.key === 'dayStartHour')
+			dayStartByUser.set(row.userId, parseDayStartHour(row.value));
+	}
 	const fallbackZone = defaultTimeZone();
-	const instant = Temporal.Instant.fromEpochMilliseconds(now.getTime());
 
 	let totalLinks = 0n;
 	for (const { userId } of userRows) {
-		// Backfill only past days in this user's timezone; a stale link to another day does not count.
+		// Backfill only past days in this user's timezone + dayStartHour; a stale link to another day does not count.
 		const stored = tzByUser.get(userId);
 		const zone = stored && isValidTimeZone(stored) ? stored : fallbackZone;
-		const today = instant.toZonedDateTimeISO(zone).toPlainDate().toString();
+		const dayStartHour = dayStartByUser.get(userId) ?? 0;
+		const today = dateKeyInZone(zone, now, dayStartHour);
 		await db.transaction().execute(async (trx) => {
 			const day = sql<string>`DATE("intentions"."date")`;
 			await trx
