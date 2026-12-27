@@ -13,9 +13,10 @@ async function createGoal(page: Page, title = 'Read') {
 	await expect(page.locator('.goal-box-title').last()).toHaveText(title);
 }
 
-test('index page has expected h1', async ({ page }) => {
+test('index page redirects to Today', async ({ page }) => {
 	await page.goto('/');
-	await expect(page.getByRole('heading', { name: 'Someplice', level: 1 })).toBeVisible();
+	await expect(page).toHaveURL(/\/today$/);
+	await expect(page.locator('header a[href="/today"]')).toHaveAttribute('aria-current', 'page');
 });
 
 test('Today page shows text when no goals are set', async ({ page }) => {
