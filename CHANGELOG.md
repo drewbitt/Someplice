@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.5.1](https://github.com/drewbitt/Someplice/compare/v0.5.0...v0.5.1) (2026-12-27)
+
+
+### Bug Fixes
+
+* **ui:** fix dark-mode priority pill borders, mobile focus bar wrap, and settings form cleanup ([#334](https://github.com/drewbitt/Someplice/issues/334)) ([c0c93f8](https://github.com/drewbitt/Someplice/commit/c0c93f88e81384b431f5594d593ccf760eb1386c))
+* **ui:** polish forms, theme tooltip, priority modal, journey outcomes, and break popover ([#332](https://github.com/drewbitt/Someplice/issues/332)) ([ade12fb](https://github.com/drewbitt/Someplice/commit/ade12fb6fd98e16c46145d8290e4908f18dfe1e7))
+
 ## [0.5.0](https://github.com/drewbitt/Someplice/compare/v0.4.5...v0.5.0) (2026-12-27)
 
 
