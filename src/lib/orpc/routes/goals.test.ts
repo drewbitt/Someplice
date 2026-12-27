@@ -7,6 +7,7 @@ import type { Kysely } from 'kysely';
 import { afterEach, beforeEach, describe, expect, it } from 'vite-plus/test';
 import type { Goal } from '../types';
 import { createServerClient } from '../router.js';
+import { getGoalsForDates } from './goals.js';
 
 interface GoalResult {
 	id: number | null;
@@ -106,7 +107,9 @@ describe('goals', () => {
 			expect(await caller.goals.listGoalsOnDate({ active: 0, date })).toMatchObject([
 				{ id, orderNumber: 2 }
 			]);
-			expect(await caller.goals.listGoalsSortedByDate(0)).toMatchObject([{ id, date: restoredAt }]);
+			expect(await caller.goals.listGoalsSortedByDate(0)).toMatchObject([
+				{ id, date: restoredAt, startDate: restoredAt, endDate: '2026-11-01T01:55:00.000Z' }
+			]);
 		}
 	);
 
@@ -648,5 +651,39 @@ describe('goals', () => {
 			error = e;
 		}
 		expect(error).toBeDefined();
+	});
+
+	it('getGoalsForDates resolves start, reorder, and archive transitions across multiple days', async () => {
+		const { id: id1 } = await caller.goals.add({ ...TEST_GOAL, title: 'Alpha' });
+		const { id: id2 } = await caller.goals.add({ ...TEST_GOAL, title: 'Beta' });
+		await db.deleteFrom('goal_logs').execute();
+		await db
+			.insertInto('goal_logs')
+			.values([
+				{ goalId: id1!, type: 'start', orderNumber: 1, date: '2026-10-01T10:00:00.000Z' },
+				{ goalId: id2!, type: 'start', orderNumber: 2, date: '2026-10-02T10:00:00.000Z' },
+				{ goalId: id1!, type: 'reorder', orderNumber: 2, date: '2026-10-03T10:00:00.000Z' },
+				{ goalId: id2!, type: 'reorder', orderNumber: 1, date: '2026-10-03T10:00:00.000Z' },
+				{ goalId: id1!, type: 'end', orderNumber: null, date: '2026-10-04T10:00:00.000Z' }
+			])
+			.execute();
+
+		const byDate = await getGoalsForDates(
+			[
+				new Date('2026-10-01T00:00:00.000Z'),
+				new Date('2026-10-03T00:00:00.000Z'),
+				new Date('2026-10-04T00:00:00.000Z')
+			],
+			DEFAULT_USER_ID
+		);
+
+		expect(byDate.get('2026-10-01')?.[0].map((g) => [g.id, g.orderNumber])).toEqual([[id1, 1]]);
+		expect(byDate.get('2026-10-01')?.[1]).toEqual([]);
+		expect(byDate.get('2026-10-03')?.[0].map((g) => [g.id, g.orderNumber])).toEqual([
+			[id2, 1],
+			[id1, 2]
+		]);
+		expect(byDate.get('2026-10-04')?.[0].map((g) => [g.id, g.orderNumber])).toEqual([[id2, 1]]);
+		expect(byDate.get('2026-10-04')?.[1].map((g) => [g.id, g.orderNumber])).toEqual([[id1, 2]]);
 	});
 });

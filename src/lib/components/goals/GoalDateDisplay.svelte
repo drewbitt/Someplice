@@ -1,33 +1,8 @@
 <script lang="ts">
-	import { orpc } from '#lib/orpc/client.js';
 	import { lightenHSL } from '#lib/utils/index.js';
-	import { appLogger } from '#lib/utils/app-logger.js';
-	import { onMount } from 'svelte';
 	import type { Goal } from '#lib/orpc/types.js';
 
-	let { goal }: { goal: Goal } = $props();
-	let startDate = $state('');
-	let endDate = $state('');
-
-	onMount(async () => {
-		if (!goal.id) return;
-
-		try {
-			const goalLogs = await orpc().goal_logs.getAllForGoal(goal.id);
-			if (goalLogs.length > 0) {
-				const startDates = goalLogs
-					.filter((log) => log.type === 'start')
-					.sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime());
-				const endDates = goalLogs
-					.filter((log) => log.type === 'end')
-					.sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime());
-				startDate = startDates[0]?.date ?? '';
-				endDate = endDates[0]?.date ?? '';
-			}
-		} catch (error) {
-			appLogger.error('Error loading goal logs', error);
-		}
-	});
+	let { goal }: { goal: Goal & { startDate?: string | null; endDate?: string | null } } = $props();
 </script>
 
 <div
@@ -35,9 +10,9 @@
 	style="background-color: {lightenHSL(goal.color, 0.4)}"
 >
 	<span>
-		Start: {startDate.slice(0, 10)}
+		Start: {goal.startDate?.slice(0, 10) ?? ''}
 	</span>
 	<span>
-		End: {endDate.slice(0, 10)}
+		End: {goal.endDate?.slice(0, 10) ?? ''}
 	</span>
 </div>

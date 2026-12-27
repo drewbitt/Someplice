@@ -5,6 +5,7 @@ import {
 	isValidTimeZone,
 	MAX_DAY_START_HOUR,
 	resolveDaySettings,
+	resolveRequestDaySettings,
 	setUserSetting
 } from '#lib/db/queries.js';
 import {
@@ -25,7 +26,7 @@ export const load: PageServerLoad = async ({ locals }) => {
 	const db = getDb();
 	const now = Date.now();
 	const [daySettings, tokens, otherSessionCount] = await Promise.all([
-		resolveDaySettings(db, locals.user.id),
+		resolveRequestDaySettings(locals, db),
 		listApiTokens(db, locals.user.id),
 		locals.sessionId
 			? db
@@ -84,6 +85,7 @@ export const actions: Actions = {
 				}
 				return (await resolveDaySettings(trx, userId)).dayStartHour;
 			});
+		delete locals.daySettings;
 		return { savedTimeZone: timeZone, savedDayStartHour };
 	},
 	createToken: async ({ request, locals }) => {

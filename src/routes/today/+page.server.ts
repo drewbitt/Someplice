@@ -1,11 +1,13 @@
 import { getDb } from '#lib/db/db.js';
-import { configuredZoneNow } from '#lib/db/queries.js';
+import { resolveRequestDaySettings } from '#lib/db/queries.js';
+import { wallClockInZone } from '#lib/utils/index.js';
 import type { PageServerLoad } from './$types';
 import { loadRecentIntentions } from '#lib/server/today.js';
 import { orpcLoad } from '#lib/orpc/load.js';
 
 export const load = (async (event) => {
-	const now = await configuredZoneNow(getDb(), event.locals.user?.id);
+	const { timeZone, dayStartHour } = await resolveRequestDaySettings(event.locals, getDb());
+	const now = wallClockInZone(timeZone, new Date(), dayStartHour);
 	const startOfZoneDay = new Date(
 		Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate())
 	);

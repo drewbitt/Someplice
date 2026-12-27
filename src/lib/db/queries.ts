@@ -157,10 +157,16 @@ export const parseDayStartHour = (raw: string | null | undefined): number => {
 	return 0;
 };
 
+export interface DaySettings {
+	timeZone: string;
+	dayStartHour: number;
+	needsBrowserTimeZone: boolean;
+}
+
 export async function resolveDaySettings(
 	db: Kysely<DB> = getDb(),
 	userId: UserId = DEFAULT_USER_ID
-): Promise<{ timeZone: string; dayStartHour: number; needsBrowserTimeZone: boolean }> {
+): Promise<DaySettings> {
 	const rows = await db
 		.selectFrom('user_settings')
 		.select(['key', 'value'])
@@ -182,6 +188,21 @@ export async function resolveDaySettings(
 		return { timeZone: envZone, dayStartHour, needsBrowserTimeZone: false };
 	}
 	return { timeZone: defaultTimeZone(), dayStartHour, needsBrowserTimeZone: true };
+}
+
+/** Memoize day settings per request on `event.locals` so layout and page loaders share one query. */
+export function resolveRequestDaySettings(
+	locals: App.Locals,
+	db: Kysely<DB> = getDb()
+): Promise<DaySettings> {
+	if (!locals.user) {
+		return Promise.resolve({
+			timeZone: defaultTimeZone(),
+			dayStartHour: 0,
+			needsBrowserTimeZone: false
+		});
+	}
+	return (locals.daySettings ??= resolveDaySettings(db, locals.user.id));
 }
 
 export async function resolveTimeZone(db: Kysely<DB> = getDb(), userId: UserId = DEFAULT_USER_ID) {
