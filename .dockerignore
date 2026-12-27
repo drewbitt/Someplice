@@ -22,4 +22,6 @@ coverage
 .vscode
 tests
 README.md
+CHANGELOG.md
+.release-please*
 .vite-hooks

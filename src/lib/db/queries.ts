@@ -69,23 +69,6 @@ export const isValidTimeZone = (timeZone: string): boolean => {
 	}
 };
 
-export const getSetting = async (db: Kysely<DB>, key: string): Promise<string | null> => {
-	const row = await db
-		.selectFrom('settings')
-		.select('value')
-		.where('key', '=', key)
-		.executeTakeFirst();
-	return row?.value ?? null;
-};
-
-export const setSetting = async (db: Kysely<DB>, key: string, value: string): Promise<void> => {
-	await db
-		.insertInto('settings')
-		.values({ key, value })
-		.onConflict((oc) => oc.column('key').doUpdateSet({ value }))
-		.execute();
-};
-
 export const getUserSetting = async (
 	db: Kysely<DB>,
 	userId: UserId,
@@ -203,11 +186,6 @@ export function resolveRequestDaySettings(
 		});
 	}
 	return (locals.daySettings ??= resolveDaySettings(db, locals.user.id));
-}
-
-export async function resolveTimeZone(db: Kysely<DB> = getDb(), userId: UserId = DEFAULT_USER_ID) {
-	const { timeZone, needsBrowserTimeZone } = await resolveDaySettings(db, userId);
-	return { timeZone, needsBrowserTimeZone };
 }
 
 export const getConfiguredTimeZone = async (
