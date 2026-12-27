@@ -124,7 +124,7 @@
 		</div>
 	</div>
 	<form method="dialog" class="modal-backdrop">
-		<button>close</button>
+		<button tabindex="-1">close</button>
 	</form>
 </dialog>
 

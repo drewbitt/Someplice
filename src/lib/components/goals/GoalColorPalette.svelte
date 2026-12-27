@@ -23,13 +23,13 @@
 </script>
 
 <dialog
-	{@attach modalDialog(() => opened)}
+	{@attach modalDialog(() => opened, { restoreFocus: true })}
 	class="modal"
 	aria-labelledby={headingId}
 	onclose={() => (opened = false)}
 >
 	<div class="modal-box">
-		<h3 id={headingId} class="text-lg font-bold">Choose Goal Color</h3>
+		<h3 id={headingId} class="mb-3 text-lg font-bold">Choose Goal Color</h3>
 		<div class="grid grid-cols-4 gap-2">
 			{#await availableColorsPromise}
 				<div class="col-span-4 text-center">Loading…</div>
@@ -55,9 +55,15 @@
 				</div>
 			{/await}
 		</div>
+		<div class="modal-action">
+			<button type="button" class="btn btn-ghost btn-sm" onclick={() => (opened = false)}>
+				Close
+			</button>
+		</div>
 	</div>
 	<button
 		type="button"
+		tabindex="-1"
 		class="modal-backdrop"
 		aria-label="Close color picker"
 		onclick={() => (opened = false)}

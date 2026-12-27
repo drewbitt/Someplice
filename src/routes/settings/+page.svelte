@@ -189,10 +189,20 @@
 		<div class="flex items-center justify-between gap-2">
 			<h2 id="tokens-heading" class="text-lg font-semibold">API Tokens</h2>
 			<div class="flex items-center gap-3 text-xs">
-				<a href="/api/v1/docs" target="_blank" rel="noopener" class="link link-primary">
+				<a
+					href="/api/v1/docs"
+					target="_blank"
+					rel="noopener"
+					class="text-primary underline-offset-2 hover:underline"
+				>
 					API Docs
 				</a>
-				<a href="/api/v1/openapi.json" target="_blank" rel="noopener" class="link link-primary">
+				<a
+					href="/api/v1/openapi.json"
+					target="_blank"
+					rel="noopener"
+					class="text-primary underline-offset-2 hover:underline"
+				>
 					OpenAPI 3.1
 				</a>
 			</div>

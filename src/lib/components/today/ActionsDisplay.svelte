@@ -289,18 +289,9 @@
 </div>
 
 <style>
-	.intention-row .goal-text {
-		/* Keep goal hues brighter than the previous blanket 0.5 lightness cap.
-		   The larger, bold current item can carry more of the original color. */
-		color: oklch(from var(--goal-color) min(l, var(--intention-lightness, 0.55)) c h);
-	}
-
-	:global([data-theme='dark']) .intention-row .goal-text {
-		color: oklch(from var(--goal-color) max(l, 0.7) c h);
-	}
-
 	.current-intention {
-		--intention-lightness: 0.6;
+		/* The larger, bold current item can carry slightly more of the original lightness. */
+		--goal-text-max-l: 0.58;
 		background-color: color-mix(in srgb, var(--goal-color) 6%, var(--color-base-100));
 		border-left-color: var(--goal-color);
 		border-radius: 0.25rem;

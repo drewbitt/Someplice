@@ -95,7 +95,7 @@
 {#if creating}
 	<form
 		aria-label="New goal"
-		class="mx-5 my-4 space-y-3 rounded-lg border-l-4 border-base-300 bg-base-200 p-4"
+		class="mx-2 my-4 space-y-3 rounded-lg border-l-4 border-base-300 bg-base-200 p-4 sm:mx-5"
 		style="border-left-color: {goalColor}"
 		onsubmit={createGoal}
 	>
@@ -141,7 +141,7 @@
 	<button
 		bind:this={trigger}
 		id="new-goal-button"
-		class="mx-5 my-2.5 flex w-[calc(100%-2.5rem)] items-center gap-4 rounded-lg px-2 py-3 text-left hover:bg-base-200 disabled:opacity-50"
+		class="mx-2 my-2.5 flex w-[calc(100%-1rem)] items-center gap-4 rounded-lg px-2 py-3 text-left hover:bg-base-200 disabled:opacity-50 sm:mx-5 sm:w-[calc(100%-2.5rem)]"
 		{disabled}
 		onclick={startGoal}
 	>

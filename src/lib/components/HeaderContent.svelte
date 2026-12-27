@@ -34,8 +34,8 @@
 				alt="Someplice logo"
 				width="35"
 				height="35"
-				class="max-[400px]:h-7 max-[400px]:w-7"
-				style="transform: scale(1.8); filter: invert(39%) sepia(96%) saturate(1162%) hue-rotate(187deg) brightness(96%) contrast(87%);"
+				class="scale-125 max-[400px]:h-7 max-[400px]:w-7 min-[400px]:scale-180"
+				style="filter: invert(39%) sepia(96%) saturate(1162%) hue-rotate(187deg) brightness(96%) contrast(87%);"
 			/>
 			<span translate="no" class="hidden text-xl text-blue-500 sm:block">Someplice</span>
 		</a>
