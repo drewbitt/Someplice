@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.6.2](https://github.com/drewbitt/Someplice/compare/v0.6.1...v0.6.2) (2026-12-27)
+
+
+### Bug Fixes
+
+* **ui:** polish mobile layout, goal color contrast, and modal focus ([#345](https://github.com/drewbitt/Someplice/issues/345)) ([5faff63](https://github.com/drewbitt/Someplice/commit/5faff637fa7decd0cf34925106947b1860c61887))
+
 ## [0.6.1](https://github.com/drewbitt/Someplice/compare/v0.6.0...v0.6.1) (2026-12-27)
 
 
