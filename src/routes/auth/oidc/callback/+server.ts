@@ -3,12 +3,14 @@ import { getDb } from '#lib/db/db.js';
 import { getAuthMode, getPublicOrigin, safeRedirectPath } from '#lib/server/auth/config.js';
 import {
 	completeOidcCallback,
+	describeOidcError,
 	OIDC_STATE_COOKIE,
 	OidcAuthError,
 	OidcLoginStateSchema,
 	type OidcLoginState
 } from '#lib/server/auth/oidc.js';
 import { createSession, setSessionCookie } from '#lib/server/auth/session.js';
+import { authLogger } from '#lib/utils/logger.js';
 import type { RequestHandler } from './$types';
 
 export const GET: RequestHandler = async ({ url, cookies }) => {
@@ -47,8 +49,10 @@ export const GET: RequestHandler = async ({ url, cookies }) => {
 		user = await completeOidcCallback(getDb(), callbackUrl, expected);
 	} catch (error) {
 		if (error instanceof OidcAuthError) {
+			authLogger.warn('OIDC callback rejected', describeOidcError(error));
 			redirect(303, `/login?error=${encodeURIComponent(error.code)}`);
 		}
+		authLogger.error('OIDC callback failed', describeOidcError(error));
 		redirect(303, '/login?error=oidc_failed');
 	}
 

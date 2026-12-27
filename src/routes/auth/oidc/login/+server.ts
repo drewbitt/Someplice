@@ -1,6 +1,11 @@
 import { redirect } from '@sveltejs/kit';
 import { getAuthMode, getPublicOrigin, safeRedirectPath } from '#lib/server/auth/config.js';
-import { buildOidcLoginRedirect, OIDC_STATE_COOKIE } from '#lib/server/auth/oidc.js';
+import {
+	buildOidcLoginRedirect,
+	describeOidcError,
+	OIDC_STATE_COOKIE
+} from '#lib/server/auth/oidc.js';
+import { authLogger } from '#lib/utils/logger.js';
 import type { RequestHandler } from './$types';
 
 export const GET: RequestHandler = async ({ url, cookies }) => {
@@ -14,7 +19,8 @@ export const GET: RequestHandler = async ({ url, cookies }) => {
 	let oidcState;
 	try {
 		({ authorizationUrl, oidcState } = await buildOidcLoginRedirect(url.origin, next));
-	} catch {
+	} catch (error) {
+		authLogger.error('OIDC login redirect failed', describeOidcError(error));
 		redirect(303, '/login?error=oidc_unavailable');
 	}
 

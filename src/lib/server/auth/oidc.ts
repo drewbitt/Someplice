@@ -33,6 +33,31 @@ export class OidcAuthError extends Error {
 	}
 }
 
+/** Extracts safe diagnostic fields from an OIDC error without exposing tokens or HTTP bodies. */
+export function describeOidcError(error: unknown): Record<string, string | number> {
+	if (error instanceof OidcAuthError) {
+		return { name: 'OidcAuthError', code: error.code, message: error.message };
+	}
+	if (error instanceof Error) {
+		const info: Record<string, string | number> = {
+			name: error.name,
+			message: error.message
+		};
+		const record = error as Error & {
+			code?: unknown;
+			error?: unknown;
+			status?: unknown;
+			cause?: unknown;
+		};
+		if (typeof record.code === 'string') info.code = record.code;
+		if (typeof record.error === 'string') info.oauthError = record.error;
+		if (typeof record.status === 'number') info.status = record.status;
+		if (record.cause instanceof Error && record.cause.message) info.cause = record.cause.message;
+		return info;
+	}
+	return { name: 'UnknownError', message: 'Non-Error thrown during OIDC flow' };
+}
+
 const DISCOVERY_TTL_MS = 60 * 60 * 1000;
 const LOOPBACK_HOSTS = new Set(['localhost', '127.0.0.1', '[::1]', '::1']);
 
