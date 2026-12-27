@@ -8,6 +8,7 @@
 	let browserTimeZone = $state<string | null>(null);
 	let savingTimeZone = $state(false);
 	let creatingToken = $state(false);
+	let selectedScopes = $state<string[]>(['today:read']);
 	let copyState = $state<'idle' | 'copied' | 'failed'>('idle');
 	let copyTimer: ReturnType<typeof setTimeout> | undefined;
 
@@ -203,8 +204,11 @@
 				aria-labelledby="tokens-heading"
 				use:enhance={() => {
 					creatingToken = true;
-					return async ({ update }) => {
+					return async ({ result, update }) => {
 						await update();
+						if (result.type === 'success') {
+							selectedScopes = ['today:read'];
+						}
 						creatingToken = false;
 					};
 				}}
@@ -242,7 +246,7 @@
 								type="checkbox"
 								name="scopes"
 								value={scope}
-								checked={scope === 'today:read'}
+								bind:group={selectedScopes}
 								class="checkbox checkbox-xs"
 							/>
 							<span class="label-text font-mono text-xs">{scope}</span>

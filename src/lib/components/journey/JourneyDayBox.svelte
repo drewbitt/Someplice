@@ -49,6 +49,7 @@
 			return goal ? [{ priority, goal }] : [];
 		})
 	);
+	let showOutcomes = $derived(reviewed && goals.length > 0);
 </script>
 
 <div
@@ -82,12 +83,12 @@
 			★ {milestone.goal.orderNumber} completed top priority: {milestone.priority.text}
 		</p>
 	{/each}
-	{#if intentions.length || reviewed}
-		<div class="grid {intentions.length && reviewed ? 'md:grid-cols-2' : ''}">
+	{#if intentions.length || showOutcomes}
+		<div class="grid {intentions.length && showOutcomes ? 'md:grid-cols-2' : ''}">
 			{#if intentions.length}
 				<IntentionsListBox {goals} {intentions} />
 			{/if}
-			{#if reviewed}
+			{#if showOutcomes}
 				<div class="min-w-0">
 					<h3 class="mx-4 mt-2 mb-3 text-lg font-semibold sm:mx-5">Outcomes</h3>
 					<OutcomesBox
