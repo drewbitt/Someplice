@@ -197,7 +197,7 @@
 {#if confirmGroup}
 	{@const group = confirmGroup}
 	<dialog
-		{@attach modalDialog(() => Boolean(confirmGroup))}
+		{@attach modalDialog(() => Boolean(confirmGroup), { restoreFocus: true })}
 		class="modal"
 		aria-labelledby="{panelId}-title"
 		aria-describedby="{panelId}-item"
