@@ -88,15 +88,19 @@ async function insertFakeData() {
 	});
 
 	// Generate fake intentions
-	const intentions = Array.from({ length: 50 }, (_, i) => ({
-		userId: DEFAULT_USER_ID,
-		orderNumber: i + 1,
-		status: faker.number.int({ min: 0, max: 1 }) === 1 ? ('done' as const) : ('pending' as const),
-		text: faker.lorem.sentence({ min: 2, max: 10 }),
-		subIntentionQualifier: generateSubIntentionQualifier(),
-		date: customDateMath(i),
-		goalId: faker.number.int({ min: 1, max: numberOfGoals })
-	}));
+	const intentions = Array.from({ length: 50 }, (_, i) => {
+		const date = customDateMath(i);
+		return {
+			userId: DEFAULT_USER_ID,
+			orderNumber: i + 1,
+			status: faker.number.int({ min: 0, max: 1 }) === 1 ? ('done' as const) : ('pending' as const),
+			text: faker.lorem.sentence({ min: 2, max: 10 }),
+			subIntentionQualifier: generateSubIntentionQualifier(),
+			day: date.slice(0, 10),
+			date,
+			goalId: faker.number.int({ min: 1, max: numberOfGoals })
+		};
+	});
 
 	// Generate fake outcomes. Outcome i is dated 20-i days ago (20 days ago down to yesterday).
 	const outcomes = Array.from({ length: 20 }, (_, i) => ({
@@ -106,13 +110,6 @@ async function insertFakeData() {
 		date: new Date(Date.now() - (20 - i) * dayMs).toISOString().slice(0, 10)
 	}));
 
-	// Generate fake outcomes_intentions
-	// Do this a bit differently in order to have unique ids but still match existing data
-	const outcomesIntentions = Array.from({ length: 40 }, (_, i) => ({
-		outcomeId: Math.floor(i / 20) + 1,
-		intentionId: (i % 50) + 1
-	}));
-
 	// Generate fake dates for when the goal was started. For now, just use the current date
 	const goal_logs = goals.flatMap((goal, i) => {
 		const startDate = new Date().toISOString();
@@ -120,7 +117,7 @@ async function insertFakeData() {
 			return [
 				{
 					goalId: i + 1,
-					type: 'start',
+					type: 'start' as const,
 					date: startDate
 				}
 			];
@@ -128,12 +125,12 @@ async function insertFakeData() {
 			return [
 				{
 					goalId: i + 1,
-					type: 'start',
+					type: 'start' as const,
 					date: startDate
 				},
 				{
 					goalId: i + 1,
-					type: 'end',
+					type: 'end' as const,
 					date: new Date(Date.now() - i * 1000).toISOString()
 				}
 			];
@@ -145,11 +142,10 @@ async function insertFakeData() {
 		await trx.insertInto('goals').values(goals).execute();
 		await trx.insertInto('intentions').values(intentions).execute();
 		await trx.insertInto('outcomes').values(outcomes).execute();
-		await trx.insertInto('outcomes_intentions').values(outcomesIntentions).execute();
 		await trx.insertInto('goal_logs').values(goal_logs).execute();
 	});
 	dbLogger.info(
-		`Inserted ${numberOfGoals} goals, 50 intentions, 20 outcomes, 40 outcomes_intentions, and ${numberOfGoals} start dates.`
+		`Inserted ${numberOfGoals} goals, 50 intentions, 20 outcomes, and ${numberOfGoals} start dates.`
 	);
 }
 

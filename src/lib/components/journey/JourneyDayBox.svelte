@@ -24,6 +24,7 @@
 		priorities = [],
 		completedPriorities = [],
 		focusSessions = [],
+		deferRender = false,
 		onDayChanged,
 		onPrioritiesChanged
 	}: {
@@ -35,6 +36,7 @@
 		priorities?: Priority[];
 		completedPriorities?: Priority[];
 		focusSessions?: JourneyFocusSession[];
+		deferRender?: boolean;
 		onDayChanged: () => Promise<void>;
 		onPrioritiesChanged: (priorities: Priority[]) => void;
 	} = $props();
@@ -56,6 +58,7 @@
 	role="listitem"
 	aria-label="Journey Day Box"
 	class="grid min-w-0 gap-3 rounded-xl border border-base-300 bg-base-100 py-3"
+	class:journey-day-deferred={deferRender}
 >
 	<h2 class="mx-4 text-lg font-semibold tabular-nums sm:mx-5">
 		{formatter.format(new Date(date)).replace(/\//g, '-')}
@@ -105,3 +108,10 @@
 		</div>
 	{/if}
 </div>
+
+<style>
+	.journey-day-deferred {
+		content-visibility: auto;
+		contain-intrinsic-size: auto none auto 280px;
+	}
+</style>

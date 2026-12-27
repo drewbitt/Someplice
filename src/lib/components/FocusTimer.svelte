@@ -15,6 +15,7 @@
 
 <script lang="ts">
 	import { untrack } from 'svelte';
+	import { modalDialog } from '#lib/attachments/modal-dialog.js';
 	import {
 		timerLabels as kindLabel,
 		timerSettings as settings,
@@ -70,20 +71,20 @@
 	);
 	const headingId = $props.id();
 
-	let settingsDialog: HTMLDialogElement;
+	let showSettingsModal = $state(false);
 	let draftSettings = $state({
 		mode: FOCUS_DEFAULTS.defaultMode as TimerMode,
 		selection: undefined as number | null | undefined,
 		preferences: { ...FOCUS_DEFAULTS }
 	});
 	let originalPreferences = { ...FOCUS_DEFAULTS };
-	let cancelDialog: HTMLDialogElement;
+	let showCancelModal = $state(false);
 	let cancelTarget: { id: string; revision: number } | null = null;
 
 	$effect(() => {
 		const current = { ...preferences };
 		untrack(() => {
-			if (!settingsDialog.open) return;
+			if (!showSettingsModal) return;
 			for (const { key } of settings) {
 				if (draftSettings.preferences[key] === originalPreferences[key]) {
 					draftSettings.preferences[key] = current[key];
@@ -103,7 +104,7 @@
 		if (pending) return;
 		originalPreferences = { ...preferences };
 		draftSettings = { mode, selection: timer.selections.plan, preferences: { ...preferences } };
-		settingsDialog.showModal();
+		showSettingsModal = true;
 	}
 
 	function applySettings(event: SubmitEvent) {
@@ -117,7 +118,7 @@
 			...draftSettings.preferences,
 			defaultMode: draftSettings.mode
 		};
-		settingsDialog.close();
+		showSettingsModal = false;
 		void timer.savePreferences(nextPreferences);
 	}
 
@@ -132,11 +133,11 @@
 	function askToCancel() {
 		if (!active) return;
 		cancelTarget = { id: active.id, revision: active.revision };
-		cancelDialog.showModal();
+		showCancelModal = true;
 	}
 	function confirmCancel() {
 		const target = cancelTarget;
-		cancelDialog.close();
+		showCancelModal = false;
 		// A timer finishing or another device starting one while the dialog was
 		// open must never make this button cancel that newer session.
 		if (target && active?.id === target.id && active.revision === target.revision)
@@ -351,7 +352,13 @@
 	</section>
 {/if}
 
-<dialog bind:this={settingsDialog} class="modal" aria-labelledby="{headingId}-settings">
+<dialog
+	{@attach modalDialog(() => showSettingsModal, { restoreFocus: true })}
+	class="modal"
+	closedby="any"
+	aria-labelledby="{headingId}-settings"
+	onclose={() => (showSettingsModal = false)}
+>
 	<form
 		class="modal-box space-y-4 border border-base-300 bg-base-100 shadow-xl"
 		onsubmit={applySettings}
@@ -400,22 +407,36 @@
 			Sound on completion
 		</label>
 		<div class="modal-action">
-			<button type="button" class="btn btn-ghost" onclick={() => settingsDialog.close()}>
+			<button type="button" class="btn btn-ghost" onclick={() => (showSettingsModal = false)}>
 				Cancel
 			</button>
 			<button type="submit" class="btn btn-primary">Apply</button>
 		</div>
 	</form>
+	<form method="dialog" class="modal-backdrop">
+		<button tabindex="-1" aria-hidden="true">close</button>
+	</form>
 </dialog>
-<dialog bind:this={cancelDialog} class="modal" aria-labelledby="{headingId}-cancel">
+<dialog
+	{@attach modalDialog(() => showCancelModal, { restoreFocus: true })}
+	class="modal"
+	closedby="any"
+	aria-labelledby="{headingId}-cancel"
+	onclose={() => (showCancelModal = false)}
+>
 	<div class="modal-box">
 		<h2 id="{headingId}-cancel" class="text-lg font-bold">Cancel this Pomodoro?</h2>
 		<p class="mt-2">
 			This unfinished block won't count as a completed Pomodoro. Your intention will stay as it is.
 		</p>
 		<div class="modal-action">
-			<button type="button" class="btn" onclick={() => cancelDialog.close()}>Keep working</button>
+			<button type="button" class="btn" onclick={() => (showCancelModal = false)}>
+				Keep working
+			</button>
 			<button type="button" class="btn btn-error" onclick={confirmCancel}>Cancel Pomodoro</button>
 		</div>
 	</div>
+	<form method="dialog" class="modal-backdrop">
+		<button tabindex="-1" aria-hidden="true">close</button>
+	</form>
 </dialog>

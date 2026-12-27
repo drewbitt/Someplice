@@ -13,6 +13,8 @@ import { todaysIntentions } from '#lib/stores/todaysIntentions.js';
 import { ORPCError } from '@orpc/client';
 import { dateKeyInZone } from '#lib/utils/index.js';
 import { todayPageErrorStore } from '#lib/stores/errors.svelte.js';
+import { FOCUS_DEFAULTS } from '#lib/focus.js';
+import type { TimerSnapshot } from '#lib/stores/focus-timer.svelte.js';
 
 vi.mock('$app/navigation', () =>
 	import('../browser-fixtures.js').then(({ navigation }) => navigation)
@@ -23,12 +25,48 @@ vi.mock('#lib/orpc/client.js', () =>
 
 beforeEach(() => {
 	todaysIntentions.current = null;
+	todayPageErrorStore.setError(null);
 });
 
 afterEach(() => {
 	vi.useRealTimers();
 	vi.restoreAllMocks();
 });
+
+const todayData = (
+	overrides: Partial<{
+		today: string;
+		intentions: Intention[];
+		recentIntentions: Intention[];
+	}> = {}
+) => {
+	const today = overrides.today ?? dateKeyInZone(appTimeZone.current);
+	const focusState: TimerSnapshot = {
+		now: Date.now(),
+		active: null,
+		latest: null,
+		day: today,
+		recent: [],
+		totals: { pomodoros: 0, seconds: 0 },
+		credits: { day: today, byIntention: {} },
+		intentions: [],
+		creditIntentions: [],
+		preferences: { ...FOCUS_DEFAULTS }
+	};
+	return {
+		today,
+		goals: [goal],
+		intentions: [],
+		intentionsOnLatestDate: [],
+		priorities: [],
+		inactiveGoals: [],
+		recentIntentions: [],
+		hasOutstandingOutcome: false,
+		reviewGoals: [],
+		focusState,
+		...overrides
+	};
+};
 
 test.each([
 	['2026-03-08T05:30:00Z', '2026-03-09T04:00:00Z'],
@@ -37,18 +75,7 @@ test.each([
 	vi.useFakeTimers({ toFake: ['Date', 'setInterval', 'clearInterval'] });
 	vi.setSystemTime(new Date(start));
 	appTimeZone.set('America/New_York');
-	await render(TodayPage, {
-		data: {
-			today: start.slice(0, 10),
-			goals: [goal],
-			intentions: [],
-			intentionsOnLatestDate: [],
-			priorities: [],
-			inactiveGoals: [],
-			recentIntentions: [],
-			hasOutstandingOutcome: false
-		}
-	});
+	await render(TodayPage, { data: todayData({ today: start.slice(0, 10) }) });
 	expect(api.refresh).not.toHaveBeenCalled();
 	vi.setSystemTime(new Date(new Date(midnight).getTime() - 60_000));
 	await vi.advanceTimersByTimeAsync(60_000);
@@ -60,16 +87,7 @@ test.each([
 test.each([false, true])(
 	'conflict refresh preserves the tab-local draft (additional=%s)',
 	async (additional) => {
-		const data = {
-			today: dateKeyInZone(appTimeZone.current),
-			goals: [goal],
-			intentions: additional ? [intention] : [],
-			intentionsOnLatestDate: [],
-			priorities: [],
-			inactiveGoals: [],
-			recentIntentions: [],
-			hasOutstandingOutcome: false
-		};
+		const data = todayData({ intentions: additional ? [intention] : [] });
 		const screen = await render(TodayPage, { data });
 		if (additional) await screen.getByRole('button', { name: /^Add more/ }).click();
 		const draft = '1a)  Keep my local draft';
@@ -86,7 +104,7 @@ test.each([false, true])(
 		// A successful save in another tab clears the shared draft, not this editor.
 		todaysIntentions.current = null;
 		await screen.getByRole('button', { name: /^Set .* intentions$/ }).click();
-		await expect.element(screen.getByText('Changed elsewhere')).toBeVisible();
+		await expect.poll(() => todayPageErrorStore.current).toBe('Changed elsewhere');
 		await expect
 			.element(screen.getByRole('textbox', { name: 'Daily intentions' }))
 			.toHaveValue(draft);
@@ -112,18 +130,7 @@ test.each([false, true])(
 		vi.setSystemTime(new Date('2026-10-19T00:00:00Z'));
 		appTimeZone.set('UTC');
 		if (fail) api.refresh.mockRejectedValueOnce(new Error('Offline'));
-		await render(TodayPage, {
-			data: {
-				today: '2026-10-18',
-				goals: [goal],
-				intentions: [],
-				intentionsOnLatestDate: [],
-				priorities: [],
-				inactiveGoals: [],
-				recentIntentions: [],
-				hasOutstandingOutcome: false
-			}
-		});
+		await render(TodayPage, { data: todayData({ today: '2026-10-18' }) });
 		expect(api.refresh).toHaveBeenCalledTimes(1);
 		await vi.advanceTimersByTimeAsync(60_000);
 		expect(api.refresh).toHaveBeenCalledTimes(fail ? 2 : 1);
@@ -242,16 +249,7 @@ test('NotDones provides an accessible, reversible skip without a history request
 });
 
 test('Today refreshes recovery history when server data changes without remounting', async () => {
-	const data = {
-		today: dateKeyInZone(appTimeZone.current),
-		goals: [goal],
-		intentions: [],
-		intentionsOnLatestDate: [],
-		priorities: [],
-		inactiveGoals: [],
-		recentIntentions: [intention],
-		hasOutstandingOutcome: false
-	};
+	const data = todayData({ recentIntentions: [intention] });
 	const screen = await render(TodayPage, { data });
 	await expect
 		.element(screen.getByRole('button', { name: 'Add to today: Read a chapter' }))
@@ -266,16 +264,7 @@ test('Today refreshes recovery history when server data changes without remounti
 });
 
 test('draft recovery stays deduplicated and saveable after refreshed empty server data', async () => {
-	const data = {
-		today: dateKeyInZone(appTimeZone.current),
-		goals: [goal],
-		intentions: [],
-		intentionsOnLatestDate: [],
-		priorities: [],
-		inactiveGoals: [],
-		recentIntentions: [{ ...intention, status: 'not_today' as const }],
-		hasOutstandingOutcome: false
-	};
+	const data = todayData({ recentIntentions: [{ ...intention, status: 'not_today' as const }] });
 	const screen = await render(TodayPage, { data });
 	const add = screen.getByRole('button', { name: 'Add to today: Read a chapter' });
 	await add.click();
@@ -294,18 +283,7 @@ test('draft recovery stays deduplicated and saveable after refreshed empty serve
 test('returning to the tab refreshes page data once without a separate history request', async () => {
 	const request = Promise.withResolvers<void>();
 	api.refresh.mockReturnValue(request.promise);
-	await render(TodayPage, {
-		data: {
-			today: dateKeyInZone(appTimeZone.current),
-			goals: [goal],
-			intentions: [],
-			intentionsOnLatestDate: [],
-			priorities: [],
-			inactiveGoals: [],
-			recentIntentions: [],
-			hasOutstandingOutcome: false
-		}
-	});
+	await render(TodayPage, { data: todayData() });
 	document.dispatchEvent(new Event('visibilitychange'));
 	document.dispatchEvent(new Event('visibilitychange'));
 	expect(api.refresh).toHaveBeenCalledTimes(1);

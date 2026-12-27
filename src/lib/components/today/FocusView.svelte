@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { tick, type Snippet } from 'svelte';
 	import { invalidate } from '$app/navigation';
+	import { modalDialog } from '#lib/attachments/modal-dialog.js';
 	import FocusTimer, { type WorkPicker } from '../FocusTimer.svelte';
 	import FocusIntentionForm, { type FocusPlan } from './FocusIntentionForm.svelte';
 	import type { Intention } from '#lib/orpc/types.js';
@@ -49,7 +50,7 @@
 	);
 
 	const headingId = $props.id();
-	let assignmentDialog: HTMLDialogElement;
+	let showAssignmentModal = $state(false);
 	let assignmentTarget: TimerSession | null = null;
 	let assignmentIntentions = $state.raw<TimerSnapshot['creditIntentions']>([]);
 	let attribution = $state<number | null>(null);
@@ -171,7 +172,7 @@
 		assignmentIntentions = timerState?.creditIntentions ?? [];
 		attribution = session.intentionId;
 		assignmentError = '';
-		assignmentDialog.showModal();
+		showAssignmentModal = true;
 	}
 
 	async function saveAssignment() {
@@ -182,7 +183,7 @@
 		try {
 			await timer.mutate(async () => {
 				timer.acceptDetails(await orpc().focus.assign({ id, revision, intentionId }), true);
-				assignmentDialog.close();
+				showAssignmentModal = false;
 				timer.announcement = intentionId ? 'Focus time assigned.' : 'Focus time unassigned.';
 			});
 		} catch (cause) {
@@ -448,7 +449,13 @@
 	{/snippet}
 </FocusTimer>
 
-<dialog bind:this={assignmentDialog} class="modal" aria-labelledby="{headingId}-assign">
+<dialog
+	{@attach modalDialog(() => showAssignmentModal, { restoreFocus: true })}
+	class="modal"
+	closedby="any"
+	aria-labelledby="{headingId}-assign"
+	onclose={() => (showAssignmentModal = false)}
+>
 	<form
 		class="modal-box"
 		onsubmit={(event) => {
@@ -472,8 +479,11 @@
 		</label>
 		{#if assignmentError}<p role="alert" class="mt-2 text-sm text-error">{assignmentError}</p>{/if}
 		<div class="modal-action">
-			<button type="button" class="btn" onclick={() => assignmentDialog.close()}>Close</button>
+			<button type="button" class="btn" onclick={() => (showAssignmentModal = false)}>Close</button>
 			<button type="submit" class="btn btn-primary" disabled={pending}>Save assignment</button>
 		</div>
+	</form>
+	<form method="dialog" class="modal-backdrop">
+		<button tabindex="-1" aria-hidden="true">close</button>
 	</form>
 </dialog>

@@ -43,11 +43,6 @@ const StartTimer = z.object({
 	preferences: TimerPreferences
 });
 
-const dayRange = (day: string) => ({
-	start: `${day}T00:00:00.000Z`,
-	end: `${day}T23:59:59.999Z`
-});
-
 export async function loadTimerPreferences(db: Kysely<DB>, userId: UserId) {
 	const stored = await getUserSetting(db, userId, 'timer.preferences');
 	if (stored) {
@@ -75,14 +70,39 @@ const focusSessionColumns = [
 	'revision'
 ] as const;
 
-export async function reconcileFocusSession(db: Kysely<DB>, userId: UserId, now: number) {
-	const active = await db
+type FocusSessionRow = {
+	id: string;
+	kind: (typeof FOCUS_KINDS)[number];
+	status: 'running' | 'paused' | 'completed' | 'cancelled';
+	day: string;
+	intentionId: number | null;
+	intentionText: string | null;
+	plannedSeconds: number;
+	elapsedSeconds: number;
+	startedAt: number;
+	lastStartedAt: number | null;
+	endedAt: number | null;
+	revision: number;
+};
+
+const isExpiredRunning = (active: FocusSessionRow | undefined, now: number): boolean =>
+	active?.status === 'running' && elapsedSeconds(active, now) >= active.plannedSeconds;
+
+async function findActiveSession(
+	db: Kysely<DB>,
+	userId: UserId
+): Promise<FocusSessionRow | undefined> {
+	return db
 		.selectFrom('focus_sessions')
 		.select(focusSessionColumns)
 		.where('userId', '=', userId)
 		.where(sql<boolean>`status IN ('running', 'paused')`)
 		.executeTakeFirst();
-	if (active?.status !== 'running' || elapsedSeconds(active, now) < active.plannedSeconds) {
+}
+
+export async function reconcileFocusSession(db: Kysely<DB>, userId: UserId, now: number) {
+	const active = await findActiveSession(db, userId);
+	if (!active || !isExpiredRunning(active, now)) {
 		return active ?? null;
 	}
 	await db
@@ -101,22 +121,30 @@ export async function reconcileFocusSession(db: Kysely<DB>, userId: UserId, now:
 	return null;
 }
 
-async function timerActivity(db: Kysely<DB>, userId: UserId, now: number) {
-	const active = await reconcileFocusSession(db, userId, now);
+async function buildActivity(
+	db: Kysely<DB>,
+	userId: UserId,
+	now: number,
+	active: FocusSessionRow | null
+) {
 	const latest = await db
 		.selectFrom('focus_sessions')
 		.select(focusSessionColumns)
 		.where('userId', '=', userId)
 		.orderBy('startedAt', 'desc')
 		.orderBy(sql`rowid`, 'desc')
+		.limit(1)
 		.executeTakeFirst();
 	return { now, active, latest: latest ?? null };
 }
 
-async function snapshot(db: Kysely<DB>, userId: UserId, now: number) {
-	const active = await reconcileFocusSession(db, userId, now);
+async function buildSnapshot(
+	db: Kysely<DB>,
+	userId: UserId,
+	now: number,
+	active: FocusSessionRow | null
+) {
 	const day = await getConfiguredDayKey(db, userId, new Date(now));
-	const { start, end } = dayRange(day);
 	const [latest, recent, recordedWork, dayIntentions, preferences] = await Promise.all([
 		db
 			.selectFrom('focus_sessions')
@@ -124,6 +152,7 @@ async function snapshot(db: Kysely<DB>, userId: UserId, now: number) {
 			.where('userId', '=', userId)
 			.orderBy('startedAt', 'desc')
 			.orderBy(sql`rowid`, 'desc')
+			.limit(1)
 			.executeTakeFirst(),
 		db
 			.selectFrom('focus_sessions')
@@ -161,8 +190,7 @@ async function snapshot(db: Kysely<DB>, userId: UserId, now: number) {
 				'goals.active'
 			])
 			.where('intentions.userId', '=', userId)
-			.where('intentions.date', '>=', start)
-			.where('intentions.date', '<=', end)
+			.where('intentions.day', '=', day)
 			.orderBy('intentions.orderNumber')
 			.execute(),
 		loadTimerPreferences(db, userId)
@@ -196,22 +224,52 @@ async function snapshot(db: Kysely<DB>, userId: UserId, now: number) {
 	};
 }
 
+async function snapshot(db: Kysely<DB>, userId: UserId, now: number) {
+	const active = await reconcileFocusSession(db, userId, now);
+	return buildSnapshot(db, userId, now, active);
+}
+
 const conflict = () =>
 	new ORPCError('CONFLICT', {
 		message: 'The timer changed elsewhere. Its current state has been refreshed.'
 	});
 
 export const focus = {
-	activity: authed.handler(({ context }) =>
-		getDb()
+	activity: authed.handler(async ({ context }) => {
+		const userId = context.user.id;
+		const now = Date.now();
+		const readResult = await getDb()
 			.transaction()
-			.execute((db) => timerActivity(db, context.user.id, Date.now()))
-	),
-	state: authed.handler(({ context }) =>
-		getDb()
+			.setAccessMode('read only')
+			.execute(async (db) => {
+				const active = await findActiveSession(db, userId);
+				if (isExpiredRunning(active, now)) return null;
+				return buildActivity(db, userId, now, active ?? null);
+			});
+		if (readResult) return readResult;
+		return getDb()
 			.transaction()
-			.execute((db) => snapshot(db, context.user.id, Date.now()))
-	),
+			.execute(async (db) => {
+				const active = await reconcileFocusSession(db, userId, now);
+				return buildActivity(db, userId, now, active);
+			});
+	}),
+	state: authed.handler(async ({ context }) => {
+		const userId = context.user.id;
+		const now = Date.now();
+		const readResult = await getDb()
+			.transaction()
+			.setAccessMode('read only')
+			.execute(async (db) => {
+				const active = await findActiveSession(db, userId);
+				if (isExpiredRunning(active, now)) return null;
+				return buildSnapshot(db, userId, now, active ?? null);
+			});
+		if (readResult) return readResult;
+		return getDb()
+			.transaction()
+			.execute((db) => snapshot(db, userId, now));
+	}),
 	savePreferences: authed.input(TimerPreferences).handler(({ context, input }) => {
 		const userId = context.user.id;
 		return getDb()
@@ -238,7 +296,6 @@ export const focus = {
 					if (existing) return snapshot(db, userId, now);
 					if (active) throw conflict();
 					const day = await getConfiguredDayKey(db, userId, new Date(now));
-					const { start, end } = dayRange(day);
 					let intentionText: string | null = null;
 					if (input.kind !== 'break' && input.intentionId !== null) {
 						const intention = await db
@@ -249,8 +306,7 @@ export const focus = {
 							.where('intentions.userId', '=', userId)
 							.where('intentions.status', '=', 'pending')
 							.where('goals.active', '=', 1)
-							.where('intentions.date', '>=', start)
-							.where('intentions.date', '<=', end)
+							.where('intentions.day', '=', day)
 							.executeTakeFirst();
 						if (!intention)
 							throw new ORPCError('CONFLICT', {
@@ -321,14 +377,12 @@ export const focus = {
 					}
 					let intentionText: string | null = null;
 					if (input.intentionId !== null) {
-						const { start, end } = dayRange(session.day);
 						const intention = await db
 							.selectFrom('intentions')
 							.select('text')
 							.where('id', '=', input.intentionId)
 							.where('userId', '=', userId)
-							.where('date', '>=', start)
-							.where('date', '<=', end)
+							.where('day', '=', session.day)
 							.executeTakeFirst();
 						if (!intention) {
 							throw new ORPCError('CONFLICT', {

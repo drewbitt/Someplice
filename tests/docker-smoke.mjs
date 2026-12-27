@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import { DatabaseSync } from 'node:sqlite';
 
 assert.equal(process.getuid?.(), 1000);
@@ -15,19 +16,14 @@ assert.match(
 	/EDT/
 );
 assert.ok(process.env.DATABASE_PATH);
-using db = new DatabaseSync(process.env.DATABASE_PATH);
-db.function('regexp', { deterministic: true }, (pattern, value) =>
-	typeof pattern === 'string' && typeof value === 'string' && new RegExp(pattern).test(value)
-		? 1
-		: 0
-);
+using db = new DatabaseSync(process.env.DATABASE_PATH, { timeout: 5000 });
 assert.equal(db.prepare('PRAGMA integrity_check').get()?.integrity_check, 'ok');
 assert.deepEqual(
 	db
 		.prepare('SELECT name FROM kysely_migration ORDER BY name')
 		.all()
 		.map((row) => row.name),
-	['001_initial', '002_focus_sessions', '003_focus_started_at_index', '004_multi_user']
+	['001_initial']
 );
 
 if (process.argv[2] === 'seed') {
@@ -57,8 +53,12 @@ if (process.argv[2] === 'seed') {
 	db.prepare(
 		"INSERT OR IGNORE INTO users (id, username, displayName, role, createdAt) VALUES ('default', 'default', 'Default User', 'admin', '2026-01-01T00:00:00.000Z')"
 	).run();
-	db.prepare('INSERT INTO goals (active, orderNumber, title, color) VALUES (1, 1, ?, ?)').run(
-		'container-persistence-marker',
-		'#ffffff'
-	);
+	db.prepare(
+		"INSERT INTO goals (userId, active, orderNumber, title, color) VALUES ('default', 1, 1, ?, ?)"
+	).run('container-persistence-marker', '#ffffff');
+	const token = process.env.SMOKE_API_TOKEN || 'spl_container-smoke-token';
+	const tokenHash = createHash('sha256').update(token).digest('hex');
+	db.prepare(
+		"INSERT INTO api_tokens (id, userId, name, tokenPrefix, tokenHash, scopes, lastUsedAt, expiresAt, createdAt) VALUES ('smoke-token', 'default', 'smoke', ?, ?, 'today:read', NULL, NULL, ?)"
+	).run(token.slice(0, 12), tokenHash, Date.now());
 }

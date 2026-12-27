@@ -147,6 +147,7 @@
 						(activePriorities = priorities)}
 					completedPriorities={milestonesByDate.get(date)}
 					focusSessions={focusByDate[date] ?? []}
+					deferRender={i >= 3}
 					onDayChanged={() => refreshDay(date)}
 				/>
 				{#if gap > 0}

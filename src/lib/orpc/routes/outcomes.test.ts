@@ -24,6 +24,7 @@ const TEST_INTENTION = {
 	status: 'pending' as const,
 	text: 'Test intention',
 	subIntentionQualifier: null,
+	day: new Date().toISOString().slice(0, 10),
 	date: new Date().toISOString()
 };
 
@@ -50,28 +51,22 @@ describe('outcomes', () => {
 		expect(result).toEqual([]);
 	});
 
-	it('saveReview inserts new intentions, applies statuses, and links everything', async () => {
+	it('saveReview inserts new intentions and applies statuses', async () => {
 		const date = new Date().toISOString().split('T')[0];
-		const result = (await caller.outcomes.saveReview({
+		await caller.outcomes.saveReview({
 			outcome: { reviewed: 1, date },
 			newIntentions: [{ ...TEST_INTENTION, orderNumber: 2, text: 'new outcome text' }],
 			statuses: [{ intentionId: 1, status: 'done' }]
-		})) as { outcomeId: number };
+		});
 
 		const intentions = await db.selectFrom('intentions').selectAll().orderBy('id', 'asc').execute();
 		expect(intentions.length).toBe(2);
 		expect(intentions[0].status).toBe('done');
 		expect(intentions[1].text).toBe('new outcome text');
-
-		const pairs = await db
-			.selectFrom('outcomes_intentions')
-			.selectAll()
-			.where('outcomeId', '=', result.outcomeId)
-			.execute();
-		expect(pairs.map((pair) => pair.intentionId).sort((a, b) => a - b)).toEqual([1, 2]);
+		expect(intentions[1].day).toBe(date);
 	});
 
-	it('saveReview on an existing date updates reviewed without duplicating pairs', async () => {
+	it('saveReview on an existing date updates reviewed idempotently', async () => {
 		const date = new Date().toISOString().split('T')[0];
 		await caller.outcomes.saveReview({
 			outcome: { reviewed: 0, date },
@@ -88,13 +83,6 @@ describe('outcomes', () => {
 		expect(outcomes.length).toBe(1);
 		expect(outcomes[0].reviewed).toBe(1);
 		expect(outcomes[0].id).toBe(result.outcomeId);
-
-		const pairs = await db
-			.selectFrom('outcomes_intentions')
-			.selectAll()
-			.where('outcomeId', '=', result.outcomeId)
-			.execute();
-		expect(pairs.length).toBe(1);
 	});
 
 	it('saveReview rolls back everything when a step fails, so a retry is clean', async () => {
@@ -346,7 +334,12 @@ describe('outcomes', () => {
 	it('saveReview rejects statuses for intentions on a different day', async () => {
 		await db
 			.insertInto('intentions')
-			.values({ ...TEST_INTENTION, orderNumber: 2, date: '2020-01-01T00:01:00.000Z' })
+			.values({
+				...TEST_INTENTION,
+				orderNumber: 2,
+				day: '2020-01-01',
+				date: '2020-01-01T00:01:00.000Z'
+			})
 			.execute();
 		const date = new Date().toISOString().split('T')[0];
 

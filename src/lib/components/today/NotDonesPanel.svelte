@@ -1,6 +1,11 @@
 <script module lang="ts">
 	import type { Intention } from '#lib/orpc/types.js';
 	export type IntentionDraft = Pick<Intention, 'goalId' | 'text' | 'subIntentionQualifier'>;
+
+	const shortWeekdayFormatter = new Intl.DateTimeFormat('en-US', {
+		weekday: 'short',
+		timeZone: 'UTC'
+	});
 </script>
 
 <script lang="ts">
@@ -81,9 +86,7 @@
 		`${goalOrderNumberForId(group.representative.goalId, goals)}${group.representative.subIntentionQualifier ?? ''}${')'.repeat(1 + group.missCount)}`;
 
 	const dayFor = (intention: Intention) =>
-		new Intl.DateTimeFormat('en-US', { weekday: 'short', timeZone: 'UTC' }).format(
-			new Date(`${intention.date.slice(0, 10)}T00:00:00Z`)
-		);
+		shortWeekdayFormatter.format(new Date(`${intention.date.slice(0, 10)}T00:00:00Z`));
 
 	const importGroup = (group: NotDoneGroup, strategyText = '') => {
 		// Re-importing a propagated item must not stack another "⟶ strategy"
@@ -134,7 +137,7 @@
 			aria-expanded={!hidden}
 			onclick={() => (hidden = !hidden)}
 		>
-			<ChevronDown class="size-4 shrink-0 {hidden ? '-rotate-90' : ''}" />
+			<ChevronDown class="size-4 shrink-0 {hidden ? '-rotate-90' : ''}" aria-hidden="true" />
 			<span>NotDones</span>
 			<span class="text-sm font-normal text-base-content/60">{groups.length}</span>
 			<span class="ms-auto text-sm font-normal text-base-content/60">
@@ -170,7 +173,7 @@
 								aria-label="Add to today: {group.representative.text}"
 								onclick={() => handleImport(group)}
 							>
-								<Plus class="size-4" />Add to today
+								<Plus class="size-4" aria-hidden="true" />Add to today
 							</button>
 							<button
 								class="btn btn-ghost btn-sm"
@@ -199,6 +202,7 @@
 	<dialog
 		{@attach modalDialog(() => Boolean(confirmGroup), { restoreFocus: true })}
 		class="modal"
+		closedby="any"
 		aria-labelledby="{panelId}-title"
 		aria-describedby="{panelId}-item"
 		oncancel={handleCancel}
@@ -242,6 +246,14 @@
 				</button>
 			</div>
 		</div>
-		<button type="button" tabindex="-1" class="modal-backdrop" onclick={handleCancel}>close</button>
+		<button
+			type="button"
+			tabindex="-1"
+			aria-hidden="true"
+			class="modal-backdrop"
+			onclick={handleCancel}
+		>
+			close
+		</button>
 	</dialog>
 {/if}

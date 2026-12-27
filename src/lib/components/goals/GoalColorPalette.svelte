@@ -65,6 +65,7 @@
 		type="button"
 		tabindex="-1"
 		class="modal-backdrop"
+		aria-hidden="true"
 		aria-label="Close color picker"
 		onclick={() => (opened = false)}
 	></button>

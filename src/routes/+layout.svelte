@@ -17,7 +17,8 @@
 	const timer = createFocusTimer(
 		() => today,
 		() => page.data,
-		() => Boolean(data.user)
+		() => Boolean(data.user),
+		() => page.data.focusState
 	);
 	setFocusTimer(timer);
 

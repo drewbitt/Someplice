@@ -5,11 +5,12 @@ test.beforeEach(() => {
 	const db = openTestDb();
 	try {
 		db.prepare(
-			"INSERT INTO goals(id,active,orderNumber,title,color) VALUES(1,1,1,'Read','navy')"
+			"INSERT INTO goals(id,userId,active,orderNumber,title,color) VALUES(1,'default',1,1,'Read','navy')"
 		).run();
+		const today = new Date().toISOString().slice(0, 10);
 		db.prepare(
-			"INSERT INTO intentions(id,goalId,orderNumber,status,text,date) VALUES(1,1,1,'pending','Read a chapter',?)"
-		).run(`${new Date().toISOString().slice(0, 10)}T12:00:00.000Z`);
+			"INSERT INTO intentions(id,userId,goalId,orderNumber,status,text,day,date) VALUES(1,'default',1,1,'pending','Read a chapter',?,?)"
+		).run(today, `${today}T12:00:00.000Z`);
 	} finally {
 		db.close();
 	}
@@ -192,9 +193,10 @@ test('Focus starts with an explicit choice and returns to it after completing or
 }) => {
 	const db = openTestDb();
 	try {
+		const today = new Date().toISOString().slice(0, 10);
 		db.prepare(
-			"INSERT INTO intentions(id,goalId,orderNumber,status,text,date) VALUES(2,1,2,'pending','Write a summary',?)"
-		).run(`${new Date().toISOString().slice(0, 10)}T12:00:00.000Z`);
+			"INSERT INTO intentions(id,userId,goalId,orderNumber,status,text,day,date) VALUES(2,'default',1,2,'pending','Write a summary',?,?)"
+		).run(today, `${today}T12:00:00.000Z`);
 	} finally {
 		db.close();
 	}
@@ -234,9 +236,10 @@ test('Focus starts with an explicit choice and returns to it after completing or
 test('Focus can add a next action and bring forward an unfinished intention', async ({ page }) => {
 	const db = openTestDb();
 	try {
+		const yesterdayDate = new Date(Date.now() - 86_400_000).toISOString();
 		db.prepare(
-			"INSERT INTO intentions(id,goalId,orderNumber,status,text,date) VALUES(2,1,1,'not_today','Outline a review',?)"
-		).run(new Date(Date.now() - 86_400_000).toISOString());
+			"INSERT INTO intentions(id,userId,goalId,orderNumber,status,text,day,date) VALUES(2,'default',1,1,'not_today','Outline a review',?,?)"
+		).run(yesterdayDate.slice(0, 10), yesterdayDate);
 	} finally {
 		db.close();
 	}

@@ -2,7 +2,7 @@ import type { Handle } from '@sveltejs/kit/hooks';
 import { building } from '$app/env';
 import { createContext } from '#lib/orpc/context.js';
 import { handleApiV1Request, rpcHandler } from '#lib/orpc/openapi.js';
-import { checkMissingOutcomes, createCronJobs } from '#lib/db/cron.js';
+import { createCronJobs, runMaintenance } from '#lib/db/cron.js';
 import { getDb } from '#lib/db/db.js';
 import { runMigrations } from '#lib/db/migrate-to-latest.js';
 import { getAuthMode, getPublicOrigin } from '#lib/server/auth/config.js';
@@ -31,7 +31,7 @@ function ensureInitialized(): Promise<void> {
 		initPromise = (async () => {
 			// Run pending migrations first so the rest of startup sees a current schema.
 			await runMigrations(getDb());
-			await checkMissingOutcomes();
+			await runMaintenance();
 			createCronJobs();
 		})().catch((error) => {
 			// allow the next request to retry rather than pinning a failed init

@@ -53,7 +53,6 @@ test.describe('OIDC root and login experience', () => {
 				DATABASE_PATH: dbPath,
 				NODE_ENV: 'production',
 				SOMEPLICE_AUTH_MODE: 'oidc',
-				SOMEPLICE_API_TOKEN: '',
 				SOMEPLICE_PUBLIC_ORIGIN: '',
 				SOMEPLICE_OIDC_ISSUER: 'http://127.0.0.1:9',
 				SOMEPLICE_OIDC_CLIENT_ID: 'someplice-test',

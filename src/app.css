@@ -47,6 +47,26 @@
 	background-color: color-mix(in oklab, var(--goal-color) 24%, var(--color-base-100));
 }
 
+@utility goal-contrast {
+	color: oklch(from var(--goal-color) clamp(0, (0.65 - l) * 1000, 1) 0 0);
+
+	@supports (color: contrast-color(red)) {
+		color: contrast-color(var(--goal-color));
+	}
+}
+
+@utility goal-contrast-muted {
+	color: color-mix(
+		in srgb,
+		oklch(from var(--goal-color) clamp(0, (0.65 - l) * 1000, 1) 0 0) 80%,
+		transparent
+	);
+
+	@supports (color: contrast-color(red)) {
+		color: color-mix(in srgb, contrast-color(var(--goal-color)) 80%, transparent);
+	}
+}
+
 @layer base {
 	html {
 		touch-action: manipulation;

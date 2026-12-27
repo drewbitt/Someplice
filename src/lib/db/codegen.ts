@@ -2,7 +2,7 @@ import { readFile, writeFile } from 'node:fs/promises';
 import type { ColumnMetadata } from 'kysely';
 import { createDb } from './db.ts';
 import { runMigrations } from './migrate-to-latest.ts';
-import { INTENTION_STATUSES, VERDICTS } from '../orpc/enums.ts';
+import { GOAL_LOG_TYPES, INTENTION_STATUSES, VERDICTS } from '../orpc/enums.ts';
 import { FOCUS_KINDS, FOCUS_STATUSES } from '../focus.ts';
 import { USER_ROLES } from '../types/auth.ts';
 
@@ -13,6 +13,7 @@ const COLUMN_OVERRIDES: Record<string, string> = {
 	'focus_sessions.kind': FOCUS_KINDS.map((kind) => `'${kind}'`).join(' | '),
 	'focus_sessions.status': FOCUS_STATUSES.map((status) => `'${status}'`).join(' | '),
 	'focus_sessions.userId': 'UserId',
+	'goal_logs.type': GOAL_LOG_TYPES.map((type) => `'${type}'`).join(' | '),
 	'goals.userId': 'UserId',
 	'intentions.status': INTENTION_STATUSES.map((status) => `'${status}'`).join(' | '),
 	'intentions.userId': 'UserId',

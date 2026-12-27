@@ -27,7 +27,6 @@ const utcWeekdayFormatter = new Intl.DateTimeFormat('en-US', {
 });
 
 const wallClockFormatters = new Map<string, Intl.DateTimeFormat>();
-const weekdayFormatters = new Map<string, Intl.DateTimeFormat>();
 const MAX_CACHED_FORMATTERS = 64;
 
 function getWallClockFormatter(timeZone: string): Intl.DateTimeFormat {
@@ -47,18 +46,6 @@ function getWallClockFormatter(timeZone: string): Intl.DateTimeFormat {
 			hourCycle: 'h23'
 		});
 		wallClockFormatters.set(timeZone, formatter);
-	}
-	return formatter;
-}
-
-function getWeekdayFormatter(timeZone: string): Intl.DateTimeFormat {
-	let formatter = weekdayFormatters.get(timeZone);
-	if (!formatter) {
-		if (weekdayFormatters.size >= MAX_CACHED_FORMATTERS) {
-			weekdayFormatters.clear();
-		}
-		formatter = new Intl.DateTimeFormat('en-US', { weekday: 'long', timeZone });
-		weekdayFormatters.set(timeZone, formatter);
 	}
 	return formatter;
 }
@@ -135,10 +122,6 @@ export const previousDateKey = (dateKey: string): string => {
 	return day.toISOString().slice(0, 10);
 };
 
-/** Long weekday name for the instant in `timeZone`. */
-export const dayOfWeekInZone = (timeZone: string, instant: Date = new Date()): string =>
-	getWeekdayFormatter(timeZone).format(instant);
-
 export const lightenHSL = (color: string, amount: number): string =>
 	`hsl(from ${color} h s calc(l + (100 - l) * ${amount}))`;
 
@@ -157,8 +140,6 @@ export const goalOrderNumberForId = (goalId: number, goals: Goal[]) => {
 	}
 	return -1;
 };
-
-export const readableTextColor = (color: string): string => `contrast-color(${color})`;
 
 // A journey day needs active goals plus inactive goals that have intentions that
 // day (e.g. a goal archived the same day), otherwise they render as "-1)".

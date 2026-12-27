@@ -16,51 +16,30 @@
 	import CircleX from 'virtual:icons/lucide/x-circle';
 	import type { PageServerData } from './$types';
 	import { todaysIntentions } from '#lib/stores/todaysIntentions.js';
+	import { todayPageErrorStore } from '#lib/stores/errors.svelte.js';
+	import { parseIntentionDraft } from '#lib/utils/intentions-parser.js';
 	import { onMount } from 'svelte';
 	import { appLogger } from '#lib/utils/app-logger.js';
 	import { ORPCError } from '@orpc/client';
 
 	let { data }: { data: PageServerData } = $props();
 	let weekday = $derived(dayOfWeekFromDate(new Date(data.today)));
-	type Intentions = (typeof data.intentions)[0];
 
 	let intentions = $derived(data.intentions);
 	let showValidIntentionsNotification = $state(false);
 	let showAdditionalIntentionsTextArea = $state(false);
-	let showDBErrorNotification = $state(false);
-	let saveError = $state('Error saving intentions');
 	let hasOutstandingOutcome = $derived(data.hasOutstandingOutcome);
 	let saving = $state(false);
 	let draft = $state(todaysIntentions.current ?? '');
 
 	let parsedDraft = $derived.by(() => {
-		const rows: Intentions[] = [];
-		let valid = true;
 		const date = wallClockInZone(
 			appTimeZone.current,
 			new Date(),
 			appDayStartHour.current
 		).toISOString();
 		const maxOrder = Math.max(0, ...data.intentions.map(({ orderNumber }) => orderNumber));
-		for (const [index, line] of draft.split('\n').entries()) {
-			if (!line.trim()) continue;
-			const match = /^([1-9])([a-z]{0,3})?\)\s*(\S.*)$/.exec(line);
-			const goal = match && data.goals.find(({ orderNumber }) => orderNumber === Number(match[1]));
-			if (!match || !goal?.id) {
-				valid = false;
-				continue;
-			}
-			rows.push({
-				id: null,
-				goalId: goal.id,
-				orderNumber: index + maxOrder + 1,
-				status: 'pending',
-				subIntentionQualifier: match[2] || null,
-				text: match[3],
-				date
-			});
-		}
-		return { rows, valid };
+		return parseIntentionDraft(draft, data.goals, maxOrder, date);
 	});
 
 	onMount(() => {
@@ -100,13 +79,6 @@
 
 	let noGoals = $derived(data.goals.length === 0);
 	let noIntentions = $derived(data.intentions.length === 0);
-	$effect(() => {
-		if (!showDBErrorNotification) return;
-		const timer = setTimeout(() => {
-			showDBErrorNotification = false;
-		}, 5000);
-		return () => clearTimeout(timer);
-	});
 
 	const setHasOutstandingOutcome = (value: boolean) => {
 		hasOutstandingOutcome = value;
@@ -129,13 +101,12 @@
 		} catch (error) {
 			appLogger.error('Error saving intentions', error);
 			if (error instanceof ORPCError && error.code === 'CONFLICT') {
-				saveError = error.message;
+				todayPageErrorStore.setError(error.message);
 				await refreshAll();
 				showAdditionalIntentionsTextArea = true;
 			} else {
-				saveError = 'Error saving intentions';
+				todayPageErrorStore.setError('Error saving intentions');
 			}
-			showDBErrorNotification = true;
 		} finally {
 			saving = false;
 		}
@@ -164,10 +135,16 @@
 		<h2 class="text-xl font-bold">Actions you'll take towards your goals today</h2>
 	{/if}
 	{#if hasOutstandingOutcome}
-		<Review intentionsOnLatestDate={data.intentionsOnLatestDate} {setHasOutstandingOutcome} />
+		<Review
+			today={data.today}
+			intentionsOnLatestDate={data.intentionsOnLatestDate}
+			initialGoals={data.reviewGoals}
+			initialPriorities={data.priorities}
+			{setHasOutstandingOutcome}
+		/>
 	{:else if noGoals && noIntentions}
 		<div role="alert" class="alert border-error alert-error">
-			<CircleX class="size-6 shrink-0 stroke-current" />
+			<CircleX class="size-6 shrink-0 stroke-current" aria-hidden="true" />
 			<span>You have no goals. Please add some goals first.</span>
 		</div>
 	{:else}
@@ -189,7 +166,7 @@
 			{/if}
 			{#if showValidIntentionsNotification}
 				<div role="alert" class="alert border-error alert-error">
-					<CircleX class="size-6 shrink-0 stroke-current" />
+					<CircleX class="size-6 shrink-0 stroke-current" aria-hidden="true" />
 					<span>
 						Please check that your intentions are formatted correctly and have valid goal numbers.
 					</span>
@@ -214,13 +191,5 @@
 				</button>
 			</div>
 		{/if}
-	{/if}
-
-	{#if showDBErrorNotification}
-		<div class="fixed right-4 bottom-4 z-50">
-			<div role="alert" class="alert alert-error shadow-lg">
-				<span>{saveError}</span>
-			</div>
-		</div>
 	{/if}
 </div>

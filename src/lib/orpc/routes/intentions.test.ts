@@ -26,7 +26,7 @@ describe('intentions', () => {
 	const seedIntentions = (...rows: Intention[]) =>
 		db
 			.insertInto('intentions')
-			.values(rows.map((r) => ({ ...r, userId: DEFAULT_USER_ID })))
+			.values(rows.map((r) => ({ ...r, day: r.date.slice(0, 10), userId: DEFAULT_USER_ID })))
 			.execute();
 
 	beforeEach(async () => {
@@ -144,23 +144,6 @@ describe('intentions', () => {
 		expect(result['2023-07-01']).toBeInstanceOf(Array);
 		expect(result['2023-07-01']).toHaveLength(1);
 		expect(result['2023-07-01'][0]).toEqual(expect.objectContaining(TEST_INTENTION));
-	});
-
-	it('listUniqueDates', async () => {
-		await seedIntentions(TEST_INTENTION);
-
-		const result = (await caller.intentions.listUniqueDates({
-			startDate: new Date('2023-07-01'),
-			endDate: new Date('2023-07-01')
-		})) as { date: string }[];
-
-		expect(result).toBeDefined();
-		expect(result).toBeInstanceOf(Array);
-		expect(result).toHaveLength(1);
-		expect(result[0]).toBeInstanceOf(Object);
-		// Compare the YYYY-MM-DD part of the date
-		const date = new Date(result[0].date).toISOString().split('T')[0];
-		expect(date).toEqual('2023-07-01');
 	});
 
 	it('latestIntentions', async () => {
@@ -524,53 +507,36 @@ describe('intentions', () => {
 		expect(result[0].text).toEqual('updated text');
 	});
 
-	it('delete removes the intention, its outcome links, and an orphaned outcome', async () => {
+	it('delete removes the intention and an orphaned outcome', async () => {
 		await seedIntentions(TEST_INTENTION);
-		const outcome = await db
+		await db
 			.insertInto('outcomes')
 			.values({ userId: DEFAULT_USER_ID, reviewed: 1, date: '2023-07-01' })
-			.returning('id')
-			.executeTakeFirstOrThrow();
-		await db
-			.insertInto('outcomes_intentions')
-			.values({ outcomeId: outcome.id as number, intentionId: TEST_INTENTION.id as number })
 			.execute();
 
 		await caller.intentions.delete(TEST_INTENTION.id as number);
 
 		const intentions = (await caller.intentions.list(undefined)) as Intention[];
 		expect(intentions).toHaveLength(0);
-		const links = await db.selectFrom('outcomes_intentions').selectAll().execute();
-		expect(links).toHaveLength(0);
 		const outcomes = await db.selectFrom('outcomes').selectAll().execute();
 		expect(outcomes).toHaveLength(0);
 	});
 
-	it('delete keeps an outcome that still has other intentions', async () => {
+	it('delete keeps an outcome that still has other intentions on the same day', async () => {
 		const intention2 = { ...TEST_INTENTION, id: 2, orderNumber: 2 };
 		await seedIntentions(TEST_INTENTION, intention2);
-		const outcome = await db
+		await db
 			.insertInto('outcomes')
 			.values({ userId: DEFAULT_USER_ID, reviewed: 1, date: '2023-07-01' })
-			.returning('id')
-			.executeTakeFirstOrThrow();
-		await db
-			.insertInto('outcomes_intentions')
-			.values([
-				{ outcomeId: outcome.id as number, intentionId: TEST_INTENTION.id as number },
-				{ outcomeId: outcome.id as number, intentionId: intention2.id as number }
-			])
 			.execute();
 
 		await caller.intentions.delete(TEST_INTENTION.id as number);
 
 		const intentions = (await caller.intentions.list(undefined)) as Intention[];
 		expect(intentions).toHaveLength(1);
+		expect(intentions[0].id).toEqual(intention2.id);
 		const outcomes = await db.selectFrom('outcomes').selectAll().execute();
 		expect(outcomes).toHaveLength(1);
-		const links = await db.selectFrom('outcomes_intentions').selectAll().execute();
-		expect(links).toHaveLength(1);
-		expect(links[0].intentionId).toEqual(intention2.id);
 	});
 
 	it('updateIntentions renumbers same-date rows outside the payload instead of colliding', async () => {

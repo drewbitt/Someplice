@@ -1,6 +1,5 @@
 <script lang="ts">
 	import GoalColorPalette from './GoalColorPalette.svelte';
-	import { readableTextColor } from '#lib/utils/index.js';
 
 	let {
 		goalColor = $bindable(),
@@ -36,8 +35,8 @@
 {:else}
 	<div class="goal-box-title w-full">
 		<p
-			class="text-2xl leading-tight break-words sm:text-3xl"
-			style="color: {readableTextColor(goalColor)}"
+			class="text-2xl leading-tight break-words goal-contrast sm:text-3xl"
+			style="--goal-color: {goalColor}"
 			{title}
 		>
 			{title}

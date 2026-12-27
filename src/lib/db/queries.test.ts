@@ -64,6 +64,7 @@ describe('outcome query helpers', () => {
 				orderNumber: 1,
 				status: 'pending',
 				text: 'Read',
+				day: '2023-07-01',
 				date: '2023-07-01T00:00:00.000Z'
 			})
 			.execute();
@@ -78,7 +79,6 @@ describe('outcome query helpers', () => {
 				}))
 			)
 			.execute();
-		await db.insertInto('outcomes_intentions').values({ outcomeId: 1, intentionId: 1 }).execute();
 		await db
 			.insertInto('outcome_verdicts')
 			.values({ outcomeId: 2, goalId: 1, verdict: 'enough' })

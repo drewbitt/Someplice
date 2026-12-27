@@ -1,7 +1,6 @@
 import { authed } from '#lib/orpc/base.js';
 import { ORPCError } from '@orpc/server';
 import { getDb } from '#lib/db/db.js';
-import { sql } from 'kysely';
 import { z } from 'zod';
 import { PaginationSchema } from '../pagination.js';
 import { INTENTION_STATUSES, VERDICTS } from '../enums.js';
@@ -132,7 +131,7 @@ export const outcomes = {
 					if (intentionIds.length > 0) {
 						const days = await trx
 							.selectFrom('intentions')
-							.select(['id', sql<string>`DATE("date")`.as('day')])
+							.select(['id', 'day'])
 							.where('userId', '=', userId)
 							.where('id', 'in', intentionIds)
 							.execute();
@@ -153,14 +152,16 @@ export const outcomes = {
 					}
 
 					if (input.newIntentions.length > 0) {
-						const inserted = await trx
+						await trx
 							.insertInto('intentions')
-							.values(input.newIntentions.map((i) => ({ ...i, userId })))
-							.returning('id')
+							.values(
+								input.newIntentions.map((i) => ({
+									...i,
+									day: i.date.slice(0, 10),
+									userId
+								}))
+							)
 							.execute();
-						for (const row of inserted) {
-							intentionIds.push(row.id as number);
-						}
 					}
 
 					// Batch status updates by target status value instead of one UPDATE per row.
@@ -190,14 +191,6 @@ export const outcomes = {
 						.executeTakeFirstOrThrow();
 
 					const outcomeId = outcome.id as number;
-					const uniqueIntentionIds = [...new Set(intentionIds)];
-					if (uniqueIntentionIds.length > 0) {
-						await trx
-							.insertInto('outcomes_intentions')
-							.values(uniqueIntentionIds.map((intentionId) => ({ outcomeId, intentionId })))
-							.onConflict((oc) => oc.doNothing())
-							.execute();
-					}
 
 					const patch = input.verdictEdits;
 					const deleteVerdicts = trx

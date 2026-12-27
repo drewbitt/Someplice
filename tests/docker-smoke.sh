@@ -22,13 +22,9 @@ cleanup() {
 trap cleanup EXIT
 
 start() {
-  local extra_env=()
-  if [ -n "${2:-}" ]; then
-    extra_env=(-e "SOMEPLICE_API_TOKEN=$2")
-  fi
   docker run -d --name "$name" "${run_options[@]}" \
     --mount "type=volume,source=$1,target=/app/data" \
-    -e SOMEPLICE_TIMEZONE=UTC "${extra_env[@]}" -p 127.0.0.1::3000 "$image" >/dev/null
+    -e SOMEPLICE_TIMEZONE=UTC -p 127.0.0.1::3000 "$image" >/dev/null
   port=$(docker port "$name" 3000/tcp | cut -d: -f2)
   url="http://127.0.0.1:$port"
   for _ in {1..90}; do
@@ -69,6 +65,6 @@ docker cp "$name:/app/data/." - | docker run --rm -i "${run_options[@]}" \
   --mount "type=volume,source=$restore_volume,target=/app/data" \
   --entrypoint tar "$image" --no-same-owner -x -C /app/data
 docker rm "$name" >/dev/null
-start "$restore_volume" container-smoke-token
-check restore container-smoke-token
+start "$restore_volume"
+check restore spl_container-smoke-token
 echo "Container smoke test passed: $platform"

@@ -20,12 +20,14 @@ it('serves JSON for the configured day and running timer via Bearer token', asyn
 	setDb(db);
 	await runMigrations(db);
 	await seedTestUser(db);
-	vi.stubEnv('SOMEPLICE_API_TOKEN', undefined);
 	vi.useFakeTimers({ toFake: ['Date'] });
 	vi.setSystemTime(new Date('2026-10-20T00:10:00.000Z'));
 	try {
 		expect((await getToday()).status).toBe(401);
-		vi.stubEnv('SOMEPLICE_API_TOKEN', 'someplice-test-token');
+		const apiToken = await createApiToken(db, DEFAULT_USER_ID, {
+			name: 'today-test',
+			scopes: ['today:read']
+		});
 		const unauthorized = await getToday('Bearer wrong-token');
 		expect(unauthorized.status).toBe(401);
 		expect(unauthorized.headers.get('www-authenticate')).toBe('Bearer');
@@ -53,6 +55,7 @@ it('serves JSON for the configured day and running timer via Bearer token', asyn
 				goalId: 1,
 				status: 'pending',
 				text: 'Read a chapter',
+				day: '2026-10-19',
 				date: '2026-10-19T12:00:00.000Z',
 				orderNumber: 1
 			})
@@ -66,7 +69,7 @@ it('serves JSON for the configured day and running timer via Bearer token', asyn
 			preferences: {}
 		});
 
-		const response = await getToday('Bearer someplice-test-token');
+		const response = await getToday(`Bearer ${apiToken.token}`);
 		expect(response.status).toBe(200);
 		expect(response.headers.get('cache-control')).toBe('no-store');
 		expect(await response.json()).toEqual({
@@ -102,7 +105,7 @@ it('serves JSON for the configured day and running timer via Bearer token', asyn
 		});
 
 		vi.setSystemTime(new Date('2026-10-20T00:35:00.000Z'));
-		expect(await (await getToday('Bearer someplice-test-token')).json()).toMatchObject({
+		expect(await (await getToday(`Bearer ${apiToken.token}`)).json()).toMatchObject({
 			timer: null
 		});
 		expect(
@@ -177,7 +180,10 @@ it('returns unified oRPC error JSON on 401 and attaches CORS headers across pref
 		});
 
 		vi.stubEnv('SOMEPLICE_API_CORS_ORIGIN', 'https://companion.example');
-		vi.stubEnv('SOMEPLICE_API_TOKEN', 'cors-test-token');
+		const corsToken = await createApiToken(db, DEFAULT_USER_ID, {
+			name: 'cors-test',
+			scopes: ['today:read']
+		});
 		const url = new URL('http://localhost/api/v1/today');
 		const preflight = await handleApiV1Request(
 			new Request(url, {
@@ -204,7 +210,7 @@ it('returns unified oRPC error JSON on 401 and attaches CORS headers across pref
 			new Request(url, {
 				headers: {
 					origin: 'https://companion.example',
-					authorization: 'Bearer cors-test-token',
+					authorization: `Bearer ${corsToken.token}`,
 					accept: 'text/plain'
 				}
 			}),
@@ -251,6 +257,7 @@ it('supports scoped priorities, outcomes review, and journey endpoints with tena
 				status: 'pending',
 				text: 'Review outcomes via API',
 				subIntentionQualifier: null,
+				day: '2026-10-19',
 				date: '2026-10-19T12:00:00.000Z'
 			})
 			.returning('id')

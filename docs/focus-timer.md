@@ -8,7 +8,7 @@ The Plan view has a compact timer with a start button and a settings button. Sel
 
 Use **Timer settings** to change the mode and durations before starting. From Plan, a work session can start with a pending intention or start unassigned. After it finishes, use **Assign focus time**, **Change intention**, or **Today's sessions** in Focus to credit it to an intention from the session's starting day. You can credit intentions you've already checked off. Plan shows each intention's total focus time and Pomodoro count. Intention completion and daily review verdicts are separate actions.
 
-Sessions are stored in SQLite, with one running or paused timer per installation. Reloading or returning after browser sleep restores the clock from timestamps. Expiration records at most the planned duration and never starts another session automatically. Retried starts and stale controls cannot create duplicate sessions or change a newer timer.
+Sessions are stored in SQLite, with one running or paused timer per user. Reloading or returning after browser sleep restores the clock from timestamps. Expiration records at most the planned duration and never starts another session automatically. Retried starts and stale controls cannot create duplicate sessions or change a newer timer.
 
 History retains the original starting day and intention text, including after an intention is deleted. Today shows recent sessions and totals; interrupted Pomodoros and breaks do not contribute recorded work time.
 

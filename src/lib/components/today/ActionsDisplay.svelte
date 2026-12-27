@@ -1,3 +1,12 @@
+<script module lang="ts">
+	const todayHeadingFormatter = new Intl.DateTimeFormat('en-US', {
+		weekday: 'long',
+		month: 'short',
+		day: 'numeric',
+		timeZone: 'UTC'
+	});
+</script>
+
 <script lang="ts">
 	import { orpc } from '#lib/orpc/client.js';
 	import { todayPageErrorStore } from '#lib/stores/errors.svelte.js';
@@ -7,6 +16,7 @@
 	import { formatClock } from '#lib/focus.js';
 	import { getOptionalFocusTimer } from '#lib/stores/focus-timer.svelte.js';
 	import { dndzone, SOURCES, TRIGGERS, type DndEvent } from 'svelte-dnd-action';
+	import EllipsisVertical from 'virtual:icons/lucide/ellipsis-vertical';
 	import Menu from 'virtual:icons/lucide/menu';
 	import type { Goal, Intention } from '#lib/orpc/types.js';
 	import IntentionsModal from './IntentionsModal.svelte';
@@ -157,15 +167,7 @@
 					{intentions.length === 1 ? 'intention' : 'intentions'} for today,
 				</h2>
 				<h2 class="text-2xl font-bold text-base-content/60 tabular-nums">
-					{(() => {
-						const formatter = new Intl.DateTimeFormat('en-US', {
-							weekday: 'long',
-							month: 'short',
-							day: 'numeric',
-							timeZone: 'UTC'
-						});
-						return formatter.format(new Date(today));
-					})()}
+					{todayHeadingFormatter.format(new Date(today))}
 				</h2>
 			</div>
 		{/if}
@@ -205,21 +207,7 @@
 							showIntentionModal = true;
 						}}
 					>
-						<svg xmlns="http://www.w3.org/2000/svg" width="1em" height="1em" viewBox="0 0 16 16">
-							<g
-								fill="none"
-								stroke="currentColor"
-								stroke-linecap="round"
-								stroke-linejoin="round"
-								stroke-width="1.5"
-							>
-								<circle cx="8" cy="2.5" r=".75" /><circle cx="8" cy="8" r=".75" /><circle
-									cx="8"
-									cy="13.5"
-									r=".75"
-								/>
-							</g>
-						</svg>
+						<EllipsisVertical class="size-4" aria-hidden="true" />
 					</button>
 					<Menu class="hidden w-4 shrink-0 opacity-40 sm:block" aria-hidden="true" />
 					<input

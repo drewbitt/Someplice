@@ -12,9 +12,6 @@ import { createNodeSqliteDialect } from './node-sqlite.ts';
 import { configureSqlite } from './db.ts';
 import { runMigrations } from './migrate-to-latest.ts';
 import * as initial from './migrations/001_initial.ts';
-import * as focus from './migrations/002_focus_sessions.ts';
-import * as focusIndex from './migrations/003_focus_started_at_index.ts';
-import * as multiUser from './migrations/004_multi_user.ts';
 
 const APP_TABLES = [
 	'api_tokens',
@@ -25,10 +22,8 @@ const APP_TABLES = [
 	'oauth_accounts',
 	'outcome_verdicts',
 	'outcomes',
-	'outcomes_intentions',
 	'priorities',
 	'sessions',
-	'settings',
 	'user_settings',
 	'users'
 ].sort();
@@ -37,19 +32,17 @@ const APP_INDEXES = [
 	'idx_focus_sessions_intentionId',
 	'idx_focus_sessions_userId_day',
 	'idx_focus_sessions_userId_startedAt',
-	'idx_goal_logs_goalId_date',
+	'idx_goal_logs_goalId_id',
 	'idx_goals_userId_active_orderNumber',
 	'idx_intentions_goalId',
-	'idx_intentions_userId_date',
 	'idx_oauth_accounts_userId',
 	'idx_outcome_verdicts_goalId',
-	'idx_outcomes_intentions_intentionId',
 	'idx_priorities_completed',
 	'idx_sessions_expiresAt',
 	'idx_sessions_userId_expiresAt',
 	'uq_focus_sessions_active',
 	'uq_goals_active_orderNumber',
-	'uq_intentions_date_orderNumber',
+	'uq_intentions_userId_day_orderNumber',
 	'uq_outcome_verdicts_outcomeId_goalId',
 	'uq_priorities_active_goalId'
 ].sort();
@@ -100,14 +93,15 @@ describe('migrations', () => {
 		}
 	});
 
-	it('creates the current status schema without the obsolete completed field', async () => {
+	it('creates the current status schema with a single squashed migration', async () => {
 		const columns = await sql<{
 			name: string;
 			dflt_value: string | null;
 		}>`PRAGMA table_info(intentions)`.execute(db);
 		expect(columns.rows.some((column) => column.name === 'completed')).toBe(false);
+		expect(columns.rows.some((column) => column.name === 'day')).toBe(true);
 		expect(columns.rows.find((column) => column.name === 'status')?.dflt_value).toBe("'pending'");
-		expect((await sql`SELECT * FROM kysely_migration`.execute(db)).rows).toHaveLength(4);
+		expect((await sql`SELECT * FROM kysely_migration`.execute(db)).rows).toHaveLength(1);
 	});
 
 	it('refuses obsolete migration metadata without rewriting user data', async () => {
@@ -167,71 +161,161 @@ describe('migrations', () => {
 	});
 
 	it('the baseline rolls back and rebuilds cleanly', async () => {
-		await multiUser.down(migrationDb);
-		await focusIndex.down(migrationDb);
-		await focus.down(migrationDb);
 		await initial.down(migrationDb);
 		expect(await listObjects(db, 'table')).toEqual([]);
 		expect(await listObjects(db, 'index')).toEqual([]);
 
 		await initial.up(migrationDb);
-		await focus.up(migrationDb);
-		await focusIndex.up(migrationDb);
-		await multiUser.up(migrationDb);
 		expect((await listObjects(db, 'table')).sort()).toEqual(APP_TABLES);
 		expect((await listObjects(db, 'index')).sort()).toEqual(APP_INDEXES);
 	});
 
-	it('upgrades a populated v1 baseline to multi-user and enforces user cascade deletes', async () => {
+	it('enforces pure-SQLite subIntentionQualifier and day-matches-date checks', async () => {
 		const sqlite = new DatabaseSync(':memory:');
 		configureSqlite(sqlite);
-		const baseline = new Kysely<DB>({ dialect: createNodeSqliteDialect(sqlite) });
+		const testDb = new Kysely<DB>({ dialect: createNodeSqliteDialect(sqlite) });
 		try {
-			const { error } = await new Migrator({
-				db: baseline,
-				provider: { getMigrations: async () => ({ '001_initial': initial }) }
-			}).migrateToLatest();
-			expect(error).toBeUndefined();
-			await sql`INSERT INTO settings ("key", value) VALUES ('timezone', 'America/New_York')`.execute(
-				baseline
-			);
-			await sql`INSERT INTO goals (active, orderNumber, title, color) VALUES (1, 1, 'Keep me', 'navy')`.execute(
-				baseline
-			);
-			await sql`INSERT INTO intentions (goalId, orderNumber, status, text, date) VALUES (1, 1, 'pending', 'Act', '2026-10-01T12:00:00.000Z')`.execute(
-				baseline
-			);
-			await sql`INSERT INTO outcomes (reviewed, date) VALUES (1, '2026-10-01')`.execute(baseline);
-			await sql`INSERT INTO outcome_verdicts (outcomeId, goalId, verdict) VALUES (1, 1, 'enough')`.execute(
-				baseline
-			);
+			await runMigrations(testDb);
+			await seedTestUser(testDb);
+			const goal = await testDb
+				.insertInto('goals')
+				.values({
+					userId: DEFAULT_USER_ID,
+					active: 1,
+					orderNumber: 1,
+					title: 'Checks',
+					color: 'navy'
+				})
+				.returning('id')
+				.executeTakeFirstOrThrow();
 
-			await runMigrations(baseline);
+			await testDb
+				.insertInto('intentions')
+				.values([
+					{
+						userId: DEFAULT_USER_ID,
+						goalId: goal.id!,
+						orderNumber: 1,
+						status: 'pending',
+						text: 'Null qualifier',
+						subIntentionQualifier: null,
+						day: '2026-10-01',
+						date: '2026-10-01T12:00:00.000Z'
+					},
+					{
+						userId: DEFAULT_USER_ID,
+						goalId: goal.id!,
+						orderNumber: 2,
+						status: 'pending',
+						text: 'Single letter',
+						subIntentionQualifier: 'a',
+						day: '2026-10-01',
+						date: '2026-10-01T12:00:00.000Z'
+					},
+					{
+						userId: DEFAULT_USER_ID,
+						goalId: goal.id!,
+						orderNumber: 3,
+						status: 'pending',
+						text: 'Three letters',
+						subIntentionQualifier: 'abc',
+						day: '2026-10-01',
+						date: '2026-10-01T12:00:00.000Z'
+					}
+				])
+				.execute();
 
-			expect(await baseline.selectFrom('goals').selectAll().execute()).toMatchObject([
-				{ userId: DEFAULT_USER_ID, title: 'Keep me' }
-			]);
-			expect(await baseline.selectFrom('intentions').selectAll().execute()).toMatchObject([
-				{ userId: DEFAULT_USER_ID, text: 'Act' }
-			]);
-			expect(await baseline.selectFrom('outcomes').selectAll().execute()).toMatchObject([
-				{ userId: DEFAULT_USER_ID, date: '2026-10-01', reviewed: 1 }
-			]);
-			expect(await baseline.selectFrom('outcome_verdicts').selectAll().execute()).toHaveLength(1);
-			expect(await baseline.selectFrom('user_settings').selectAll().execute()).toEqual([
-				{ userId: DEFAULT_USER_ID, key: 'timezone', value: 'America/New_York' }
-			]);
-			expect(await baseline.selectFrom('focus_sessions').selectAll().execute()).toEqual([]);
+			for (const bad of ['A', 'abcd', '1', 'a-']) {
+				await expect(
+					testDb
+						.insertInto('intentions')
+						.values({
+							userId: DEFAULT_USER_ID,
+							goalId: goal.id!,
+							orderNumber: 10,
+							status: 'pending',
+							text: 'Bad qualifier',
+							subIntentionQualifier: bad,
+							day: '2026-10-01',
+							date: '2026-10-01T12:00:00.000Z'
+						})
+						.execute()
+				).rejects.toThrow();
+			}
+
+			await expect(
+				testDb
+					.insertInto('intentions')
+					.values({
+						userId: DEFAULT_USER_ID,
+						goalId: goal.id!,
+						orderNumber: 11,
+						status: 'pending',
+						text: 'Mismatched day',
+						subIntentionQualifier: null,
+						day: '2026-10-02',
+						date: '2026-10-01T12:00:00.000Z'
+					})
+					.execute()
+			).rejects.toThrow();
+		} finally {
+			await testDb.destroy();
+		}
+	});
+
+	it('enforces user cascade deletes across tenant tables', async () => {
+		const sqlite = new DatabaseSync(':memory:');
+		configureSqlite(sqlite);
+		const testDb = new Kysely<DB>({ dialect: createNodeSqliteDialect(sqlite) });
+		try {
+			await runMigrations(testDb);
+			await seedTestUser(testDb);
+			await testDb
+				.insertInto('user_settings')
+				.values({ userId: DEFAULT_USER_ID, key: 'timezone', value: 'America/New_York' })
+				.execute();
+			const goal = await testDb
+				.insertInto('goals')
+				.values({
+					userId: DEFAULT_USER_ID,
+					active: 1,
+					orderNumber: 1,
+					title: 'Keep me',
+					color: 'navy'
+				})
+				.returning('id')
+				.executeTakeFirstOrThrow();
+			await testDb
+				.insertInto('intentions')
+				.values({
+					userId: DEFAULT_USER_ID,
+					goalId: goal.id!,
+					orderNumber: 1,
+					status: 'pending',
+					text: 'Act',
+					day: '2026-10-01',
+					date: '2026-10-01T12:00:00.000Z'
+				})
+				.execute();
+			const outcome = await testDb
+				.insertInto('outcomes')
+				.values({ userId: DEFAULT_USER_ID, reviewed: 1, date: '2026-10-01' })
+				.returning('id')
+				.executeTakeFirstOrThrow();
+			await testDb
+				.insertInto('outcome_verdicts')
+				.values({ outcomeId: outcome.id!, goalId: goal.id!, verdict: 'enough' })
+				.execute();
 
 			// Deleting a user must cascade across every tenant table without leaving orphans.
-			await baseline.deleteFrom('users').where('id', '=', DEFAULT_USER_ID).execute();
-			expect(await baseline.selectFrom('goals').selectAll().execute()).toEqual([]);
-			expect(await baseline.selectFrom('intentions').selectAll().execute()).toEqual([]);
-			expect(await baseline.selectFrom('outcomes').selectAll().execute()).toEqual([]);
-			expect(await baseline.selectFrom('outcome_verdicts').selectAll().execute()).toEqual([]);
-			expect(await baseline.selectFrom('user_settings').selectAll().execute()).toEqual([]);
+			await testDb.deleteFrom('users').where('id', '=', DEFAULT_USER_ID).execute();
+			expect(await testDb.selectFrom('goals').selectAll().execute()).toEqual([]);
+			expect(await testDb.selectFrom('intentions').selectAll().execute()).toEqual([]);
+			expect(await testDb.selectFrom('outcomes').selectAll().execute()).toEqual([]);
+			expect(await testDb.selectFrom('outcome_verdicts').selectAll().execute()).toEqual([]);
+			expect(await testDb.selectFrom('user_settings').selectAll().execute()).toEqual([]);
 		} finally {
-			await baseline.destroy();
+			await testDb.destroy();
 		}
 	});
 });
