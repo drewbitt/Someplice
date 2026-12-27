@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.7.0](https://github.com/drewbitt/Someplice/compare/v0.6.2...v0.7.0) (2026-12-27)
+
+
+### chore
+
+* release 0.7.0 ([166bdfb](https://github.com/drewbitt/Someplice/commit/166bdfb9a3f4dbffe4793b3518bfda3f963c0e19))
+
+
+### Performance Improvements
+
+* squash schema, preload Today SSR state, and polish modals and contrast ([#347](https://github.com/drewbitt/Someplice/issues/347)) ([a03226a](https://github.com/drewbitt/Someplice/commit/a03226a48dae008bef2ef08a2a7180ac61737466))
+
 ## [0.6.2](https://github.com/drewbitt/Someplice/compare/v0.6.1...v0.6.2) (2026-12-27)
 
 
