@@ -28,9 +28,7 @@ class ConnectionMutex {
 		while (this.#promise) {
 			await this.#promise;
 		}
-		this.#promise = new Promise((resolve) => {
-			this.#resolve = resolve;
-		});
+		({ promise: this.#promise, resolve: this.#resolve } = Promise.withResolvers<void>());
 	}
 
 	unlock(): void {
