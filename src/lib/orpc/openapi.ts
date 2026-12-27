@@ -57,7 +57,7 @@ export const openApiHandler = new OpenAPIHandler(v1Router, {
 	plugins: [
 		new CORSPlugin({
 			origin: (origin) => allowedCorsOrigin(origin),
-			allowMethods: ['GET', 'POST', 'PATCH', 'DELETE', 'OPTIONS'],
+			allowMethods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
 			allowHeaders: ['Authorization', 'Content-Type']
 		}),
 		new OpenAPIReferencePlugin({
@@ -72,7 +72,7 @@ export const openApiHandler = new OpenAPIHandler(v1Router, {
 						title: 'Someplice API',
 						version: '1.0.0',
 						description:
-							'Self-hosted goals, daily intentions, and focus timer REST API. Authenticate with a per-user scoped Bearer token created in /settings.'
+							'Self-hosted goals, daily intentions, focus timer, outcomes, and journey REST API. Authenticate with a per-user scoped Bearer token created in /settings.'
 					},
 					servers: [{ url: `${origin}/api/v1` }],
 					security: [{ bearerAuth: [] }],

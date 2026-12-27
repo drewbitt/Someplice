@@ -38,7 +38,7 @@ The database initializes and migrates automatically on startup.
 
 ## REST API
 
-Create per-user scoped Bearer tokens (`spl_...`) in `/settings` to access `/api/v1/*` (`me`, `today`, `goals`, `intentions`, `focus`). The OpenAPI 3.1 schema is served at `GET /api/v1/openapi.json` and interactive Scalar API documentation at `GET /api/v1/docs`. (Internal web app calls use oRPC over `/api/rpc/*`.)
+Create per-user scoped Bearer tokens (`spl_...`) in `/settings` to access `/api/v1/*` (`me`, `today`, `goals`, `intentions`, `focus`, `outcomes`, `journey`). The OpenAPI 3.1 schema is served at `GET /api/v1/openapi.json` and interactive Scalar API documentation at `GET /api/v1/docs`. (Internal web app calls use oRPC over `/api/rpc/*`.)
 
 ```bash
 curl -H "Authorization: Bearer $TOKEN" http://localhost:3000/api/v1/today

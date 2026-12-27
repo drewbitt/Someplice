@@ -68,11 +68,18 @@ export const authed = pub.use(({ context, next }) => {
 });
 
 export const scoped = (requiredScope: ApiScope) =>
-	authed.use(({ context, next }) => {
-		if (context.scopes && !context.scopes.includes(requiredScope)) {
-			throw new ORPCError('FORBIDDEN', {
-				message: `Token requires the "${requiredScope}" scope.`
-			});
-		}
-		return next();
-	});
+	authed
+		.route({
+			spec: (spec) => ({
+				...spec,
+				'x-scopes': [requiredScope]
+			})
+		})
+		.use(({ context, next }) => {
+			if (context.scopes && !context.scopes.includes(requiredScope)) {
+				throw new ORPCError('FORBIDDEN', {
+					message: `Token requires the "${requiredScope}" scope.`
+				});
+			}
+			return next();
+		});
