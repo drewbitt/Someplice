@@ -7,6 +7,11 @@ declare global {
 			user: AuthUser | null;
 			sessionId: SessionIdHash | null;
 			authMode: AuthMode;
+			daySettings?: Promise<{
+				timeZone: string;
+				dayStartHour: number;
+				needsBrowserTimeZone: boolean;
+			}>;
 		}
 	}
 }

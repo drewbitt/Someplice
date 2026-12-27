@@ -4,10 +4,14 @@ import { sql } from 'kysely';
 import { getDb } from '#lib/db/db.js';
 import { configuredZoneNow } from '#lib/db/queries.js';
 import type { UserId } from '#lib/types/auth.js';
-import { loadJourneyGoals, type JourneyWindow } from '#lib/components/journey/windows.js';
+import {
+	journeyDates,
+	loadJourneyGoals,
+	type JourneyWindow
+} from '#lib/components/journey/windows.js';
 import { authed } from '../base.js';
 import type { Context } from '../context.js';
-import { getGoalsOnDate } from './goals.js';
+import { getGoalsForDates } from './goals.js';
 import { intentions } from './intentions.js';
 import { outcomes } from './outcomes.js';
 import { priorities } from './priorities.js';
@@ -58,9 +62,15 @@ async function loadWindow(
 		completedPriorities,
 		focusByDate
 	};
+	const goalsByDay = await getGoalsForDates(
+		journeyDates(rows).map((date) => new Date(date)),
+		userId
+	);
 	return {
 		...rows,
-		goalsByDate: await loadJourneyGoals(rows, (date) => getGoalsOnDate(date, userId))
+		goalsByDate: await loadJourneyGoals(rows, (date) =>
+			Promise.resolve(goalsByDay.get(date.toISOString().slice(0, 10)) ?? [[], []])
+		)
 	};
 }
 
@@ -69,34 +79,63 @@ export const journey = {
 		.input(z.object({ before: z.iso.date() }).optional())
 		.handler(async ({ context, input }) => {
 			const limit = 15;
+			const branchLimit = limit + 1;
 			const userId = context.user.id;
 			const before = input?.before;
 			const db = getDb();
 			const endDate = before ? new Date(before) : await configuredZoneNow(db, userId);
 			if (before) endDate.setUTCDate(endDate.getUTCDate() - 1);
-			const dates = await db
-				.selectFrom(
-					db
-						.selectFrom('intentions')
-						.select(sql<string>`DATE(date)`.as('day'))
-						.where('userId', '=', userId)
-						.union(db.selectFrom('outcomes').select('date as day').where('userId', '=', userId))
-						.union(
-							db
-								.selectFrom('priorities')
-								.innerJoin('goals', 'goals.id', 'priorities.goalId')
-								.select(sql<string>`DATE(priorities.completedAt)`.as('day'))
-								.where('goals.userId', '=', userId)
-								.where('priorities.completedAt', 'is not', null)
-						)
-						.union(completedWork(userId).select('day'))
-						.as('journey_days')
-				)
-				.select('day')
-				.$if(before !== undefined, (query) => query.where('day', '<', before!))
-				.orderBy('day', 'desc')
-				.limit(limit + 1)
-				.execute();
+			const intentionsBefore = before !== undefined ? sql`AND DATE("date") < ${before}` : sql``;
+			const outcomesBefore = before !== undefined ? sql`AND "date" < ${before}` : sql``;
+			const prioritiesBefore =
+				before !== undefined ? sql`AND "priorities"."completedAt" < ${before}` : sql``;
+			const focusBefore = before !== undefined ? sql`AND "day" < ${before}` : sql``;
+
+			const { rows: dates } = await sql<{ day: string }>`
+				SELECT day FROM (
+					SELECT day FROM (
+						SELECT DATE("date") AS day
+						FROM "intentions"
+						WHERE "userId" = ${userId} ${intentionsBefore}
+						GROUP BY DATE("date")
+						ORDER BY day DESC
+						LIMIT ${branchLimit}
+					)
+					UNION
+					SELECT day FROM (
+						SELECT "date" AS day
+						FROM "outcomes"
+						WHERE "userId" = ${userId} ${outcomesBefore}
+						ORDER BY "date" DESC
+						LIMIT ${branchLimit}
+					)
+					UNION
+					SELECT day FROM (
+						SELECT DISTINCT DATE("priorities"."completedAt") AS day
+						FROM "priorities"
+						INNER JOIN "goals" ON "goals"."id" = "priorities"."goalId"
+						WHERE "goals"."userId" = ${userId}
+						  AND "priorities"."completedAt" IS NOT NULL
+						  ${prioritiesBefore}
+						ORDER BY day DESC
+						LIMIT ${branchLimit}
+					)
+					UNION
+					SELECT day FROM (
+						SELECT DISTINCT "day"
+						FROM "focus_sessions"
+						WHERE "userId" = ${userId}
+						  AND "status" = 'completed'
+						  AND "elapsedSeconds" > 0
+						  AND "kind" IN ('pomodoro', 'hourglass')
+						  ${focusBefore}
+						ORDER BY "day" DESC
+						LIMIT ${branchLimit}
+					)
+				) AS journey_days
+				ORDER BY day DESC
+				LIMIT ${branchLimit}
+			`.execute(db);
 
 			const oldest = dates.slice(0, limit).at(-1)?.day;
 			const newest = dates[0] ? new Date(dates[0].day) : endDate;

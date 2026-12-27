@@ -97,31 +97,82 @@ export async function getGoalsOnDate(
 	date: Date,
 	userId: UserId = DEFAULT_USER_ID
 ): Promise<[Goal[], Goal[]]> {
-	const { endDate } = adjustToUTCStartAndEndOfDay(date, date);
-	const cutoff = endDate.toISOString();
-	const { rows } = await sql<Goal & { historyType: 'start' | 'end' }>`
-		SELECT goals.id, goals.active, goals.title, goals.description, goals.color,
-			COALESCE((
-				SELECT orderNumber FROM goal_logs
-				WHERE goalId = goals.id AND date <= ${cutoff}
-				AND orderNumber IS NOT NULL ORDER BY id DESC LIMIT 1
-			), goals.orderNumber) AS orderNumber,
-			goal_logs.date, goal_logs.type AS historyType
-		FROM goals
-		INNER JOIN goal_logs ON goal_logs.id = (
-			SELECT id FROM goal_logs
-			WHERE goalId = goals.id AND date <= ${cutoff}
-			AND type IN ('start', 'end') ORDER BY id DESC LIMIT 1
-		)
-		WHERE goals.userId = ${userId}
-		ORDER BY orderNumber ASC
-	`.execute(getDb());
-	const active: Goal[] = [];
-	const archived: Goal[] = [];
-	for (const { historyType, ...goal } of rows) {
-		(historyType === 'start' ? active : archived).push(goal);
+	const dayKey = date.toISOString().slice(0, 10);
+	const byDate = await getGoalsForDates([date], userId);
+	return byDate.get(dayKey) ?? [[], []];
+}
+
+export async function getGoalsForDates(
+	dates: Date[],
+	userId: UserId = DEFAULT_USER_ID
+): Promise<Map<string, [Goal[], Goal[]]>> {
+	const result = new Map<string, [Goal[], Goal[]]>();
+	if (dates.length === 0) return result;
+
+	const cutoffs = new Map<string, string>();
+	let maxCutoff = '';
+	for (const date of dates) {
+		const dayKey = date.toISOString().slice(0, 10);
+		if (cutoffs.has(dayKey)) continue;
+		const cutoff = adjustToUTCStartAndEndOfDay(date, date).endDate.toISOString();
+		cutoffs.set(dayKey, cutoff);
+		if (cutoff > maxCutoff) maxCutoff = cutoff;
 	}
-	return [active, archived];
+
+	const db = getDb();
+	const userGoals = await db
+		.selectFrom('goals')
+		.select(['id', 'active', 'orderNumber', 'title', 'description', 'color'])
+		.where('userId', '=', userId)
+		.execute();
+
+	const goalIds = userGoals.flatMap((g) => (g.id === null ? [] : [g.id]));
+	if (goalIds.length === 0) {
+		for (const dayKey of cutoffs.keys()) {
+			result.set(dayKey, [[], []]);
+		}
+		return result;
+	}
+
+	const logs = await db
+		.selectFrom('goal_logs')
+		.select(['id', 'goalId', 'orderNumber', 'type', 'date'])
+		.where('goalId', 'in', goalIds)
+		.where('date', '<=', maxCutoff)
+		.orderBy('id', 'desc')
+		.execute();
+
+	const logsByGoal = Map.groupBy(logs, (log) => log.goalId);
+
+	for (const [dayKey, cutoff] of cutoffs) {
+		const active: (Goal & { date: string })[] = [];
+		const archived: (Goal & { date: string })[] = [];
+		for (const goal of userGoals) {
+			if (goal.id === null) continue;
+			const goalLogs = logsByGoal.get(goal.id);
+			if (!goalLogs) continue;
+			const statusLog = goalLogs.find(
+				(log) => log.date <= cutoff && (log.type === 'start' || log.type === 'end')
+			);
+			if (!statusLog) continue;
+			const orderLog = goalLogs.find((log) => log.date <= cutoff && log.orderNumber !== null);
+			const entry = {
+				id: goal.id,
+				active: goal.active,
+				title: goal.title,
+				description: goal.description,
+				color: goal.color,
+				orderNumber: orderLog?.orderNumber ?? goal.orderNumber,
+				date: statusLog.date
+			};
+			(statusLog.type === 'start' ? active : archived).push(entry);
+		}
+		active.sort((a, b) => a.orderNumber - b.orderNumber);
+		archived.sort((a, b) => a.orderNumber - b.orderNumber);
+		result.set(dayKey, [active, archived]);
+	}
+
+	return result;
 }
 
 async function stageGoalOrder(trx: Transaction<DB>, userId: UserId, ids: number[]) {
@@ -157,7 +208,9 @@ export const goals = {
 	listGoalsSortedByDate: authed
 		.input(z.number().nonnegative().lte(1).optional().default(1))
 		.handler(async ({ context, input }) => {
-			const goalsWithDate = await sql<Goal>`
+			const goalsWithDate = await sql<
+				Goal & { date?: string | null; startDate?: string | null; endDate?: string | null }
+			>`
 				SELECT
 					goals.id,
 					goals.active,
@@ -170,7 +223,9 @@ export const goals = {
 					goals.title,
 					goals.description,
 					goals.color,
-					(SELECT date FROM goal_logs gl3 WHERE gl3.goalId = goals.id AND gl3.type IN ('start', 'end') ORDER BY gl3.id DESC LIMIT 1) as date
+					(SELECT date FROM goal_logs gl3 WHERE gl3.goalId = goals.id AND gl3.type IN ('start', 'end') ORDER BY gl3.id DESC LIMIT 1) as date,
+					MAX(CASE WHEN goal_logs.type = 'start' THEN goal_logs.date END) AS startDate,
+					MAX(CASE WHEN goal_logs.type = 'end' THEN goal_logs.date END) AS endDate
 				FROM
 					goals
 				INNER JOIN

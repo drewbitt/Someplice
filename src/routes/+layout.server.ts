@@ -1,6 +1,6 @@
 import { building } from '$app/env';
 import { getDb } from '#lib/db/db.js';
-import { resolveDaySettings } from '#lib/db/queries.js';
+import { resolveRequestDaySettings } from '#lib/db/queries.js';
 import type { LayoutServerLoad } from './$types';
 
 export const load: LayoutServerLoad = async ({ locals }) => {
@@ -13,7 +13,7 @@ export const load: LayoutServerLoad = async ({ locals }) => {
 			needsBrowserTimeZone: false
 		};
 	}
-	const daySettings = await resolveDaySettings(getDb(), locals.user.id);
+	const daySettings = await resolveRequestDaySettings(locals, getDb());
 	return {
 		user: locals.user,
 		authMode: locals.authMode,

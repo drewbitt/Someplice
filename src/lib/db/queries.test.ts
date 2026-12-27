@@ -5,9 +5,9 @@ import { Kysely, sql } from 'kysely';
 import { DatabaseSync } from 'node:sqlite';
 import { afterEach, beforeEach, describe, expect, it } from 'vite-plus/test';
 import { createNodeSqliteDialect } from './node-sqlite.ts';
-import { deleteOrphanedOutcomes } from './queries';
+import { deleteOrphanedOutcomes, resolveRequestDaySettings } from './queries';
 import { DEFAULT_USER_ID } from '#lib/types/auth.js';
-import { seedTestUser } from '#lib/server/auth/test-helpers.js';
+import { DEFAULT_TEST_USER, seedTestUser } from '#lib/server/auth/test-helpers.js';
 
 describe('outcome query helpers', () => {
 	let db: Kysely<DB>;
@@ -132,5 +132,34 @@ describe('outcome query helpers', () => {
 			)
 		).rejects.toThrow('blocked');
 		expect(await db.selectFrom('outcomes').select('id').execute()).toHaveLength(1001);
+	});
+
+	it('memoizes resolveRequestDaySettings per request locals to a single SQL query', async () => {
+		await db
+			.insertInto('user_settings')
+			.values([
+				{ userId: DEFAULT_USER_ID, key: 'timezone', value: 'America/Los_Angeles' },
+				{ userId: DEFAULT_USER_ID, key: 'dayStartHour', value: '5' }
+			])
+			.execute();
+		const locals: App.Locals = {
+			user: DEFAULT_TEST_USER,
+			sessionId: null,
+			authMode: 'none'
+		};
+		queries = [];
+		const [first, second] = await Promise.all([
+			resolveRequestDaySettings(locals, db),
+			resolveRequestDaySettings(locals, db)
+		]);
+		const third = await resolveRequestDaySettings(locals, db);
+		expect(queries).toHaveLength(1);
+		expect(first).toEqual({
+			timeZone: 'America/Los_Angeles',
+			dayStartHour: 5,
+			needsBrowserTimeZone: false
+		});
+		expect(second).toEqual(first);
+		expect(third).toEqual(first);
 	});
 });
