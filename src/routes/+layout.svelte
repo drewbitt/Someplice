@@ -5,10 +5,10 @@
 	import { appDayStartHour, appTimeZone } from '#lib/stores/timezone.svelte.js';
 	import { refreshAll } from '$app/navigation';
 	import { orpc } from '#lib/orpc/client.js';
-	import { onMount, setContext } from 'svelte';
+	import { onMount } from 'svelte';
 	import { page } from '$app/state';
 	import FocusTimer from '#lib/components/FocusTimer.svelte';
-	import { createFocusTimer, focusTimerContext } from '#lib/stores/focus-timer.svelte.js';
+	import { createFocusTimer, setFocusTimer } from '#lib/stores/focus-timer.svelte.js';
 
 	let { children, data } = $props();
 	const focusView = $derived(page.route.id === '/today/focus');
@@ -18,7 +18,7 @@
 		() => page.data,
 		() => Boolean(data.user)
 	);
-	setContext(focusTimerContext, timer);
+	setFocusTimer(timer);
 
 	// One zone and rollover hour for every day boundary, server and client.
 	$effect.pre(() => {
@@ -96,7 +96,15 @@
 			{/if}
 			<p role="status" class="sr-only">{timer.announcement}</p>
 			{#if !focusView && (today || timer.active)}
-				<FocusTimer {timer} {today} />
+				<svelte:boundary>
+					<FocusTimer {timer} {today} />
+					{#snippet failed(_error, reset)}
+						<div role="alert" class="mb-3 alert justify-between text-sm alert-error">
+							<span>Focus timer encountered an error.</span>
+							<button type="button" class="btn btn-ghost btn-xs" onclick={reset}>Retry</button>
+						</div>
+					{/snippet}
+				</svelte:boundary>
 			{/if}
 			{@render children()}
 		</div>

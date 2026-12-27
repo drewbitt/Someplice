@@ -3,9 +3,9 @@
 	import { todayPageErrorStore } from '#lib/stores/errors.svelte.js';
 	import { goalColorForIntention, lightenHSL } from '#lib/utils/index.js';
 	import { intentionMatchKey, pendingMissDays } from '#lib/utils/notDones.js';
-	import { getContext, tick } from 'svelte';
+	import { tick } from 'svelte';
 	import { formatClock } from '#lib/focus.js';
-	import { focusTimerContext, type FocusTimerState } from '#lib/stores/focus-timer.svelte.js';
+	import { getOptionalFocusTimer } from '#lib/stores/focus-timer.svelte.js';
 	import { dndzone, SOURCES, TRIGGERS, type DndEvent } from 'svelte-dnd-action';
 	import Menu from 'virtual:icons/lucide/menu';
 	import type { Goal, Intention } from '#lib/orpc/types.js';
@@ -23,7 +23,7 @@
 		intentions: Intention[];
 	} = $props();
 
-	const focusTimer = getContext<FocusTimerState | undefined>(focusTimerContext);
+	const focusTimer = getOptionalFocusTimer();
 	const focusCredits = $derived(focusTimer?.details?.credits);
 
 	let showIntentionModal = $state(false);

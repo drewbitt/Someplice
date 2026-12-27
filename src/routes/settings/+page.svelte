@@ -4,8 +4,8 @@
 
 	let { data, form } = $props();
 
-	let timeZoneInput = $state('');
-	let dayStartHourInput = $state('0');
+	let timeZoneInput = $derived(data.timeZone);
+	let dayStartHourInput = $derived(String(data.dayStartHour));
 	let browserTimeZone = $state<string | null>(null);
 	let savingTimeZone = $state(false);
 	let creatingToken = $state(false);
@@ -22,11 +22,6 @@
 		typeof Intl !== 'undefined' && typeof Intl.supportedValuesOf === 'function'
 			? Intl.supportedValuesOf('timeZone')
 			: [];
-
-	$effect(() => {
-		timeZoneInput = data.timeZone;
-		dayStartHourInput = String(data.dayStartHour);
-	});
 
 	$effect(() => {
 		return () => {

@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { refreshAll } from '$app/navigation';
+	import { modalDialog } from '#lib/attachments/modal-dialog.js';
 	import { orpc } from '#lib/orpc/client.js';
 	import type { Goal, Priority } from '#lib/orpc/types.js';
 	import { appLogger } from '#lib/utils/app-logger.js';
@@ -19,7 +20,6 @@
 		onSaved?: () => void | Promise<void>;
 	} = $props();
 
-	let dialog: HTMLDialogElement;
 	let text = $state('');
 	let checkInDate = $state('');
 	let description = $state('');
@@ -27,21 +27,12 @@
 	let modalError = $state('');
 
 	$effect(() => {
-		if (dialog) {
-			if (showModal) {
-				text = priority?.text ?? '';
-				checkInDate = priority?.checkInDate ?? '';
-				description = priority?.description ?? '';
-				reflection = '';
-				modalError = '';
-				if (!dialog.open) {
-					dialog.showModal();
-				}
-			} else {
-				if (dialog.open) {
-					dialog.close();
-				}
-			}
+		if (showModal) {
+			text = priority?.text ?? '';
+			checkInDate = priority?.checkInDate ?? '';
+			description = priority?.description ?? '';
+			reflection = '';
+			modalError = '';
 		}
 	});
 
@@ -104,7 +95,7 @@
 	};
 </script>
 
-<dialog bind:this={dialog} class="modal" onclose={() => (showModal = false)}>
+<dialog {@attach modalDialog(() => showModal)} class="modal" onclose={() => (showModal = false)}>
 	<div class="modal-box">
 		<h3 class="text-lg font-bold">
 			{goal.orderNumber}
