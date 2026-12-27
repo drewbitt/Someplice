@@ -13,7 +13,7 @@
 		closeModal
 	}: { goals: Goal[]; opened: boolean; intention: Intention; closeModal: () => void } = $props();
 
-	let showDBErrorNotification = $state(false);
+	let modalError = $state('');
 
 	let closeAppendModal = () => {
 		opened = false;
@@ -21,16 +21,15 @@
 	};
 	let appendText = async (text: string) => {
 		if (intention.id != null) {
+			modalError = '';
 			try {
 				await orpc().intentions.appendText({ id: intention.id, text });
 				closeAppendModal();
 				await refreshAll();
 			} catch (error) {
-				if (error instanceof Error) {
-					todayPageErrorStore.setError(error.message);
-				}
-
-				showDBErrorNotification = true;
+				const message = error instanceof Error ? error.message : 'Error saving intention';
+				modalError = message;
+				todayPageErrorStore.setError(message);
 			}
 		}
 	};
@@ -55,6 +54,11 @@
 		>
 			{modalTitle}
 		</p>
+		{#if modalError}
+			<div role="alert" class="mb-4 alert text-sm alert-error">
+				<span>{modalError}</span>
+			</div>
+		{/if}
 		<div class="flex flex-col items-center">
 			<span class="w-11/12">
 				<input
@@ -81,16 +85,6 @@
 		</div>
 	</div>
 	<form method="dialog" class="modal-backdrop">
-		<button>close</button>
+		<button tabindex="-1">close</button>
 	</form>
 </dialog>
-
-{#if showDBErrorNotification}
-	<div class="toast">
-		<div role="alert" class="alert alert-error">
-			<div>
-				<span>Error saving intention</span>
-			</div>
-		</div>
-	</div>
-{/if}

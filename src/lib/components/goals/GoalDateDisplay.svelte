@@ -5,7 +5,7 @@
 </script>
 
 <div
-	class="mx-5 flex items-center justify-between rounded-md goal-surface px-2 py-1 text-sm goal-tint-text"
+	class="mx-2 flex items-center justify-between rounded-md goal-surface px-2 py-1 text-sm goal-tint-text sm:mx-5"
 	style="--goal-color: {goal.color}"
 >
 	<span>

@@ -91,10 +91,10 @@
 	};
 </script>
 
-<div role="listitem">
+<div role="listitem" class="min-w-0">
 	<div
 		style:--goal-color={goal.color}
-		class="mx-5 grid min-h-24 grid-cols-[minmax(0,3rem)_4fr] gap-4 leading-none {editing
+		class="mx-2 grid min-h-24 grid-cols-[minmax(0,3rem)_minmax(0,1fr)] gap-4 leading-none sm:mx-5 {editing
 			? 'rounded-t-lg border-s-4 border-[var(--goal-color)] bg-base-200 py-2'
 			: 'bg-[var(--goal-color)]'}"
 	>
@@ -155,12 +155,12 @@
 	</div>
 	{#if !isInactiveGoal}
 		<button
-			class="mx-5 block w-[calc(100%-2.5rem)] truncate rounded-md goal-surface px-3 py-1.5 text-left font-semibold goal-tint-text hover:underline"
+			class="mx-2 block w-[calc(100%-1rem)] truncate rounded-md goal-surface px-3 py-1.5 text-left font-semibold goal-tint-text hover:underline sm:mx-5 sm:w-[calc(100%-2.5rem)]"
 			style="--goal-color: {goal.color}"
 			onclick={openPriorityModal}
 		>
-			Top Priority | {priority?.text ?? '+'}{#if priority?.checkInDate}
-				| by {priority.checkInDate}{/if}
+			Top Priority | {priority?.text ??
+				'+'}{#if priority?.checkInDate}{' | by '}{priority.checkInDate}{/if}
 		</button>
 		{#if showPriorityModal}
 			<PriorityModal

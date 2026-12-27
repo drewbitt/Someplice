@@ -7,7 +7,6 @@
 		Priority,
 		VerdictValue
 	} from '#lib/orpc/types.js';
-	import theme from '#lib/stores/theme.js';
 	import ReviewGoalBox from '../../goals/review-outcomes/ReviewGoalBox.svelte';
 	import PriorityModal from '../../shared/PriorityModal.svelte';
 	import { wallClockInZone, goalsForJourneyDay } from '#lib/utils/index.js';
@@ -212,16 +211,11 @@
 			next
 		);
 	};
-
-	let darkMode = $derived(theme.current === 'dark');
 </script>
 
 <fieldset
 	disabled={saving}
-	class="flex flex-col items-center p-4"
-	class:shadow-sm={darkMode}
-	class:shadow-black={darkMode}
-	class:shadow-xl={!darkMode}
+	class="flex flex-col items-center rounded-xl border border-base-300/70 p-4 shadow-xl dark:shadow-sm dark:shadow-black"
 	id="review-goals-form"
 >
 	<section class="w-full items-center p-4 pb-6 2xl:pb-7">

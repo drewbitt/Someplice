@@ -242,15 +242,6 @@
 				</button>
 			</div>
 		</div>
-		<button class="modal-backdrop" onclick={handleCancel}>close</button>
+		<button type="button" tabindex="-1" class="modal-backdrop" onclick={handleCancel}>close</button>
 	</dialog>
 {/if}
-
-<style>
-	.goal-text {
-		color: oklch(from var(--goal-color) min(l, 0.48) c h);
-	}
-	:global([data-theme='dark']) .goal-text {
-		color: oklch(from var(--goal-color) max(l, 0.78) c h);
-	}
-</style>

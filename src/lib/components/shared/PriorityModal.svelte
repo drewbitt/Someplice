@@ -95,11 +95,14 @@
 	};
 </script>
 
-<dialog {@attach modalDialog(() => showModal)} class="modal" onclose={() => (showModal = false)}>
+<dialog
+	{@attach modalDialog(() => showModal, { restoreFocus: true })}
+	class="modal"
+	onclose={() => (showModal = false)}
+>
 	<div class="modal-box">
 		<h3 class="text-lg font-bold">
-			{goal.orderNumber}
-			{goal.title} — Top priority
+			{goal.orderNumber} · {goal.title} — Top priority
 		</h3>
 		{#if modalError}
 			<div role="alert" class="mt-3 alert text-sm alert-error">
@@ -151,6 +154,6 @@
 		</div>
 	</div>
 	<form method="dialog" class="modal-backdrop">
-		<button>close</button>
+		<button tabindex="-1">close</button>
 	</form>
 </dialog>

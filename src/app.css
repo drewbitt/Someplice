@@ -24,15 +24,19 @@
 }
 
 @utility goal-text {
-	color: var(--goal-color);
+	color: oklch(from var(--goal-color) min(l, var(--goal-text-max-l, 0.52)) c h);
 
 	@variant dark {
-		color: oklch(from var(--goal-color) max(l, 0.7) c h);
+		color: oklch(from var(--goal-color) max(l, 0.78) c h);
 	}
 }
 
 @utility goal-tint-text {
-	color: color-mix(in oklab, var(--goal-color) 70%, var(--color-base-content));
+	color: oklch(from var(--goal-color) min(l, 0.44) c h);
+
+	@variant dark {
+		color: oklch(from var(--goal-color) max(l, 0.8) c h);
+	}
 }
 
 @utility goal-surface {
