@@ -224,19 +224,15 @@
 		>
 			{formatClock(remaining)}
 		</div>
-		<div
-			role="progressbar"
+		<progress
 			aria-label="Focus progress"
-			aria-valuemin="0"
-			aria-valuemax={active.plannedSeconds}
-			aria-valuenow={Math.max(0, Math.round(remaining))}
-			class="mt-4 h-1 w-full max-w-48 overflow-hidden rounded-full bg-base-300"
-		>
-			<div
-				class="h-full rounded-full {active.kind === 'break' ? 'bg-secondary' : 'bg-primary'}"
-				style:width={`${Math.max(0, Math.min(100, (remaining / active.plannedSeconds) * 100))}%`}
-			></div>
-		</div>
+			max={active.plannedSeconds}
+			value={Math.max(0, Math.min(active.plannedSeconds, Math.round(remaining)))}
+			class="focus-progress mt-4 h-1 w-full max-w-48"
+			style:--progress-bar-fill={active.kind === 'break'
+				? 'var(--color-secondary)'
+				: 'var(--color-primary)'}
+		></progress>
 		{#if active.kind !== 'break'}
 			<h3 class="mt-4 max-w-full text-lg font-semibold wrap-anywhere">
 				{active.intentionText ?? 'Unassigned session'}

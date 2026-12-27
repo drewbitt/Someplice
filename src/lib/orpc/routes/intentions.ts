@@ -126,14 +126,10 @@ export const intentions = {
 			}
 
 			const rows = await query.execute();
-			return rows.reduce((acc: Record<string, typeof rows>, intention) => {
-				const date = intention.date.slice(0, 10);
-				if (!acc[date]) {
-					acc[date] = [];
-				}
-				acc[date].push(intention);
-				return acc;
-			}, {});
+			return Object.groupBy(rows, (intention) => intention.date.slice(0, 10)) as Record<
+				string,
+				typeof rows
+			>;
 		}),
 
 	listUniqueDates: authed
@@ -325,11 +321,10 @@ export const intentions = {
 		)
 		.handler(async ({ context, input }) => {
 			const userId = context.user.id;
+			const ordered = input.toSorted((a, b) => a.orderNumber - b.orderNumber);
 			if (
 				new Set(input.map((row) => row.id)).size !== input.length ||
-				![...input]
-					.sort((a, b) => a.orderNumber - b.orderNumber)
-					.every((row, index) => row.orderNumber === index + 1)
+				!ordered.every((row, index) => row.orderNumber === index + 1)
 			) {
 				throw new ORPCError('BAD_REQUEST', { message: 'Invalid intention order.' });
 			}
@@ -364,7 +359,7 @@ export const intentions = {
 					await persistIntentionOrder(
 						trx,
 						userId,
-						[...input].sort((a, b) => a.orderNumber - b.orderNumber).map((row) => row.id)
+						ordered.map((row) => row.id)
 					);
 					return trx
 						.selectFrom('intentions')

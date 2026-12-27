@@ -268,7 +268,7 @@ export const goals = {
 						...updates.map((goal) => goal.orderNumber),
 						...inserts.map((goal) => goal.orderNumber)
 					];
-					const sortedOrderNumbers = [...finalActiveOrderNumbers].sort((a, b) => a - b);
+					const sortedOrderNumbers = finalActiveOrderNumbers.toSorted((a, b) => a - b);
 					if (!sortedOrderNumbers.every((orderNumber, index) => orderNumber === index + 1)) {
 						throw new ORPCError('BAD_REQUEST', {
 							message: 'Active goal orderNumbers must form a contiguous 1..N permutation.'

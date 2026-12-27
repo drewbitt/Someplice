@@ -45,6 +45,7 @@
 	$effect(() => {
 		if (typeof document !== 'undefined') {
 			document.documentElement.setAttribute('data-theme', theme.current);
+			document.querySelector('meta[name="color-scheme"]')?.setAttribute('content', theme.current);
 			document
 				.querySelector('meta[name="theme-color"]')
 				?.setAttribute(
