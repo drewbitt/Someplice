@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.5.0](https://github.com/drewbitt/Someplice/compare/v0.4.5...v0.5.0) (2026-12-27)
+
+
+### Features
+
+* **api:** add v1 priorities, outcomes, and journey endpoints with x-scopes ([#331](https://github.com/drewbitt/Someplice/issues/331)) ([ed3f8ee](https://github.com/drewbitt/Someplice/commit/ed3f8ee543920ef92084ff62886b3326ef62ada4))
+
+
+### Bug Fixes
+
+* **auth:** log sanitized OIDC errors and honor login next redirect ([#329](https://github.com/drewbitt/Someplice/issues/329)) ([7b29c70](https://github.com/drewbitt/Someplice/commit/7b29c7094a4a020d3077389601d80096fa4b01c4))
+
 ## [0.4.5](https://github.com/drewbitt/Someplice/compare/v0.4.4...v0.4.5) (2026-12-27)
 
 
