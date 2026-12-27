@@ -1,6 +1,12 @@
 import { error, fail } from '@sveltejs/kit';
 import { getDb } from '#lib/db/db.js';
-import { getConfiguredTimeZone, isValidTimeZone, setUserSetting } from '#lib/db/queries.js';
+import {
+	isValidDayStartHour,
+	isValidTimeZone,
+	MAX_DAY_START_HOUR,
+	resolveDaySettings,
+	setUserSetting
+} from '#lib/db/queries.js';
 import {
 	API_SCOPES,
 	createApiToken,
@@ -18,8 +24,8 @@ export const load: PageServerLoad = async ({ locals }) => {
 	}
 	const db = getDb();
 	const now = Date.now();
-	const [timeZone, tokens, otherSessionCount] = await Promise.all([
-		getConfiguredTimeZone(db, locals.user.id),
+	const [daySettings, tokens, otherSessionCount] = await Promise.all([
+		resolveDaySettings(db, locals.user.id),
 		listApiTokens(db, locals.user.id),
 		locals.sessionId
 			? db
@@ -35,7 +41,8 @@ export const load: PageServerLoad = async ({ locals }) => {
 	return {
 		user: locals.user,
 		authMode: locals.authMode,
-		timeZone,
+		timeZone: daySettings.timeZone,
+		dayStartHour: daySettings.dayStartHour,
 		tokens,
 		otherSessionCount,
 		availableScopes: [...API_SCOPES],
@@ -58,8 +65,26 @@ export const actions: Actions = {
 		if (!isValidTimeZone(timeZone)) {
 			return fail(400, { error: `"${timeZone}" is not a valid IANA timezone.` });
 		}
-		await setUserSetting(getDb(), locals.user.id, 'timezone', timeZone);
-		return { savedTimeZone: timeZone };
+		const hasDayStart = formData.has('dayStartHour');
+		const dayStartRaw = formText(formData, 'dayStartHour');
+		const dayStartHour = hasDayStart ? (dayStartRaw === '' ? 0 : Number(dayStartRaw)) : null;
+		if (dayStartHour !== null && !isValidDayStartHour(dayStartHour)) {
+			return fail(400, {
+				error: `Day rollover hour must be between 0 and ${MAX_DAY_START_HOUR}.`
+			});
+		}
+		const userId = locals.user.id;
+		const savedDayStartHour = await getDb()
+			.transaction()
+			.execute(async (trx) => {
+				await setUserSetting(trx, userId, 'timezone', timeZone);
+				if (dayStartHour !== null) {
+					await setUserSetting(trx, userId, 'dayStartHour', String(dayStartHour));
+					return dayStartHour;
+				}
+				return (await resolveDaySettings(trx, userId)).dayStartHour;
+			});
+		return { savedTimeZone: timeZone, savedDayStartHour };
 	},
 	createToken: async ({ request, locals }) => {
 		if (!locals.user) return fail(401, { error: 'Authentication required.' });

@@ -2,7 +2,7 @@
 	import HeaderContent from '#lib/components/HeaderContent.svelte';
 	import '../app.css';
 	import theme from '#lib/stores/theme.js';
-	import { appTimeZone } from '#lib/stores/timezone.svelte.js';
+	import { appDayStartHour, appTimeZone } from '#lib/stores/timezone.svelte.js';
 	import { refreshAll } from '$app/navigation';
 	import { orpc } from '#lib/orpc/client.js';
 	import { onMount, setContext } from 'svelte';
@@ -20,10 +20,10 @@
 	);
 	setContext(focusTimerContext, timer);
 
-	// One zone for every day boundary, server and client: the layout load
-	// resolves the stored setting and first visits persist the browser's zone.
+	// One zone and rollover hour for every day boundary, server and client.
 	$effect.pre(() => {
 		if (data.timeZone) appTimeZone.set(data.timeZone);
+		appDayStartHour.set(data.dayStartHour ?? 0);
 	});
 	onMount(() => {
 		if (!data.needsBrowserTimeZone) return;

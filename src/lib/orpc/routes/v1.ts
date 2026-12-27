@@ -3,7 +3,12 @@ import { createRouterClient, ORPCError } from '@orpc/server';
 import { sql } from 'kysely';
 import { z } from 'zod';
 import { getDb } from '#lib/db/db.js';
-import { configuredZoneNow, getConfiguredTimeZone } from '#lib/db/queries.js';
+import {
+	configuredZoneNow,
+	getConfiguredDayKey,
+	MAX_DAY_START_HOUR,
+	resolveDaySettings
+} from '#lib/db/queries.js';
 import { elapsedSeconds, FOCUS_DEFAULTS, FOCUS_KINDS, MAX_FOCUS_MINUTES } from '#lib/focus.js';
 import { dateKeyInZone } from '#lib/utils/index.js';
 import { authed, scoped } from '../base.js';
@@ -213,6 +218,7 @@ export const MeOutputSchema = z.object({
 	displayName: z.string().nullable(),
 	role: z.enum(['admin', 'user']),
 	timeZone: z.string(),
+	dayStartHour: z.number().int().min(0).max(MAX_DAY_START_HOUR),
 	day: z.string(),
 	scopes: z.array(z.string())
 });
@@ -311,14 +317,15 @@ export const v1 = {
 		})
 		.output(MeOutputSchema)
 		.handler(async ({ context }) => {
-			const timeZone = await getConfiguredTimeZone(getDb(), context.user.id);
-			const day = dateKeyInZone(timeZone, new Date());
+			const { timeZone, dayStartHour } = await resolveDaySettings(getDb(), context.user.id);
+			const day = dateKeyInZone(timeZone, new Date(), dayStartHour);
 			return {
 				id: context.user.id,
 				username: context.user.username,
 				displayName: context.user.displayName,
 				role: context.user.role,
 				timeZone,
+				dayStartHour,
 				day,
 				scopes: context.scopes ? [...context.scopes] : []
 			};
@@ -341,7 +348,7 @@ export const v1 = {
 				.setAccessMode('read only')
 				.execute(async (db) => {
 					const now = Date.now();
-					const day = dateKeyInZone(await getConfiguredTimeZone(db, userId), new Date(now));
+					const day = await getConfiguredDayKey(db, userId, new Date(now));
 					const [goalRows, intentionRows, active] = await Promise.all([
 						db
 							.selectFrom('goals')

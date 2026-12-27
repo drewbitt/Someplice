@@ -11,7 +11,7 @@
 	import ReviewGoalBox from '../../goals/review-outcomes/ReviewGoalBox.svelte';
 	import PriorityModal from '../../shared/PriorityModal.svelte';
 	import { wallClockInZone, goalsForJourneyDay } from '#lib/utils/index.js';
-	import { appTimeZone } from '#lib/stores/timezone.svelte.js';
+	import { appDayStartHour, appTimeZone } from '#lib/stores/timezone.svelte.js';
 	import { refreshAll } from '$app/navigation';
 	import { todayPageErrorStore } from '#lib/stores/errors.svelte.js';
 	import { SvelteMap } from 'svelte/reactivity';
@@ -78,7 +78,7 @@
 		loaded = false;
 		loadError = '';
 		const targetDate = new Date(intentionDate);
-		const currentDate = wallClockInZone(appTimeZone.current);
+		const currentDate = wallClockInZone(appTimeZone.current, new Date(), appDayStartHour.current);
 		// difference in calendar days (UTC), not elapsed 24h periods
 		daysAgo = Math.round(
 			(Date.UTC(currentDate.getUTCFullYear(), currentDate.getUTCMonth(), currentDate.getUTCDate()) -

@@ -42,6 +42,35 @@ describe('utils', () => {
 		expect(previousDateKey('2024-06-04')).toBe('2024-06-03');
 	});
 
+	it('respects dayStartHour rollover before and at the cutoff hour', () => {
+		// 2026-03-01 01:30 in America/New_York (EST, UTC-5) -> 06:30Z
+		const lateNight = new Date('2026-03-01T06:30:00.000Z');
+		expect(dateKeyInZone('America/New_York', lateNight, 0)).toBe('2026-03-01');
+		expect(dateKeyInZone('America/New_York', lateNight, 5)).toBe('2026-02-28');
+		expect(wallClockInZone('America/New_York', lateNight, 5).toISOString()).toBe(
+			'2026-02-28T01:30:00.000Z'
+		);
+
+		// Exactly 05:00 in America/New_York -> flips to 2026-03-01
+		const rollover = new Date('2026-03-01T10:00:00.000Z');
+		expect(dateKeyInZone('America/New_York', rollover, 5)).toBe('2026-03-01');
+		expect(wallClockInZone('America/New_York', rollover, 5).toISOString()).toBe(
+			'2026-03-01T05:00:00.000Z'
+		);
+
+		// Year boundary (Jan 1 02:00 UTC) and leap-year March 1 (03:00 UTC)
+		expect(dateKeyInZone('UTC', new Date('2026-01-01T02:00:00.000Z'), 5)).toBe('2025-12-31');
+		expect(dateKeyInZone('UTC', new Date('2024-03-01T03:00:00.000Z'), 5)).toBe('2024-02-29');
+
+		// DST spring-forward in America/New_York (2026-03-08 03:30 EDT -> 07:30Z)
+		expect(dateKeyInZone('America/New_York', new Date('2026-03-08T07:30:00.000Z'), 5)).toBe(
+			'2026-03-07'
+		);
+		expect(dateKeyInZone('America/New_York', new Date('2026-03-08T09:00:00.000Z'), 5)).toBe(
+			'2026-03-08'
+		);
+	});
+
 	it('dayOfWeekInZone names the weekday in the zone, not the environment', () => {
 		const instant = new Date('2024-06-03T20:30:00.000Z'); // Monday UTC, Tuesday in Kiritimati
 		expect(dayOfWeekInZone('Pacific/Kiritimati', instant)).toBe('Tuesday');

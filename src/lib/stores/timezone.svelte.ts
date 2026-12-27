@@ -5,6 +5,7 @@
  * first `ensureTimeZone` call persists.
  */
 let current = $state<string | null>(null);
+let dayStartHour = $state(0);
 
 export const appTimeZone = {
 	get current(): string {
@@ -12,5 +13,14 @@ export const appTimeZone = {
 	},
 	set(timeZone: string) {
 		current = timeZone;
+	}
+};
+
+export const appDayStartHour = {
+	get current(): number {
+		return dayStartHour;
+	},
+	set(hour: number) {
+		dayStartHour = hour;
 	}
 };
