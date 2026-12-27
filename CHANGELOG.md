@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.6.0](https://github.com/drewbitt/Someplice/compare/v0.5.2...v0.6.0) (2026-12-27)
+
+
+### Features
+
+* add configurable day-start hour rollover ([#338](https://github.com/drewbitt/Someplice/issues/338)) ([85d50db](https://github.com/drewbitt/Someplice/commit/85d50db1df88cfb2fef7d20d641b447cb17d5520))
+
 ## [0.5.2](https://github.com/drewbitt/Someplice/compare/v0.5.1...v0.5.2) (2026-12-27)
 
 
