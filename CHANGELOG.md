@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.5.2](https://github.com/drewbitt/Someplice/compare/v0.5.1...v0.5.2) (2026-12-27)
+
+
+### Bug Fixes
+
+* **ui:** fix settings section padding and borders and show app version ([#335](https://github.com/drewbitt/Someplice/issues/335)) ([dc61d55](https://github.com/drewbitt/Someplice/commit/dc61d555ffa1cef9e45558240244d2e7b823b462))
+
 ## [0.5.1](https://github.com/drewbitt/Someplice/compare/v0.5.0...v0.5.1) (2026-12-27)
 
 
