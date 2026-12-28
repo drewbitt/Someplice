@@ -36,62 +36,41 @@
 		}
 	});
 
-	const reportError = (error: unknown) => {
-		appLogger.error('Error saving priority', error);
-		const message = error instanceof Error ? error.message : 'Could not update priority.';
-		modalError = message;
-		if (error instanceof Error) {
-			onError?.(message);
+	const submit = async (request: () => Promise<unknown>) => {
+		modalError = '';
+		try {
+			await request();
+			showModal = false;
+			await (onSaved ?? refreshAll)();
+		} catch (error) {
+			appLogger.error('Error saving priority', error);
+			modalError = error instanceof Error ? error.message : 'Could not update priority.';
+			if (error instanceof Error) onError?.(modalError);
 		}
 	};
 
 	const handleSave = async () => {
+		const goalId = goal.id;
 		if (!text.trim()) return;
-		modalError = '';
-		try {
-			if (goal.id) {
-				await orpc().priorities.upsert({
-					goalId: goal.id,
-					text: text.trim(),
-					description: description || null,
-					checkInDate: checkInDate || null
-				});
-			}
-			showModal = false;
-			if (onSaved) await onSaved();
-			else await refreshAll();
-		} catch (error) {
-			reportError(error);
-		}
+		await submit(async () => {
+			if (!goalId) return;
+			await orpc().priorities.upsert({
+				goalId,
+				text: text.trim(),
+				description: description || null,
+				checkInDate: checkInDate || null
+			});
+		});
 	};
 
 	const handleClear = async () => {
-		if (!goal.id) return;
-		modalError = '';
-		try {
-			await orpc().priorities.clear({ goalId: goal.id });
-			showModal = false;
-			if (onSaved) await onSaved();
-			else await refreshAll();
-		} catch (error) {
-			reportError(error);
-		}
+		const goalId = goal.id;
+		if (goalId) await submit(() => orpc().priorities.clear({ goalId }));
 	};
 
 	const handleComplete = async () => {
-		if (!priority?.id) return;
-		modalError = '';
-		try {
-			await orpc().priorities.complete({
-				id: priority.id,
-				reflection: reflection || null
-			});
-			showModal = false;
-			if (onSaved) await onSaved();
-			else await refreshAll();
-		} catch (error) {
-			reportError(error);
-		}
+		const id = priority?.id;
+		if (id) await submit(() => orpc().priorities.complete({ id, reflection: reflection || null }));
 	};
 	const headingId = $props.id();
 </script>

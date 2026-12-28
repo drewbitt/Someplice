@@ -174,17 +174,9 @@
 		}
 	};
 
-	const handleShowAdditionalIntentionsTextArea = () => {
-		showAdditionalIntentionsTextArea = true;
-	};
-
 	const handleHideAdditionalIntentionsTextArea = () => {
 		showValidIntentionsNotification = false;
 		showAdditionalIntentionsTextArea = false;
-	};
-
-	const handleToggleTomorrowDraft = () => {
-		showTomorrowDraft = !showTomorrowDraft;
 	};
 
 	const handleWindowKeydown = (event: KeyboardEvent) => {
@@ -310,36 +302,16 @@
 					Set {weekday} intentions
 				</button>
 				{#if !noIntentions && !noGoals}
-					<button
-						type="button"
-						class="btn btn-ghost text-base-content/70 btn-sm"
-						aria-expanded={showTomorrowDraft}
-						onclick={handleToggleTomorrowDraft}
-					>
-						Draft for {tomorrowWeekday}
-						{#if data.drafts.length > 0}
-							<span class="badge badge-ghost badge-sm">{data.drafts.length}</span>
-						{/if}
-					</button>
+					{@render tomorrowDraftButton()}
 				{/if}
 			</div>
 		{:else}
 			<div class="flex flex-wrap items-center gap-2">
-				<button type="button" class="btn" onclick={handleShowAdditionalIntentionsTextArea}>
+				<button type="button" class="btn" onclick={() => (showAdditionalIntentionsTextArea = true)}>
 					Add more {weekday} intentions
 				</button>
 				{#if !noGoals}
-					<button
-						type="button"
-						class="btn btn-ghost text-base-content/70 btn-sm"
-						aria-expanded={showTomorrowDraft}
-						onclick={handleToggleTomorrowDraft}
-					>
-						Draft for {tomorrowWeekday}
-						{#if data.drafts.length > 0}
-							<span class="badge badge-ghost badge-sm">{data.drafts.length}</span>
-						{/if}
-					</button>
+					{@render tomorrowDraftButton()}
 				{/if}
 			</div>
 		{/if}
@@ -353,3 +325,17 @@
 		{/if}
 	{/if}
 </div>
+
+{#snippet tomorrowDraftButton()}
+	<button
+		type="button"
+		class="btn btn-ghost text-base-content/70 btn-sm"
+		aria-expanded={showTomorrowDraft}
+		onclick={() => (showTomorrowDraft = !showTomorrowDraft)}
+	>
+		Draft for {tomorrowWeekday}
+		{#if data.drafts.length > 0}
+			<span class="badge badge-ghost badge-sm">{data.drafts.length}</span>
+		{/if}
+	</button>
+{/snippet}

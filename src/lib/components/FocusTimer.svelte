@@ -126,10 +126,6 @@
 		void timer.start(kind, minutes, kind === 'break' ? null : (planIntention?.id ?? null));
 	}
 
-	function refresh() {
-		void timer.refresh();
-	}
-
 	function askToCancel() {
 		if (!active) return;
 		cancelTarget = { id: active.id, revision: active.revision };
@@ -184,16 +180,16 @@
 {#snippet activeControls(session: TimerSession, compact: boolean)}
 	{const paused = $derived(session.status === 'paused')}
 	{const PauseIcon = $derived(paused ? Play : Pause)}
+	{const controlClass = (primary: boolean) =>
+		compact
+			? 'btn btn-square btn-ghost'
+			: primary
+				? 'btn min-h-11 rounded-lg btn-primary'
+				: 'btn min-h-11 rounded-lg border-transparent btn-soft'}
 	{#if session.kind === 'hourglass'}
 		<button
 			type="button"
-			class={
-				compact
-					? 'btn btn-square btn-ghost'
-					: paused
-						? 'btn min-h-11 rounded-lg btn-primary'
-						: 'btn min-h-11 rounded-lg border-transparent btn-soft'
-			}
+			class={controlClass(paused)}
 			title={paused ? 'Resume' : 'Pause'}
 			disabled={pending}
 			onclick={() => timer.control(paused ? 'resume' : 'pause')}
@@ -203,13 +199,7 @@
 		</button>
 		<button
 			type="button"
-			class={
-				compact
-					? 'btn btn-square btn-ghost'
-					: paused
-						? 'btn min-h-11 rounded-lg border-transparent btn-soft'
-						: 'btn min-h-11 rounded-lg btn-primary'
-			}
+			class={controlClass(!paused)}
 			title="Save & stop"
 			disabled={pending}
 			onclick={() => timer.control('stop')}
@@ -350,7 +340,12 @@
 		{#if loadError}
 			<p role="alert" class="mt-2 text-sm">
 				{loadError}
-				<button type="button" class="underline" disabled={pending} onclick={refresh}>
+				<button
+					type="button"
+					class="underline"
+					disabled={pending}
+					onclick={() => void timer.refresh()}
+				>
 					Retry timer sync
 				</button>
 			</p>

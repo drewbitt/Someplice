@@ -1,4 +1,6 @@
 <script lang="ts">
+	import type { Component } from 'svelte';
+	import type { SVGAttributes } from 'svelte/elements';
 	import { refreshAll } from '$app/navigation';
 	import { modalDialog } from '#lib/attachments/modal-dialog.js';
 	import type { Goal, Intention } from '#lib/orpc/types.js';
@@ -48,44 +50,43 @@
 		restoreRowFocus();
 	};
 
-	const deleteIntention = async () => {
+	const mutate = async (request: (id: number) => Promise<unknown>, fallback: string) => {
 		if (intention.id == null || saving) return;
 		saving = true;
 		modalError = '';
 		try {
-			await orpc().intentions.delete(intention.id);
+			await request(intention.id);
 			opened = false;
 			await refreshAll();
 		} catch (error) {
-			const message = error instanceof Error ? error.message : 'Error deleting intention';
-			modalError = message;
-			todayPageErrorStore.setError(message);
+			modalError = error instanceof Error ? error.message : fallback;
+			todayPageErrorStore.setError(modalError);
 		} finally {
 			saving = false;
 		}
 	};
 
-	const toggleNotToday = async () => {
-		if (intention.id === null || saving) return;
-		saving = true;
-		modalError = '';
-		const status = intention.status === 'not_today' ? 'pending' : 'not_today';
-		try {
-			await orpc().intentions.setStatus({
-				ids: [intention.id],
-				status
-			});
-			opened = false;
-			await refreshAll();
-		} catch (error) {
-			const message = error instanceof Error ? error.message : 'Error updating intention';
-			modalError = message;
-			todayPageErrorStore.setError(message);
-		} finally {
-			saving = false;
-		}
-	};
+	const setStatus = (status: 'pending' | 'not_today') =>
+		mutate((id) => orpc().intentions.setStatus({ ids: [id], status }), 'Error updating intention');
 </script>
+
+{#snippet menuItem(
+	Icon: Component<SVGAttributes<SVGSVGElement>>,
+	label: string,
+	onclick: () => void
+)}
+	<li>
+		<button
+			type="button"
+			disabled={saving}
+			class="flex w-full items-center gap-3 rounded-lg px-3 py-2 text-left transition-colors hover:bg-base-content/10 focus:text-base-content"
+			{onclick}
+		>
+			<Icon class="size-6 shrink-0" aria-hidden="true" />
+			<span>{label}</span>
+		</button>
+	</li>
+{/snippet}
 
 <dialog
 	{@attach modalDialog(() => intentionsModalOpened)}
@@ -104,47 +105,18 @@
 		{/if}
 		<div class="py-4">
 			<ul class="flex w-56 flex-col gap-1 text-lg">
-				<li>
-					<button
-						type="button"
-						disabled={saving}
-						class="flex w-full items-center gap-3 rounded-lg px-3 py-2 text-left transition-colors hover:bg-base-content/10 focus:text-base-content"
-						onclick={() => {
-							showAppendModal = true;
-							closeIntentionsModal();
-						}}
-					>
-						<TextCursorInput class="size-6 shrink-0" aria-hidden="true" />
-						<span>Append Text</span>
-					</button>
-				</li>
-				<li>
-					<button
-						type="button"
-						disabled={saving}
-						class="flex w-full items-center gap-3 rounded-lg px-3 py-2 text-left transition-colors hover:bg-base-content/10 focus:text-base-content"
-						onclick={toggleNotToday}
-					>
-						{#if intention.status === 'not_today'}
-							<Undo2 class="size-6 shrink-0" aria-hidden="true" />
-							<span>Mark pending</span>
-						{:else}
-							<CalendarX class="size-6 shrink-0" aria-hidden="true" />
-							<span>Not today</span>
-						{/if}
-					</button>
-				</li>
-				<li>
-					<button
-						type="button"
-						disabled={saving}
-						class="flex w-full items-center gap-3 rounded-lg px-3 py-2 text-left transition-colors hover:bg-base-content/10 focus:text-base-content"
-						onclick={deleteIntention}
-					>
-						<Trash2 class="size-6 shrink-0" aria-hidden="true" />
-						<span>Delete</span>
-					</button>
-				</li>
+				{@render menuItem(TextCursorInput, 'Append Text', () => {
+					showAppendModal = true;
+					closeIntentionsModal();
+				})}
+				{#if intention.status === 'not_today'}
+					{@render menuItem(Undo2, 'Mark pending', () => setStatus('pending'))}
+				{:else}
+					{@render menuItem(CalendarX, 'Not today', () => setStatus('not_today'))}
+				{/if}
+				{@render menuItem(Trash2, 'Delete', () =>
+					mutate((id) => orpc().intentions.delete(id), 'Error deleting intention')
+				)}
 			</ul>
 		</div>
 	</div>

@@ -9,15 +9,13 @@
 
 	let { toggleTheme }: { toggleTheme: () => void } = $props();
 
-	let os = $state('');
 	let mod = $state('');
 
 	onMount(() => {
 		const platform =
 			(navigator as Navigator & { userAgentData?: { platform?: string } }).userAgentData
 				?.platform || navigator.userAgent;
-		os = /Mac/i.test(platform) ? 'macos' : 'other';
-		mod = os === 'macos' ? '⌘' : 'ctrl';
+		mod = /Mac/i.test(platform) ? '⌘' : 'ctrl';
 	});
 
 	function handleKeydown(e: KeyboardEvent) {
@@ -28,6 +26,15 @@
 	}
 
 	let isDark = $derived(theme.current === 'dark');
+	let navLinks = $derived([
+		{
+			href: '/today',
+			label: 'Today',
+			active: page.route.id === '/today' || page.route.id === '/today/focus'
+		},
+		{ href: '/goals', label: 'Goals', active: page.url.pathname === '/goals' },
+		{ href: '/journey', label: 'Journey', active: page.url.pathname === '/journey' }
+	]);
 </script>
 
 <svelte:document onkeydown={handleKeydown} />
@@ -49,57 +56,24 @@
 		</a>
 		{#if page.data.user}
 			<ul class="flex items-center gap-1 p-0 max-[400px]:flex-nowrap max-[400px]:gap-0.5">
-				<li>
-					<a
-						href="/today"
-						aria-current={
-							page.route.id === '/today' || page.route.id === '/today/focus' ? 'page' : undefined
-						}
-						class={[
-							'inline-flex items-center rounded-md px-3 py-1.5 text-sm transition-colors hover:bg-base-content/10 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary focus-visible:outline-solid max-[400px]:px-2 max-[400px]:text-xs',
-							{
-								'bg-primary': page.route.id === '/today' || page.route.id === '/today/focus',
-								'text-primary-content':
-									page.route.id === '/today' || page.route.id === '/today/focus',
-								'hover:bg-primary': page.route.id === '/today' || page.route.id === '/today/focus'
-							}
-						]}
-					>
-						Today
-					</a>
-				</li>
-				<li>
-					<a
-						href="/goals"
-						aria-current={page.url.pathname === '/goals' ? 'page' : undefined}
-						class={[
-							'inline-flex items-center rounded-md px-3 py-1.5 text-sm transition-colors hover:bg-base-content/10 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary focus-visible:outline-solid max-[400px]:px-2 max-[400px]:text-xs',
-							{
-								'bg-primary': page.url.pathname === '/goals',
-								'text-primary-content': page.url.pathname === '/goals',
-								'hover:bg-primary': page.url.pathname === '/goals'
-							}
-						]}
-					>
-						Goals
-					</a>
-				</li>
-				<li>
-					<a
-						href="/journey"
-						aria-current={page.url.pathname === '/journey' ? 'page' : undefined}
-						class={[
-							'inline-flex items-center rounded-md px-3 py-1.5 text-sm transition-colors hover:bg-base-content/10 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary focus-visible:outline-solid max-[400px]:px-2 max-[400px]:text-xs',
-							{
-								'bg-primary': page.url.pathname === '/journey',
-								'text-primary-content': page.url.pathname === '/journey',
-								'hover:bg-primary': page.url.pathname === '/journey'
-							}
-						]}
-					>
-						Journey
-					</a>
-				</li>
+				{#each navLinks as item (item.href)}
+					<li>
+						<a
+							href={item.href}
+							aria-current={item.active ? 'page' : undefined}
+							class={[
+								'inline-flex items-center rounded-md px-3 py-1.5 text-sm transition-colors hover:bg-base-content/10 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary focus-visible:outline-solid max-[400px]:px-2 max-[400px]:text-xs',
+								{
+									'bg-primary': item.active,
+									'text-primary-content': item.active,
+									'hover:bg-primary': item.active
+								}
+							]}
+						>
+							{item.label}
+						</a>
+					</li>
+				{/each}
 			</ul>
 		{/if}
 	</div>
