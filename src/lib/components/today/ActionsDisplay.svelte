@@ -190,8 +190,10 @@
 					aria-current={index === firstIncompleteIntentionIndex ? 'step' : undefined}
 					style="--goal-color: {goalColorForIntention(intention, goals)}"
 					class:current-intention={index === firstIncompleteIntentionIndex}
-					class={'intention-row flex items-center border-l-4 border-transparent py-1 pr-3 pl-2' +
-						(index === firstIncompleteIntentionIndex ? ' mb-1' : '')}
+					class={
+						'intention-row flex items-center border-l-4 border-transparent py-1 pr-3 pl-2' +
+						(index === firstIncompleteIntentionIndex ? ' mb-1' : '')
+					}
 				>
 					{#if showIntentionModal && modalIntentionId === intention.id}
 						<IntentionsModal bind:opened={showIntentionModal} {intention} {goals} />
@@ -215,9 +217,9 @@
 						id="intention-{intention.id}"
 						aria-labelledby="intention-text-{intention.id}"
 						type="checkbox"
-						class={index === firstIncompleteIntentionIndex
-							? 'ml-0.5 checkbox-md'
-							: 'ml-0.5 checkbox-sm'}
+						class={
+							index === firstIncompleteIntentionIndex ? 'ml-0.5 checkbox-md' : 'ml-0.5 checkbox-sm'
+						}
 						disabled={saving || dragging}
 						checked={intention.status === 'done'}
 						onchange={async (event) => {
@@ -232,7 +234,8 @@
 						id="intention-text-{intention.id}"
 						disabled={saving || dragging}
 						onclick={() =>
-							updateIntention(intention, intention.status === 'done' ? 'pending' : 'done')}
+							updateIntention(intention, intention.status === 'done' ? 'pending' : 'done')
+						}
 						oncontextmenu={(e) => {
 							e.preventDefault();
 							modalIntentionId = intention.id;
@@ -267,7 +270,7 @@
 							{#if credit.pomodoros > 0}
 								{credit.pomodoros} {credit.pomodoros === 1 ? 'Pomodoro' : 'Pomodoros'} ·
 							{/if}
-							{formatClock(credit.seconds)}<span class="sr-only"> focus time</span>
+							{formatClock(credit.seconds)}<span class="sr-only">focus time</span>
 						</span>
 					{/if}
 				</span>

@@ -144,7 +144,8 @@
 					verdicts={outcome?.id != null ? verdictsByOutcome.get(outcome.id) : undefined}
 					priorities={activePriorities}
 					onPrioritiesChanged={(priorities: typeof activePriorities) =>
-						(activePriorities = priorities)}
+						(activePriorities = priorities)
+					}
 					completedPriorities={milestonesByDate.get(date)}
 					focusSessions={focusByDate[date] ?? []}
 					deferRender={i >= 3}

@@ -2,8 +2,23 @@
 	import { onMount } from 'svelte';
 	import './Editor.css';
 
-	let { highlight, value = $bindable() }: { highlight: (value: string) => string; value: string } =
-		$props();
+	let {
+		highlight,
+		value = $bindable(),
+		ariaLabel = 'Daily intentions',
+		autofocus = true,
+		ariaInvalid = false,
+		ariaDescribedBy,
+		onSubmitShortcut
+	}: {
+		highlight: (value: string) => string;
+		value: string;
+		ariaLabel?: string;
+		autofocus?: boolean;
+		ariaInvalid?: boolean;
+		ariaDescribedBy?: string;
+		onSubmitShortcut?: () => void;
+	} = $props();
 
 	let input: HTMLTextAreaElement;
 	// During IME composition the value updates are intermediate; rewriting the
@@ -18,8 +33,18 @@
 	});
 
 	onMount(() => {
-		input.focus();
+		if (autofocus) input.focus();
 	});
+
+	function handleKeydown(event: KeyboardEvent) {
+		if (!onSubmitShortcut) return;
+		// Guard IME composition so confirming a candidate with Enter never submits.
+		if (event.isComposing || event.keyCode === 229) return;
+		if ((event.metaKey || event.ctrlKey) && event.key === 'Enter') {
+			event.preventDefault();
+			onSubmitShortcut();
+		}
+	}
 
 	// The highlight pre doesn't scroll on its own — mirror the textarea's
 	// scrollTop or the overlay text drifts out of view past ~7 lines.
@@ -53,13 +78,17 @@
 	<pre class="goal__editor__pre" aria-hidden="true"></pre>
 	<textarea
 		class="goal__editor__textarea rounded-field border border-base-content caret-base-content transition duration-200 ease-in-out"
-		aria-label="Daily intentions"
+		aria-label={ariaLabel}
+		aria-invalid={ariaInvalid}
+		aria-describedby={ariaDescribedBy}
 		spellcheck="false"
 		bind:this={input}
 		bind:value
 		tabindex="0"
+		onkeydown={handleKeydown}
 		oninput={handleInput}
 		onscroll={handleScroll}
 		oncompositionstart={() => (composing = true)}
-		oncompositionend={() => (composing = false)}></textarea>
+		oncompositionend={() => (composing = false)}
+	></textarea>
 </div>

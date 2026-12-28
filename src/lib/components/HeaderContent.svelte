@@ -52,13 +52,14 @@
 				<li>
 					<a
 						href="/today"
-						aria-current={page.route.id === '/today' || page.route.id === '/today/focus'
-							? 'page'
-							: undefined}
+						aria-current={
+							page.route.id === '/today' || page.route.id === '/today/focus' ? 'page' : undefined
+						}
 						class="inline-flex items-center rounded-md px-3 py-1.5 text-sm transition-colors hover:bg-base-content/10 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary focus-visible:outline-solid max-[400px]:px-2 max-[400px]:text-xs"
 						class:bg-primary={page.route.id === '/today' || page.route.id === '/today/focus'}
-						class:text-primary-content={page.route.id === '/today' ||
-							page.route.id === '/today/focus'}
+						class:text-primary-content={
+							page.route.id === '/today' || page.route.id === '/today/focus'
+						}
 						class:hover:bg-primary={page.route.id === '/today' || page.route.id === '/today/focus'}
 					>
 						Today

@@ -1,6 +1,7 @@
 import { createRouterClient, type InferRouterInputs, type InferRouterOutputs } from '@orpc/server';
 import type { Context } from './context.js';
 import { goals } from './routes/goals.js';
+import { drafts } from './routes/drafts.js';
 import { intentions } from './routes/intentions.js';
 import { outcomes } from './routes/outcomes.js';
 import { priorities } from './routes/priorities.js';
@@ -11,6 +12,7 @@ import { v1 } from './routes/v1.js';
 
 export const router = {
 	goals,
+	drafts,
 	intentions,
 	outcomes,
 	priorities,

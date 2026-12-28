@@ -138,13 +138,15 @@
 				class="textarea w-full"
 				placeholder="Description: what's the highest priority thing for the next week or month for this goal?"
 				aria-label="Priority description"
-				bind:value={description}></textarea>
+				bind:value={description}
+			></textarea>
 			{#if priority?.id}
 				<textarea
 					class="textarea w-full"
 					placeholder="Reflection (optional)"
 					aria-label="Priority reflection"
-					bind:value={reflection}></textarea>
+					bind:value={reflection}
+				></textarea>
 			{/if}
 		</form>
 		<div class="modal-action">

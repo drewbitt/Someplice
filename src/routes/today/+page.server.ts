@@ -14,14 +14,15 @@ export const load = (async (event) => {
 		Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate())
 	);
 	return await orpcLoad(event, async (t) => {
-		const [goals, intentions, intentionsOnLatestDate, priorities, recent, focusState] =
+		const [goals, intentions, intentionsOnLatestDate, priorities, recent, focusState, drafts] =
 			await Promise.all([
 				t.goals.list(1),
 				t.intentions.list({ startDate: now, endDate: now }),
 				t.intentions.intentionsOnLatestDate({ before: startOfZoneDay.toISOString() }),
 				t.priorities.list({ activeOnly: true }),
 				loadRecentIntentions(t, startOfZoneDay),
-				t.focus.state()
+				t.focus.state(),
+				t.drafts.list()
 			]);
 		const activeGoalIds = new Set(goals.map((g) => g.id));
 		const needsInactiveGoals = intentions.some((i) => !activeGoalIds.has(i.goalId));
@@ -55,7 +56,8 @@ export const load = (async (event) => {
 			recentIntentions: recent,
 			hasOutstandingOutcome,
 			reviewGoals,
-			focusState
+			focusState,
+			drafts
 		};
 	});
 }) satisfies PageServerLoad;

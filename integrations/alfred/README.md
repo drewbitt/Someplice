@@ -16,13 +16,15 @@ When Alfred prompts for workflow configuration, enter:
 
 ## Keywords
 
-- **`sp`** — Today's intentions, active timer, review due link, and NotDones
+- **`sp [filter]`** — Today's intentions, active timer (auto-refreshes every 1s while running), review due link, and NotDones
   - `Enter`: toggle done/pending (or bring a NotDone into today / open review)
-  - `⌘ Enter`: start 25m Pomodoro on intention (or pause/resume Hourglass)
+  - `⌘ Enter`: start Pomodoro on intention (or pause/resume Hourglass)
+  - `⇧ Enter`: start Hourglass on pending intention
   - `⌥ Enter`: mark Not Today / restore to pending
   - `⌃ Enter`: open Today in browser
-- **`spa <shorthand>`** — Quick-add via `POST /api/v1/intentions/batch` (e.g. `spa 1) Ship release`)
-- **`spf [minutes]`** — Start Pomodoro, Hourglass, Break, or custom duration (e.g. `spf 45`), pause/resume, ±5m, save & stop, or cancel
+- **`spa [shorthand]`** — Live goal prefix hints (cached 60s) and quick-add via `POST /api/v1/intentions/batch` (e.g. `spa 1) Ship release`; `⌘ Enter` saves as tomorrow's draft instead via `POST /api/v1/drafts`)
+- **`spd [shorthand]`** — View saved tomorrow drafts (`Enter`: open Today, `⌘ Enter`: remove one draft preserving archived-goal drafts, or clear all) or append a draft line via `POST /api/v1/drafts`
+- **`spf [minutes]`** — Start Pomodoro, Hourglass, Break, custom duration (e.g. `spf 45`), or start directly on a pending intention (`Enter`: Pomodoro, `⌘ Enter`: Hourglass); auto-refreshes every 1s while running
 
 ## Tests
 

@@ -38,11 +38,11 @@ The database initializes and migrates automatically on startup.
 
 ## REST API, Agents & Companions
 
-Create per-user scoped Bearer tokens (`spl_...`) in `/settings` (with **Read-only**, **Raycast / Alfred**, and **Full access** presets) to access `/api/v1/*` (`me`, `today`, `goals`, `intentions`, `focus`, `outcomes`, `journey`, `export`).
+Create per-user scoped Bearer tokens (`spl_...`) in `/settings` (with **Read-only**, **Raycast / Alfred**, and **Full access** presets) to access `/api/v1/*` (`me`, `today`, `goals`, `intentions`, `drafts`, `focus`, `outcomes`, `journey`, `settings`, `export`).
 
-- **OpenAPI 3.1 spec**: `GET /api/v1/openapi.json`
+- **OpenAPI 3.1 spec**: `GET /api/v1/openapi.json` (with shared `$ref` schemas, `operationId`s, error schemas, and `x-scopes`)
 - **Interactive Scalar docs**: `GET /api/v1/docs`
-- **Agent discovery**: `GET /llms.txt` and `GET /SKILL.md` (also at `/api/v1/llms.txt` and `/api/v1/skill.md`)
+- **Agent discovery**: `GET /llms.txt` (concise pointer) and `GET /SKILL.md` (endpoint table generated from API v1)
 - **JSON backup**: `/settings` → **Data & Backup** (`GET /settings/export`) or `GET /api/v1/export` (`export:read`)
 - **Guide**: [docs/agent-integration.md](docs/agent-integration.md) (Executor.sh, Code Mode / TypeScript, curl)
 - **Local companions**: [integrations/raycast](integrations/raycast/README.md) (Raycast extension) and [integrations/alfred](integrations/alfred/README.md) (zero-dependency Alfred 5 workflow)

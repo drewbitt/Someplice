@@ -69,8 +69,21 @@ def format_remaining(seconds: int | float) -> str:
     return f"{mins}:{secs:02d}"
 
 
-def alfred_output(items: list[dict[str, Any]]) -> str:
-    return json.dumps({"items": items})
+def alfred_output(
+    items: list[dict[str, Any]],
+    *,
+    rerun: int | None = None,
+    cache: dict[str, Any] | None = None,
+) -> str:
+    payload: dict[str, Any] = {"items": items}
+    if rerun is not None:
+        payload["rerun"] = rerun
+    if cache is not None:
+        payload["cache"] = cache
+    return json.dumps(payload)
+
+
+SHORTHAND_RE = re.compile(r"^[1-9][a-z]{0,3}\)\s*\S")
 
 
 def error_items(title: str, subtitle: str) -> str:
@@ -97,6 +110,7 @@ def cmd_today() -> str:
     goal_title = {g["id"]: g["title"] for g in data.get("goals", [])}
 
     timer = data.get("timer")
+    timer_running = bool(timer and timer.get("status") == "running")
     if timer:
         label = timer.get("intentionText") or "Unassigned session"
         rem = format_remaining(timer.get("remainingSeconds", 0))
@@ -149,38 +163,54 @@ def cmd_today() -> str:
         mark = "[x]" if status == "done" else "[-]" if status == "not_today" else "[ ]"
         next_status = "pending" if status == "done" else "done"
         defer_status = "pending" if status == "not_today" else "not_today"
+        mods: dict[str, Any] = {
+            "cmd": {
+                "valid": True,
+                "arg": json.dumps(
+                    {
+                        "op": "focus",
+                        "action": "start",
+                        "kind": "pomodoro",
+                        "intentionId": entry["id"],
+                    }
+                ),
+                "subtitle": "Start Pomodoro on this intention",
+            },
+            "alt": {
+                "valid": True,
+                "arg": json.dumps({"op": "status", "id": entry["id"], "status": defer_status}),
+                "subtitle": f"Mark {defer_status}",
+            },
+            "ctrl": {
+                "valid": True,
+                "arg": f"{base_url}/today",
+                "subtitle": "Open Today in browser",
+            },
+        }
+        if status == "pending":
+            mods["shift"] = {
+                "valid": True,
+                "arg": json.dumps(
+                    {
+                        "op": "focus",
+                        "action": "start",
+                        "kind": "hourglass",
+                        "intentionId": entry["id"],
+                    }
+                ),
+                "subtitle": "Start Hourglass on this intention",
+            }
+        subtitle = (
+            f"{goal_title.get(entry['goalId'], 'Goal')} · "
+            f"Enter: mark {next_status} · ⌘: Pomodoro"
+            f"{' · ⇧: Hourglass' if status == 'pending' else ''} · ⌥: {defer_status} · ⌃: open"
+        )
         items.append(
             {
                 "title": f"{mark} {prefix}{entry['text']}",
-                "subtitle": (
-                    f"{goal_title.get(entry['goalId'], 'Goal')} · "
-                    f"Enter: mark {next_status} · ⌘: Pomodoro · ⌥: {defer_status} · ⌃: open"
-                ),
+                "subtitle": subtitle,
                 "arg": json.dumps({"op": "status", "id": entry["id"], "status": next_status}),
-                "mods": {
-                    "cmd": {
-                        "valid": True,
-                        "arg": json.dumps(
-                            {
-                                "op": "focus",
-                                "action": "start",
-                                "kind": "pomodoro",
-                                "intentionId": entry["id"],
-                            }
-                        ),
-                        "subtitle": "Start Pomodoro on this intention",
-                    },
-                    "alt": {
-                        "valid": True,
-                        "arg": json.dumps({"op": "status", "id": entry["id"], "status": defer_status}),
-                        "subtitle": f"Mark {defer_status}",
-                    },
-                    "ctrl": {
-                        "valid": True,
-                        "arg": f"{base_url}/today",
-                        "subtitle": "Open Today in browser",
-                    },
-                },
+                "mods": mods,
             }
         )
 
@@ -215,13 +245,13 @@ def cmd_today() -> str:
             }
         )
 
-    return alfred_output(items)
+    return alfred_output(items, rerun=1 if timer_running else None)
 
 
 def cmd_add(raw_text: str) -> str:
     text = raw_text.strip()
     if not text:
-        return "Enter an intention, e.g. 1) Ship Milestone 0.8"
+        return "Enter an intention, e.g. 1) Ship release"
     try:
         base_url, token = get_config()
         res = api_request(base_url, token, "POST", "/intentions/batch", {"text": text})
@@ -230,6 +260,69 @@ def cmd_add(raw_text: str) -> str:
     count = len(res.get("intentions", []))
     noun = "intention" if count == 1 else "intentions"
     return f"Added {count} {noun} for {res.get('day', 'today')}"
+
+
+def cmd_add_preview(query: str) -> str:
+    trimmed = query.strip()
+    if trimmed and SHORTHAND_RE.match(trimmed):
+        return alfred_output(
+            [
+                {
+                    "title": f"Add to today: {trimmed}",
+                    "subtitle": "Enter: add today (POST /intentions/batch) · ⌘: tomorrow draft (POST /drafts)",
+                    "arg": json.dumps({"op": "add", "text": trimmed}),
+                    "mods": {
+                        "cmd": {
+                            "valid": True,
+                            "arg": json.dumps({"op": "draft-add", "text": trimmed}),
+                            "subtitle": "Save to tomorrow's draft instead (prefill-only)",
+                        }
+                    },
+                }
+            ]
+        )
+
+    try:
+        base_url, token = get_config()
+        data = api_request(base_url, token, "GET", "/goals?active=true") or {}
+    except Exception as exc:
+        return error_items("Someplice Goals error", str(exc))
+
+    goals = data.get("goals", [])
+    items: list[dict[str, Any]] = []
+    for goal in goals:
+        slot = goal["orderNumber"]
+        prefix = f"{slot}) "
+        if trimmed:
+            candidate = f"{prefix}{trimmed}"
+            items.append(
+                {
+                    "title": f"{prefix}{trimmed}",
+                    "subtitle": f"{goal['title']} · Enter: add today · ⌘: save as tomorrow draft",
+                    "arg": json.dumps({"op": "add", "text": candidate}),
+                    "autocomplete": prefix,
+                    "mods": {
+                        "cmd": {
+                            "valid": True,
+                            "arg": json.dumps({"op": "draft-add", "text": candidate}),
+                            "subtitle": "Save to tomorrow's draft instead (prefill-only)",
+                        }
+                    },
+                }
+            )
+        else:
+            items.append(
+                {
+                    "title": f"{prefix}{goal['title']}",
+                    "subtitle": f"Select to autocomplete '{prefix}'",
+                    "autocomplete": prefix,
+                    "valid": False,
+                }
+            )
+
+    if not items:
+        return error_items("No active goals", "Add a goal in Someplice first.")
+    return alfred_output(items, cache={"seconds": 60, "loosereload": True})
 
 
 def cmd_focus(query: str) -> str:
@@ -287,7 +380,7 @@ def cmd_focus(query: str) -> str:
                 "arg": json.dumps({"op": "focus", "action": "cancel"}),
             }
         )
-        return alfred_output(items)
+        return alfred_output(items, rerun=1 if active.get("status") == "running" else None)
 
     trimmed = query.strip()
     if trimmed.isdigit():
@@ -336,6 +429,97 @@ def cmd_focus(query: str) -> str:
             },
         ]
     )
+
+    for entry in state.get("intentions", []):
+        items.append(
+            {
+                "title": f"Focus: {entry['text']}",
+                "subtitle": f"{entry.get('goalTitle', 'Goal')} · Enter: Pomodoro ({work}m) · ⌘: Hourglass ({hourglass}m)",
+                "arg": json.dumps(
+                    {
+                        "op": "focus",
+                        "action": "start",
+                        "kind": "pomodoro",
+                        "minutes": work,
+                        "intentionId": entry["id"],
+                    }
+                ),
+                "mods": {
+                    "cmd": {
+                        "valid": True,
+                        "arg": json.dumps(
+                            {
+                                "op": "focus",
+                                "action": "start",
+                                "kind": "hourglass",
+                                "minutes": hourglass,
+                                "intentionId": entry["id"],
+                            }
+                        ),
+                        "subtitle": f"Start Hourglass ({hourglass}m) on this intention",
+                    }
+                },
+            }
+        )
+    return alfred_output(items)
+
+
+def cmd_drafts(query: str) -> str:
+    trimmed = query.strip()
+    if trimmed:
+        return alfred_output(
+            [
+                {
+                    "title": f"Add to tomorrow's draft: {trimmed}",
+                    "subtitle": "Appends to saved draft list via POST /api/v1/drafts (prefill-only)",
+                    "arg": json.dumps({"op": "draft-add", "text": trimmed}),
+                }
+            ]
+        )
+    try:
+        base_url, token = get_config()
+        data = api_request(base_url, token, "GET", "/drafts") or {}
+        goals_data = api_request(base_url, token, "GET", "/goals?active=true") or {}
+    except Exception as exc:
+        return error_items("Someplice Drafts error", str(exc))
+
+    goal_order = {g["id"]: g["orderNumber"] for g in goals_data.get("goals", [])}
+    draft_items = data.get("drafts", [])
+    items: list[dict[str, Any]] = []
+    if draft_items:
+        for entry in draft_items:
+            slot = goal_order.get(entry.get("goalId"))
+            qual = entry.get("subIntentionQualifier") or ""
+            label = f"{slot}{qual}) {entry['text']}" if slot else f"[archived] {entry['text']}"
+            items.append(
+                {
+                    "title": label,
+                    "subtitle": "Saved draft for tomorrow · Enter: open Today · ⌘: remove this draft",
+                    "arg": f"{base_url}/today",
+                    "mods": {
+                        "cmd": {
+                            "valid": True,
+                            "arg": json.dumps({"op": "draft-remove", "id": entry["id"]}),
+                            "subtitle": "Remove this draft (preserves archived-goal drafts)",
+                        }
+                    },
+                }
+            )
+        items.append(
+            {
+                "title": f"Clear tomorrow's draft ({len(draft_items)})",
+                "subtitle": "Calls DELETE /api/v1/drafts",
+                "arg": json.dumps({"op": "draft-clear"}),
+            }
+        )
+    else:
+        items.append(
+            {
+                "title": "No tomorrow drafts saved",
+                "subtitle": "Type `spd 1) Task` to draft an item for tomorrow",
+                "arg": f"{base_url}/today",
+            }
+        )
     return alfred_output(items)
 
 
@@ -345,8 +529,8 @@ def cmd_action(raw_payload: str) -> str:
         if not isinstance(payload, dict):
             return "Invalid action payload."
         op = payload.get("op")
-        if op == "open":
-            return str(payload.get("url", ""))
+        if op == "add":
+            return cmd_add(str(payload.get("text", "")))
         base_url, token = get_config()
         if op == "status":
             api_request(
@@ -370,6 +554,33 @@ def cmd_action(raw_payload: str) -> str:
                 },
             )
             return f"Brought into today: {payload['text']}"
+        if op == "draft-add":
+            addition = str(payload.get("text", "")).strip()
+            if not addition:
+                return "Enter a draft line, e.g. 1) Prep demo"
+            res = api_request(base_url, token, "POST", "/drafts", {"text": addition}) or {}
+            count = len(res.get("drafts", []))
+            noun = "draft" if count == 1 else "drafts"
+            return f"Saved tomorrow draft ({count} {noun})"
+        if op == "draft-remove":
+            remove_id = int(payload["id"])
+            existing = api_request(base_url, token, "GET", "/drafts") or {}
+            remaining = [
+                {
+                    "goalId": int(d["goalId"]),
+                    "text": d["text"],
+                    "subIntentionQualifier": d.get("subIntentionQualifier"),
+                }
+                for d in existing.get("drafts", [])
+                if int(d["id"]) != remove_id
+            ]
+            res = api_request(base_url, token, "PUT", "/drafts", {"items": remaining}) or {}
+            count = len(res.get("drafts", []))
+            noun = "draft" if count == 1 else "drafts"
+            return f"Removed draft ({count} {noun} left)"
+        if op == "draft-clear":
+            api_request(base_url, token, "DELETE", "/drafts")
+            return "Cleared tomorrow's draft"
         if op == "focus":
             body: dict[str, Any] = {"action": payload["action"]}
             for field in ("kind", "minutes", "intentionId", "deltaMinutes"):
@@ -384,7 +595,7 @@ def cmd_action(raw_payload: str) -> str:
 
 def main(argv: list[str]) -> int:
     if len(argv) < 2:
-        print(error_items("Usage", "someplice.py <today|add|focus|action> [arg]"))
+        print(error_items("Usage", "someplice.py <today|add|add-preview|drafts|focus|action> [arg]"))
         return 1
     cmd = argv[1]
     arg = argv[2] if len(argv) > 2 else ""
@@ -392,6 +603,10 @@ def main(argv: list[str]) -> int:
         print(cmd_today())
     elif cmd == "add":
         print(cmd_add(arg))
+    elif cmd == "add-preview":
+        print(cmd_add_preview(arg))
+    elif cmd == "drafts":
+        print(cmd_drafts(arg))
     elif cmd == "focus":
         print(cmd_focus(arg))
     elif cmd == "action":

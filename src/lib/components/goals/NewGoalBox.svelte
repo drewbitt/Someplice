@@ -120,7 +120,8 @@
 					class="goal-edit-input w-full rounded-md border px-3 py-2"
 					placeholder="What would progress look like?"
 					maxlength="500"
-					rows="2"></textarea>
+					rows="2"
+				></textarea>
 			</label>
 			<div class="flex items-center gap-2">
 				<span class="text-sm font-semibold">Color</span>

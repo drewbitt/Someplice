@@ -122,7 +122,9 @@
 			<div class="flex justify-end font-semibold goal-text" style="--goal-color: {goal.color}">
 				{#if priority}
 					<span>
-						{goal.orderNumber} : {priority.text}{#if priority.checkInDate}&nbsp;by {priority.checkInDate}{/if}
+						{goal.orderNumber} : {priority.text}{#if priority.checkInDate}
+							&nbsp;by {priority.checkInDate}
+						{/if}
 					</span>
 				{:else}
 					<button class="hover:underline" onclick={() => onNewPriority?.({ goalId: goal.id })}>
@@ -157,17 +159,19 @@
 									: ''}"
 								style="--goal-color: {goal.color}"
 							>
-								{#if intention.status === 'not_today'}-{goal.orderNumber}{intention.subIntentionQualifier ??
-										''})
+								{#if intention.status === 'not_today'}
+									-{goal.orderNumber}{intention.subIntentionQualifier ?? ''})
 								{/if}{intention.text}
 							</label>
 							{#if onNotTodayToggled}
 								<button
 									class="ml-1 flex opacity-40 transition-opacity hover:opacity-100"
 									title={intention.status === 'not_today' ? 'Mark pending' : 'Not today'}
-									aria-label={intention.status === 'not_today'
-										? `Mark ${intention.text} as pending`
-										: `Mark ${intention.text} as not today`}
+									aria-label={
+										intention.status === 'not_today'
+											? `Mark ${intention.text} as pending`
+											: `Mark ${intention.text} as not today`
+									}
 									onclick={() => onNotTodayToggled({ intention })}
 								>
 									{#if intention.status === 'not_today'}

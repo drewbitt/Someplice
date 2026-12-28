@@ -148,9 +148,9 @@
 {#snippet settingsButton()}
 	<button
 		type="button"
-		class={focus
-			? 'btn min-h-11 rounded-lg border-transparent btn-soft'
-			: 'btn btn-square btn-ghost'}
+		class={
+			focus ? 'btn min-h-11 rounded-lg border-transparent btn-soft' : 'btn btn-square btn-ghost'
+		}
 		aria-label={focus ? undefined : 'Timer settings'}
 		title={focus ? undefined : 'Timer settings'}
 		disabled={pending}
@@ -187,11 +187,13 @@
 	{#if session.kind === 'hourglass'}
 		<button
 			type="button"
-			class={compact
-				? 'btn btn-square btn-ghost'
-				: paused
-					? 'btn min-h-11 rounded-lg btn-primary'
-					: 'btn min-h-11 rounded-lg border-transparent btn-soft'}
+			class={
+				compact
+					? 'btn btn-square btn-ghost'
+					: paused
+						? 'btn min-h-11 rounded-lg btn-primary'
+						: 'btn min-h-11 rounded-lg border-transparent btn-soft'
+			}
 			title={paused ? 'Resume' : 'Pause'}
 			disabled={pending}
 			onclick={() => timer.control(paused ? 'resume' : 'pause')}
@@ -201,11 +203,13 @@
 		</button>
 		<button
 			type="button"
-			class={compact
-				? 'btn btn-square btn-ghost'
-				: paused
-					? 'btn min-h-11 rounded-lg border-transparent btn-soft'
-					: 'btn min-h-11 rounded-lg btn-primary'}
+			class={
+				compact
+					? 'btn btn-square btn-ghost'
+					: paused
+						? 'btn min-h-11 rounded-lg border-transparent btn-soft'
+						: 'btn min-h-11 rounded-lg btn-primary'
+			}
 			title="Save & stop"
 			disabled={pending}
 			onclick={() => timer.control('stop')}
@@ -239,9 +243,9 @@
 		{@const label = pomodoro ? 'Cancel Pomodoro' : 'Skip break'}
 		<button
 			type="button"
-			class={compact
-				? 'btn btn-square btn-ghost'
-				: 'btn min-h-11 rounded-lg border-transparent btn-soft'}
+			class={
+				compact ? 'btn btn-square btn-ghost' : 'btn min-h-11 rounded-lg border-transparent btn-soft'
+			}
 			title={label}
 			disabled={pending}
 			onclick={() => (pomodoro ? askToCancel() : timer.control('cancel'))}
@@ -343,12 +347,14 @@
 			</div>
 		{/if}
 		{#if error}<p role="alert" class="mt-2 text-sm text-error">{error}</p>{/if}
-		{#if loadError}<p role="alert" class="mt-2 text-sm">
+		{#if loadError}
+			<p role="alert" class="mt-2 text-sm">
 				{loadError}
 				<button type="button" class="underline" disabled={pending} onclick={refresh}>
 					Retry timer sync
 				</button>
-			</p>{/if}
+			</p>
+		{/if}
 	</section>
 {/if}
 

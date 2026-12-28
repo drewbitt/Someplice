@@ -18,6 +18,9 @@ export const api = {
 	setCompletion: vi.fn(),
 	reorder: vi.fn(),
 	updateIntentions: vi.fn(),
+	listDrafts: vi.fn(),
+	replaceDrafts: vi.fn(),
+	clearDrafts: vi.fn(),
 	refresh: vi.fn(),
 	invalidate: vi.fn()
 };
@@ -41,6 +44,11 @@ export const client = {
 		setCompletion: api.setCompletion,
 		reorder: api.reorder,
 		updateIntentions: api.updateIntentions
+	},
+	drafts: {
+		list: api.listDrafts,
+		replaceAll: api.replaceDrafts,
+		clear: api.clearDrafts
 	},
 	priorities: { list: api.priorities, upsert: api.savePriority },
 	outcomes: { saveReview: api.saveReview }
@@ -83,6 +91,9 @@ beforeEach(() => {
 	api.priorities.mockResolvedValue([]);
 	api.saveReview.mockResolvedValue({ id: 1 });
 	api.savePriority.mockResolvedValue({ id: 1 });
+	api.listDrafts.mockResolvedValue([]);
+	api.replaceDrafts.mockResolvedValue([]);
+	api.clearDrafts.mockResolvedValue({ cleared: 0 });
 	api.refresh.mockResolvedValue(undefined);
 	api.invalidate.mockResolvedValue(undefined);
 });

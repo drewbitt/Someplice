@@ -48,11 +48,11 @@
 				<false/>
 			</dict>
 		</array>
-		<key>SP-ADD-KEYWORD</key>
+		<key>SP-ADD-FILTER</key>
 		<array>
 			<dict>
 				<key>destinationuid</key>
-				<string>SP-RUN-ADD</string>
+				<string>SP-RUN-ACTION</string>
 				<key>modifiers</key>
 				<integer>0</integer>
 				<key>modifiersubtext</key>
@@ -74,11 +74,11 @@
 				<false/>
 			</dict>
 		</array>
-		<key>SP-RUN-ACTION</key>
+		<key>SP-DRAFTS-FILTER</key>
 		<array>
 			<dict>
 				<key>destinationuid</key>
-				<string>SP-NOTIFY</string>
+				<string>SP-ROUTE-ACTION</string>
 				<key>modifiers</key>
 				<integer>0</integer>
 				<key>modifiersubtext</key>
@@ -87,7 +87,7 @@
 				<false/>
 			</dict>
 		</array>
-		<key>SP-RUN-ADD</key>
+		<key>SP-RUN-ACTION</key>
 		<array>
 			<dict>
 				<key>destinationuid</key>
@@ -123,7 +123,7 @@
 				<key>argumenttrimmode</key>
 				<integer>0</integer>
 				<key>argumenttype</key>
-				<integer>2</integer>
+				<integer>1</integer>
 				<key>escaping</key>
 				<integer>102</integer>
 				<key>keyword</key>
@@ -151,7 +151,7 @@
 				<key>type</key>
 				<integer>0</integer>
 				<key>withspace</key>
-				<false/>
+				<true/>
 			</dict>
 			<key>type</key>
 			<string>alfred.workflow.input.scriptfilter</string>
@@ -163,23 +163,51 @@
 		<dict>
 			<key>config</key>
 			<dict>
-				<key>argumenttype</key>
+				<key>alfredfiltersresults</key>
+				<false/>
+				<key>alfredfiltersresultsmatchmode</key>
 				<integer>0</integer>
+				<key>argumenttreatemptyqueryasnil</key>
+				<true/>
+				<key>argumenttrimmode</key>
+				<integer>0</integer>
+				<key>argumenttype</key>
+				<integer>1</integer>
+				<key>escaping</key>
+				<integer>102</integer>
 				<key>keyword</key>
 				<string>spa</string>
+				<key>queuedelaycustom</key>
+				<integer>3</integer>
+				<key>queuedelayimmediatelyinitially</key>
+				<true/>
+				<key>queuedelaymode</key>
+				<integer>0</integer>
+				<key>queuemode</key>
+				<integer>1</integer>
+				<key>runningsubtext</key>
+				<string>Loading goals…</string>
+				<key>script</key>
+				<string>python3 ./someplice.py add-preview "$1"</string>
+				<key>scriptargtype</key>
+				<integer>1</integer>
+				<key>scriptfile</key>
+				<string></string>
 				<key>subtext</key>
-				<string>e.g. 1) Ship PR or 2a) Run 5k</string>
-				<key>text</key>
+				<string>e.g. 1) Ship PR or 2a) Run 5k (⌘ Enter: tomorrow draft)</string>
+				<key>title</key>
 				<string>Add Someplice Intention</string>
+				<key>type</key>
+				<integer>0</integer>
 				<key>withspace</key>
 				<true/>
 			</dict>
 			<key>type</key>
-			<string>alfred.workflow.input.keyword</string>
+			<string>alfred.workflow.input.scriptfilter</string>
 			<key>uid</key>
-			<string>SP-ADD-KEYWORD</string>
+			<string>SP-ADD-FILTER</string>
 			<key>version</key>
-			<integer>1</integer>
+			<integer>3</integer>
 		</dict>
 		<dict>
 			<key>config</key>
@@ -227,6 +255,55 @@
 			<string>alfred.workflow.input.scriptfilter</string>
 			<key>uid</key>
 			<string>SP-FOCUS-FILTER</string>
+			<key>version</key>
+			<integer>3</integer>
+		</dict>
+		<dict>
+			<key>config</key>
+			<dict>
+				<key>alfredfiltersresults</key>
+				<false/>
+				<key>alfredfiltersresultsmatchmode</key>
+				<integer>0</integer>
+				<key>argumenttreatemptyqueryasnil</key>
+				<true/>
+				<key>argumenttrimmode</key>
+				<integer>0</integer>
+				<key>argumenttype</key>
+				<integer>1</integer>
+				<key>escaping</key>
+				<integer>102</integer>
+				<key>keyword</key>
+				<string>spd</string>
+				<key>queuedelaycustom</key>
+				<integer>3</integer>
+				<key>queuedelayimmediatelyinitially</key>
+				<true/>
+				<key>queuedelaymode</key>
+				<integer>0</integer>
+				<key>queuemode</key>
+				<integer>1</integer>
+				<key>runningsubtext</key>
+				<string>Loading tomorrow drafts…</string>
+				<key>script</key>
+				<string>python3 ./someplice.py drafts "$1"</string>
+				<key>scriptargtype</key>
+				<integer>1</integer>
+				<key>scriptfile</key>
+				<string></string>
+				<key>subtext</key>
+				<string>View/remove/clear tomorrow drafts or type "1) Task" to append</string>
+				<key>title</key>
+				<string>Someplice Tomorrow Drafts</string>
+				<key>type</key>
+				<integer>0</integer>
+				<key>withspace</key>
+				<true/>
+			</dict>
+			<key>type</key>
+			<string>alfred.workflow.input.scriptfilter</string>
+			<key>uid</key>
+			<string>SP-DRAFTS-FILTER</string>
 			<key>version</key>
 			<integer>3</integer>
 		</dict>
@@ -309,29 +386,6 @@
 		<dict>
 			<key>config</key>
 			<dict>
-				<key>concurrently</key>
-				<false/>
-				<key>escaping</key>
-				<integer>102</integer>
-				<key>script</key>
-				<string>python3 ./someplice.py add "$1"</string>
-				<key>scriptargtype</key>
-				<integer>1</integer>
-				<key>scriptfile</key>
-				<string></string>
-				<key>type</key>
-				<integer>0</integer>
-			</dict>
-			<key>type</key>
-			<string>alfred.workflow.action.script</string>
-			<key>uid</key>
-			<string>SP-RUN-ADD</string>
-			<key>version</key>
-			<integer>2</integer>
-		</dict>
-		<dict>
-			<key>config</key>
-			<dict>
 				<key>lastpathcomponent</key>
 				<false/>
 				<key>onlyshowifquerypopulated</key>
@@ -351,6 +405,65 @@
 			<integer>1</integer>
 		</dict>
 	</array>
+	<key>uidata</key>
+	<dict>
+		<key>SP-TODAY-FILTER</key>
+		<dict>
+			<key>xpos</key>
+			<integer>50</integer>
+			<key>ypos</key>
+			<integer>50</integer>
+		</dict>
+		<key>SP-ADD-FILTER</key>
+		<dict>
+			<key>xpos</key>
+			<integer>50</integer>
+			<key>ypos</key>
+			<integer>180</integer>
+		</dict>
+		<key>SP-FOCUS-FILTER</key>
+		<dict>
+			<key>xpos</key>
+			<integer>50</integer>
+			<key>ypos</key>
+			<integer>310</integer>
+		</dict>
+		<key>SP-DRAFTS-FILTER</key>
+		<dict>
+			<key>xpos</key>
+			<integer>50</integer>
+			<key>ypos</key>
+			<integer>440</integer>
+		</dict>
+		<key>SP-ROUTE-ACTION</key>
+		<dict>
+			<key>xpos</key>
+			<integer>280</integer>
+			<key>ypos</key>
+			<integer>120</integer>
+		</dict>
+		<key>SP-OPEN-URL</key>
+		<dict>
+			<key>xpos</key>
+			<integer>480</integer>
+			<key>ypos</key>
+			<integer>50</integer>
+		</dict>
+		<key>SP-RUN-ACTION</key>
+		<dict>
+			<key>xpos</key>
+			<integer>480</integer>
+			<key>ypos</key>
+			<integer>260</integer>
+		</dict>
+		<key>SP-NOTIFY</key>
+		<dict>
+			<key>xpos</key>
+			<integer>690</integer>
+			<key>ypos</key>
+			<integer>260</integer>
+		</dict>
+	</dict>
 	<key>userconfigurationconfig</key>
 	<array>
 		<dict>
@@ -396,7 +509,11 @@
 			<string>SOMEPLICE_TOKEN</string>
 		</dict>
 	</array>
+	<key>variablesdontexport</key>
+	<array>
+		<string>SOMEPLICE_TOKEN</string>
+	</array>
 	<key>version</key>
-	<string>1.0.0</string>
+	<string>1.1.0</string>
 </dict>
 </plist>
