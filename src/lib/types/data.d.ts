@@ -56,6 +56,17 @@ export interface Goals {
 	userId: UserId;
 }
 
+export interface IntentionDrafts {
+	createdAt: string;
+	goalId: number;
+	id: Generated<number | null>;
+	orderNumber: number;
+	subIntentionQualifier: string | null;
+	text: string;
+	updatedAt: string;
+	userId: string;
+}
+
 export interface Intentions {
 	date: string;
 	day: string;
@@ -128,6 +139,7 @@ export interface DB {
 	focus_sessions: FocusSessions;
 	goal_logs: GoalLogs;
 	goals: Goals;
+	intention_drafts: IntentionDrafts;
 	intentions: Intentions;
 	oauth_accounts: OauthAccounts;
 	outcome_verdicts: OutcomeVerdicts;

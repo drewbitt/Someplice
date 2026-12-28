@@ -91,6 +91,17 @@ export const UserExportSchema = z.object({
 			endedAt: z.number().int().nullable(),
 			revision: z.number().int()
 		})
+	),
+	intentionDrafts: z.array(
+		z.object({
+			id: z.number().int(),
+			goalId: z.number().int(),
+			orderNumber: z.number().int(),
+			text: z.string(),
+			subIntentionQualifier: z.string().nullable(),
+			createdAt: z.string(),
+			updatedAt: z.string()
+		})
 	)
 });
 
@@ -111,7 +122,8 @@ export async function buildUserExport(db: Kysely<DB>, user: AuthUser): Promise<U
 				outcomes,
 				outcomeVerdicts,
 				priorities,
-				focusSessions
+				focusSessions,
+				intentionDrafts
 			] = await Promise.all([
 				resolveDaySettings(trx, user.id),
 				loadTimerPreferences(trx, user.id),
@@ -203,6 +215,20 @@ export async function buildUserExport(db: Kysely<DB>, user: AuthUser): Promise<U
 					])
 					.where('userId', '=', user.id)
 					.orderBy('startedAt', 'asc')
+					.execute(),
+				trx
+					.selectFrom('intention_drafts')
+					.select([
+						'id',
+						'goalId',
+						'orderNumber',
+						'text',
+						'subIntentionQualifier',
+						'createdAt',
+						'updatedAt'
+					])
+					.where('userId', '=', user.id)
+					.orderBy('orderNumber', 'asc')
 					.execute()
 			]);
 
@@ -226,7 +252,8 @@ export async function buildUserExport(db: Kysely<DB>, user: AuthUser): Promise<U
 				})),
 				outcomeVerdicts: outcomeVerdicts.map((v) => ({ ...v, id: v.id! })),
 				priorities: priorities.map((p) => ({ ...p, id: p.id! })),
-				focusSessions
+				focusSessions,
+				intentionDrafts: intentionDrafts.map((d) => ({ ...d, id: d.id! }))
 			};
 		});
 }

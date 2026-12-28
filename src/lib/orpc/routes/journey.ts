@@ -111,7 +111,7 @@ export const journey = {
 					)
 					UNION
 					SELECT day FROM (
-						SELECT DISTINCT DATE("priorities"."completedAt") AS day
+						SELECT DISTINCT substr("priorities"."completedAt", 1, 10) AS day
 						FROM "priorities"
 						INNER JOIN "goals" ON "goals"."id" = "priorities"."goalId"
 						WHERE "goals"."userId" = ${userId}

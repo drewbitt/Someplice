@@ -4,10 +4,12 @@ import type { DB } from '../types/data';
 import { dbLogger } from '../utils/logger.ts';
 import { getDb } from './db.ts';
 import * as initial from './migrations/001_initial.ts';
+import * as intentionDrafts from './migrations/002_intention_drafts.ts';
 
 const provider = {
 	getMigrations: async () => ({
-		'001_initial': initial
+		'001_initial': initial,
+		'002_intention_drafts': intentionDrafts
 	})
 };
 

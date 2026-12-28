@@ -12,12 +12,14 @@ import { createNodeSqliteDialect } from './node-sqlite.ts';
 import { configureSqlite } from './db.ts';
 import { runMigrations } from './migrate-to-latest.ts';
 import * as initial from './migrations/001_initial.ts';
+import * as intentionDrafts from './migrations/002_intention_drafts.ts';
 
 const APP_TABLES = [
 	'api_tokens',
 	'focus_sessions',
 	'goal_logs',
 	'goals',
+	'intention_drafts',
 	'intentions',
 	'oauth_accounts',
 	'outcome_verdicts',
@@ -34,6 +36,7 @@ const APP_INDEXES = [
 	'idx_focus_sessions_userId_startedAt',
 	'idx_goal_logs_goalId_id',
 	'idx_goals_userId_active_orderNumber',
+	'idx_intention_drafts_goalId',
 	'idx_intentions_goalId',
 	'idx_oauth_accounts_userId',
 	'idx_outcome_verdicts_goalId',
@@ -42,6 +45,7 @@ const APP_INDEXES = [
 	'idx_sessions_userId_expiresAt',
 	'uq_focus_sessions_active',
 	'uq_goals_active_orderNumber',
+	'uq_intention_drafts_userId_orderNumber',
 	'uq_intentions_userId_day_orderNumber',
 	'uq_outcome_verdicts_outcomeId_goalId',
 	'uq_priorities_active_goalId'
@@ -93,7 +97,7 @@ describe('migrations', () => {
 		}
 	});
 
-	it('creates the current status schema with a single squashed migration', async () => {
+	it('creates the current status schema with 001_initial and 002_intention_drafts', async () => {
 		const columns = await sql<{
 			name: string;
 			dflt_value: string | null;
@@ -101,7 +105,7 @@ describe('migrations', () => {
 		expect(columns.rows.some((column) => column.name === 'completed')).toBe(false);
 		expect(columns.rows.some((column) => column.name === 'day')).toBe(true);
 		expect(columns.rows.find((column) => column.name === 'status')?.dflt_value).toBe("'pending'");
-		expect((await sql`SELECT * FROM kysely_migration`.execute(db)).rows).toHaveLength(1);
+		expect((await sql`SELECT * FROM kysely_migration`.execute(db)).rows).toHaveLength(2);
 	});
 
 	it('refuses obsolete migration metadata without rewriting user data', async () => {
@@ -161,13 +165,136 @@ describe('migrations', () => {
 	});
 
 	it('the baseline rolls back and rebuilds cleanly', async () => {
+		await intentionDrafts.down(migrationDb);
 		await initial.down(migrationDb);
 		expect(await listObjects(db, 'table')).toEqual([]);
 		expect(await listObjects(db, 'index')).toEqual([]);
 
 		await initial.up(migrationDb);
+		await intentionDrafts.up(migrationDb);
 		expect((await listObjects(db, 'table')).sort()).toEqual(APP_TABLES);
 		expect((await listObjects(db, 'index')).sort()).toEqual(APP_INDEXES);
+	});
+
+	it('migrates from 001_initial to 002_intention_drafts and enforces draft checks and cascades', async () => {
+		const sqlite = new DatabaseSync(':memory:');
+		configureSqlite(sqlite);
+		const testDb = new Kysely<DB>({ dialect: createNodeSqliteDialect(sqlite) });
+		try {
+			const v1Migrator = new Migrator({
+				db: testDb as unknown as Kysely<never>,
+				provider: {
+					getMigrations: async () => ({ '001_initial': initial })
+				}
+			});
+			expect((await v1Migrator.migrateToLatest()).error).toBeUndefined();
+			await seedTestUser(testDb);
+			const g1 = await testDb
+				.insertInto('goals')
+				.values({
+					userId: DEFAULT_USER_ID,
+					active: 1,
+					orderNumber: 1,
+					title: 'Keep',
+					color: 'navy'
+				})
+				.returning('id')
+				.executeTakeFirstOrThrow();
+			const g2 = await testDb
+				.insertInto('goals')
+				.values({
+					userId: DEFAULT_USER_ID,
+					active: 1,
+					orderNumber: 2,
+					title: 'Drop',
+					color: 'teal'
+				})
+				.returning('id')
+				.executeTakeFirstOrThrow();
+
+			await runMigrations(testDb);
+			expect((await listObjects(testDb, 'table')).sort()).toEqual(APP_TABLES);
+			expect(await testDb.selectFrom('goals').selectAll().execute()).toHaveLength(2);
+
+			const ts = '2026-10-01T12:00:00.000Z';
+			await testDb
+				.insertInto('intention_drafts')
+				.values([
+					{
+						userId: DEFAULT_USER_ID,
+						goalId: g1.id!,
+						orderNumber: 1,
+						text: 'Valid draft',
+						subIntentionQualifier: 'ab',
+						createdAt: ts,
+						updatedAt: ts
+					},
+					{
+						userId: DEFAULT_USER_ID,
+						goalId: g2.id!,
+						orderNumber: 2,
+						text: 'Goal cascade draft',
+						subIntentionQualifier: null,
+						createdAt: ts,
+						updatedAt: ts
+					}
+				])
+				.execute();
+
+			// CHECK constraints reject orderNumber < 1, bad qualifier, bad timestamp
+			await expect(
+				testDb
+					.insertInto('intention_drafts')
+					.values({
+						userId: DEFAULT_USER_ID,
+						goalId: g1.id!,
+						orderNumber: 0,
+						text: 'Bad order',
+						createdAt: ts,
+						updatedAt: ts
+					})
+					.execute()
+			).rejects.toThrow();
+			await expect(
+				testDb
+					.insertInto('intention_drafts')
+					.values({
+						userId: DEFAULT_USER_ID,
+						goalId: g1.id!,
+						orderNumber: 3,
+						text: 'Bad qual',
+						subIntentionQualifier: 'A',
+						createdAt: ts,
+						updatedAt: ts
+					})
+					.execute()
+			).rejects.toThrow();
+			await expect(
+				testDb
+					.insertInto('intention_drafts')
+					.values({
+						userId: DEFAULT_USER_ID,
+						goalId: g1.id!,
+						orderNumber: 3,
+						text: 'Bad ts',
+						createdAt: '2026-10-01',
+						updatedAt: ts
+					})
+					.execute()
+			).rejects.toThrow();
+
+			// Goal delete cascades to drafts
+			await testDb.deleteFrom('goals').where('id', '=', g2.id!).execute();
+			expect(await testDb.selectFrom('intention_drafts').select('text').execute()).toEqual([
+				{ text: 'Valid draft' }
+			]);
+
+			// User delete cascades to drafts
+			await testDb.deleteFrom('users').where('id', '=', DEFAULT_USER_ID).execute();
+			expect(await testDb.selectFrom('intention_drafts').selectAll().execute()).toEqual([]);
+		} finally {
+			await testDb.destroy();
+		}
 	});
 
 	it('enforces pure-SQLite subIntentionQualifier and day-matches-date checks', async () => {

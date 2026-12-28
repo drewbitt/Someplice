@@ -88,6 +88,18 @@ class MockSomepliceHandler(http.server.BaseHTTPRequestHandler):
             self._send(201, {"day": "2026-12-27", "intentions": [{"id": 11}, {"id": 12}]})
             return
 
+        if method == "GET" and self.path == "/api/v1/goals?active=true":
+            self._send(
+                200,
+                {
+                    "goals": [
+                        {"id": 1, "title": "Ship", "color": "#000", "orderNumber": 1, "active": 1},
+                        {"id": 2, "title": "Move", "color": "#0a0", "orderNumber": 2, "active": 1},
+                    ]
+                },
+            )
+            return
+
         if method == "GET" and self.path == "/api/v1/focus":
             self._send(
                 200,
@@ -95,6 +107,15 @@ class MockSomepliceHandler(http.server.BaseHTTPRequestHandler):
                     "now": 100000,
                     "active": None,
                     "totals": {"pomodoros": 2, "seconds": 3000},
+                    "intentions": [
+                        {
+                            "id": 10,
+                            "goalId": 1,
+                            "text": "Review PR",
+                            "goalTitle": "Ship",
+                            "goalColor": "#000",
+                        }
+                    ],
                     "preferences": {
                         "workMinutes": 25,
                         "hourglassMinutes": 30,
@@ -117,6 +138,61 @@ class MockSomepliceHandler(http.server.BaseHTTPRequestHandler):
             self._send(200, {"active": None})
             return
 
+        if method == "GET" and self.path == "/api/v1/drafts":
+            self._send(
+                200,
+                {
+                    "drafts": [
+                        {
+                            "id": 1,
+                            "goalId": 1,
+                            "orderNumber": 1,
+                            "text": "Prep demo",
+                            "subIntentionQualifier": None,
+                        },
+                        {
+                            "id": 2,
+                            "goalId": 99,
+                            "orderNumber": 2,
+                            "text": "Archived goal draft",
+                            "subIntentionQualifier": None,
+                        },
+                    ],
+                    "text": "1) Prep demo",
+                },
+            )
+            return
+
+        if method == "POST" and self.path == "/api/v1/drafts":
+            self._send(
+                201,
+                {
+                    "drafts": [{"id": 1}, {"id": 2}, {"id": 3}],
+                    "text": "1) Prep demo\n" + str((body or {}).get("text", "")),
+                },
+            )
+            return
+
+        if method == "PUT" and self.path == "/api/v1/drafts":
+            items = (body or {}).get("items")
+            if isinstance(items, list):
+                self._send(200, {"drafts": items, "text": ""})
+            else:
+                text = (body or {}).get("text", "")
+                lines = [line for line in text.splitlines() if line.strip()]
+                self._send(
+                    200,
+                    {
+                        "drafts": [{"id": i + 1} for i in range(len(lines))],
+                        "text": "\n".join(lines),
+                    },
+                )
+            return
+
+        if method == "DELETE" and self.path == "/api/v1/drafts":
+            self._send(204, None)
+            return
+
         self._send(404, {"message": "Not found"})
 
     def do_GET(self) -> None:
@@ -127,6 +203,12 @@ class MockSomepliceHandler(http.server.BaseHTTPRequestHandler):
 
     def do_PATCH(self) -> None:
         self._handle("PATCH")
+
+    def do_PUT(self) -> None:
+        self._handle("PUT")
+
+    def do_DELETE(self) -> None:
+        self._handle("DELETE")
 
 
 class SomepliceAlfredTest(unittest.TestCase):
@@ -164,15 +246,65 @@ class SomepliceAlfredTest(unittest.TestCase):
         self.assertEqual(plist["bundleid"], "com.someplice.alfred")
         vars_ = {entry["variable"] for entry in plist["userconfigurationconfig"]}
         self.assertEqual(vars_, {"SOMEPLICE_URL", "SOMEPLICE_TOKEN"})
+        self.assertIn("SOMEPLICE_TOKEN", plist["variablesdontexport"])
+        objects = {obj["uid"]: obj for obj in plist["objects"]}
+        self.assertEqual(set(plist["uidata"].keys()), set(objects.keys()))
+        sp = objects["SP-TODAY-FILTER"]["config"]
+        self.assertEqual(sp["argumenttype"], 1)
+        self.assertTrue(sp["withspace"])
+        self.assertTrue(sp["alfredfiltersresults"])
+        self.assertEqual(objects["SP-ADD-FILTER"]["type"], "alfred.workflow.input.scriptfilter")
         keywords = {
             obj["config"]["keyword"]
             for obj in plist["objects"]
             if "keyword" in obj.get("config", {})
         }
-        self.assertEqual(keywords, {"sp", "spa", "spf"})
+        self.assertEqual(keywords, {"sp", "spa", "spd", "spf"})
 
-    def test_today_includes_timer_review_intention_and_repeating_notdone(self) -> None:
+    def test_drafts_list_add_remove_and_clear(self) -> None:
+        listed = json.loads(someplice.cmd_drafts(""))
+        titles = [item["title"] for item in listed["items"]]
+        self.assertIn("1) Prep demo", titles)
+        self.assertIn("[archived] Archived goal draft", titles)
+        self.assertIn("Clear tomorrow's draft (2)", titles)
+
+        add_menu = json.loads(someplice.cmd_drafts("2) Run 5k"))
+        self.assertEqual(add_menu["items"][0]["title"], "Add to tomorrow's draft: 2) Run 5k")
+
+        MockSomepliceHandler.recorded.clear()
+        msg = someplice.cmd_action(json.dumps({"op": "draft-add", "text": "2) Run 5k"}))
+        self.assertEqual(msg, "Saved tomorrow draft (3 drafts)")
+        self.assertEqual(
+            [(m, p) for m, p, _, _ in MockSomepliceHandler.recorded],
+            [("POST", "/api/v1/drafts")],
+        )
+        self.assertEqual(MockSomepliceHandler.recorded[0][2], {"text": "2) Run 5k"})
+
+        MockSomepliceHandler.recorded.clear()
+        msg = someplice.cmd_action(json.dumps({"op": "draft-remove", "id": 1}))
+        self.assertEqual(msg, "Removed draft (1 draft left)")
+        self.assertEqual(
+            [(m, p) for m, p, _, _ in MockSomepliceHandler.recorded],
+            [("GET", "/api/v1/drafts"), ("PUT", "/api/v1/drafts")],
+        )
+        self.assertEqual(
+            MockSomepliceHandler.recorded[1][2],
+            {"items": [{"goalId": 99, "text": "Archived goal draft", "subIntentionQualifier": None}]},
+        )
+
+        MockSomepliceHandler.recorded.clear()
+        self.assertEqual(
+            someplice.cmd_action(json.dumps({"op": "draft-clear"})),
+            "Cleared tomorrow's draft",
+        )
+        self.assertEqual(
+            [(m, p) for m, p, _, _ in MockSomepliceHandler.recorded],
+            [("DELETE", "/api/v1/drafts")],
+        )
+
+    def test_today_includes_timer_rerun_hourglass_review_and_notdone(self) -> None:
         out = json.loads(someplice.cmd_today())
+        self.assertEqual(out.get("rerun"), 1)
         titles = [item["title"] for item in out["items"]]
         self.assertTrue(any("20:00 left" in t for t in titles))
         timer_item = next(item for item in out["items"] if "20:00 left" in item["title"])
@@ -181,6 +313,8 @@ class SomepliceAlfredTest(unittest.TestCase):
         intention_item = next(item for item in out["items"] if item["title"] == "[ ] 1a) Review PR")
         cmd_arg = json.loads(intention_item["mods"]["cmd"]["arg"])
         self.assertNotIn("minutes", cmd_arg)
+        shift_arg = json.loads(intention_item["mods"]["shift"]["arg"])
+        self.assertEqual(shift_arg["kind"], "hourglass")
         notdone_item = next(
             item for item in out["items"] if item["title"] == "↩ 1))) Old task ⟶ old strategy"
         )
@@ -188,19 +322,34 @@ class SomepliceAlfredTest(unittest.TestCase):
         self.assertEqual(bring_arg["text"], "Old task")
         self.assertEqual(MockSomepliceHandler.recorded[0][3], "Bearer spl_test_token")
 
-    def test_add_batch_shorthand(self) -> None:
+    def test_add_preview_and_batch_shorthand(self) -> None:
+        empty_preview = json.loads(someplice.cmd_add_preview(""))
+        self.assertEqual(empty_preview["cache"], {"seconds": 60, "loosereload": True})
+        self.assertEqual(empty_preview["items"][0]["autocomplete"], "1) ")
+        self.assertFalse(empty_preview["items"][0]["valid"])
+
+        shorthand_preview = json.loads(someplice.cmd_add_preview("1) Ship PR"))
+        self.assertEqual(shorthand_preview["items"][0]["title"], "Add to today: 1) Ship PR")
+        self.assertEqual(
+            json.loads(shorthand_preview["items"][0]["mods"]["cmd"]["arg"]),
+            {"op": "draft-add", "text": "1) Ship PR"},
+        )
+
         msg = someplice.cmd_add("1) Ship\n1a) Test")
         self.assertEqual(msg, "Added 2 intentions for 2026-12-27")
-        method, path, body, _ = MockSomepliceHandler.recorded[0]
+        method, path, body, _ = MockSomepliceHandler.recorded[-1]
         self.assertEqual((method, path), ("POST", "/api/v1/intentions/batch"))
         self.assertEqual(body, {"text": "1) Ship\n1a) Test"})
 
-    def test_focus_custom_minutes(self) -> None:
+    def test_focus_custom_minutes_and_pending_intentions(self) -> None:
         out = json.loads(someplice.cmd_focus("45"))
         titles = [item["title"] for item in out["items"]]
         self.assertIn("Start 45m Pomodoro", titles)
         self.assertIn("Start 45m Hourglass", titles)
         self.assertIn("Start Pomodoro (25m)", titles)
+        focus_item = next(item for item in out["items"] if item["title"] == "Focus: Review PR")
+        self.assertEqual(json.loads(focus_item["arg"])["intentionId"], 10)
+        self.assertEqual(json.loads(focus_item["mods"]["cmd"]["arg"])["kind"], "hourglass")
 
     def test_actions(self) -> None:
         self.assertEqual(
@@ -227,8 +376,12 @@ class SomepliceAlfredTest(unittest.TestCase):
             "Focus timer: start",
         )
         self.assertEqual(
+            someplice.cmd_action(json.dumps({"op": "add", "text": "1) Via action"})),
+            "Added 2 intentions for 2026-12-27",
+        )
+        self.assertEqual(
             someplice.cmd_action(json.dumps({"op": "open", "url": "https://someplice.example/today"})),
-            "https://someplice.example/today",
+            "Unknown action: open",
         )
 
     def test_missing_config_and_403_errors(self) -> None:

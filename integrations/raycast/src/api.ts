@@ -8,6 +8,17 @@ export interface Preferences {
 export type IntentionStatus = "pending" | "done" | "not_today";
 export type FocusKind = "pomodoro" | "hourglass" | "break";
 
+export interface Priority {
+  id: number;
+  goalId: number;
+  text: string;
+  description: string | null;
+  checkInDate: string | null;
+  createdAt: string;
+  completedAt: string | null;
+  reflection: string | null;
+}
+
 export interface Goal {
   id: number;
   active: number;
@@ -15,6 +26,7 @@ export interface Goal {
   title: string;
   description: string | null;
   color: string;
+  priority?: Priority | null;
 }
 
 export interface Intention {
@@ -78,8 +90,15 @@ export interface FocusStateResponse {
   now: number;
   day: string;
   active: FocusSession | null;
+  latest: FocusSession | null;
+  recent: FocusSession[];
   totals: { pomodoros: number; seconds: number };
+  credits: {
+    day: string;
+    byIntention: Record<string, { pomodoros: number; seconds: number }>;
+  };
   intentions: Array<{ id: number; goalId: number; text: string; goalTitle: string; goalColor: string }>;
+  creditIntentions: Array<{ id: number; text: string; goalTitle: string }>;
   preferences: {
     workMinutes: number;
     hourglassMinutes: number;
@@ -105,7 +124,8 @@ function scopeHintFor(status: number, path: string): string {
   if (status === 401) return "Check your Someplice API token in Raycast extension preferences.";
   if (status === 403) {
     if (path.startsWith("/focus")) return "Enable focus:read / focus:write scopes in /settings.";
-    if (path.startsWith("/intentions")) return "Enable intentions:read / intentions:write scopes in /settings.";
+    if (path.startsWith("/intentions") || path.startsWith("/drafts"))
+      return "Enable intentions:read / intentions:write scopes in /settings.";
     if (path.startsWith("/goals")) return "Enable goals:read / goals:write scopes in /settings.";
     if (path.startsWith("/today")) return "Enable today:read scope in /settings.";
     return "Your token is missing a required scope. Use the Raycast / Alfred preset in /settings.";
@@ -144,9 +164,40 @@ export async function apiRequest<T>(path: string, init: RequestInit = {}): Promi
   return payload as T;
 }
 
+export interface DraftItem {
+  id: number;
+  goalId: number;
+  orderNumber: number;
+  text: string;
+  subIntentionQualifier: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface DraftsResponse {
+  drafts: DraftItem[];
+  text: string;
+}
+
+export type ReplaceDraftsBody =
+  | { text: string }
+  | { items: Array<{ goalId: number; text: string; subIntentionQualifier?: string | null }> };
+
 export const getToday = () => apiRequest<TodayResponse>("/today");
 export const listGoals = (active = true) =>
   apiRequest<{ goals: Goal[] }>(`/goals?active=${active ? "true" : "false"}`);
+export const getDrafts = () => apiRequest<DraftsResponse>("/drafts");
+export const appendDrafts = (text: string) =>
+  apiRequest<DraftsResponse>("/drafts", {
+    method: "POST",
+    body: JSON.stringify({ text }),
+  });
+export const replaceDrafts = (input: string | ReplaceDraftsBody) =>
+  apiRequest<DraftsResponse>("/drafts", {
+    method: "PUT",
+    body: JSON.stringify(typeof input === "string" ? { text: input } : input),
+  });
+export const clearDrafts = () => apiRequest<void>("/drafts", { method: "DELETE" });
 export const createIntention = (input: {
   goalId?: number;
   goalOrderNumber?: number;
@@ -179,4 +230,12 @@ export function formatRemaining(seconds: number): string {
   const mins = Math.floor(clamped / 60);
   const secs = clamped % 60;
   return `${mins}:${String(secs).padStart(2, "0")}`;
+}
+
+export function elapsedText(session: FocusSession, nowMs: number): string {
+  const extra =
+    session.status === "running" && session.lastStartedAt !== null
+      ? Math.max(0, (nowMs - session.lastStartedAt) / 1000)
+      : 0;
+  return formatRemaining(session.plannedSeconds - (session.elapsedSeconds + extra));
 }

@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, expect, test, vi } from 'vite-plus/test';
 import { render } from 'vitest-browser-svelte';
 import { userEvent } from 'vite-plus/test/browser';
+import type { DraftRow } from '#lib/orpc/routes/drafts.js';
 import type { Intention } from '#lib/orpc/types.js';
 import { api, goal, intention } from '../browser-fixtures.js';
 import NotDonesPanel from './NotDonesPanel.svelte';
@@ -38,6 +39,7 @@ const todayData = (
 		today: string;
 		intentions: Intention[];
 		recentIntentions: Intention[];
+		drafts: DraftRow[];
 	}> = {}
 ) => {
 	const today = overrides.today ?? dateKeyInZone(appTimeZone.current);
@@ -64,6 +66,7 @@ const todayData = (
 		hasOutstandingOutcome: false,
 		reviewGoals: [],
 		focusState,
+		drafts: [],
 		...overrides
 	};
 };
@@ -451,4 +454,136 @@ test('failed review loading blocks saving and exposes a working retry', async ()
 	await screen.getByRole('button', { name: 'Retry', exact: true }).click();
 	await expect.element(screen.getByRole('button', { name: 'Save', exact: true })).toBeEnabled();
 	expect(api.saveReview).not.toHaveBeenCalled();
+});
+
+const savedDraftRow = (overrides: Partial<DraftRow> = {}): DraftRow => ({
+	id: 1,
+	goalId: 1,
+	orderNumber: 1,
+	text: 'Draft morning task',
+	subIntentionQualifier: 'a',
+	createdAt: '2026-10-19T22:00:00.000Z',
+	updatedAt: '2026-10-19T22:00:00.000Z',
+	...overrides
+});
+
+test('tomorrow draft panel is gated to after today has intentions and ignores Shift+I inside textarea', async () => {
+	const emptyScreen = await render(TodayPage, { data: todayData({ today: '2026-10-20' }) });
+	await expect
+		.element(emptyScreen.getByRole('button', { name: /^Draft for / }))
+		.not.toBeInTheDocument();
+	window.dispatchEvent(new KeyboardEvent('keydown', { key: 'I', shiftKey: true, bubbles: true }));
+	await expect
+		.element(emptyScreen.getByRole('region', { name: 'Draft intentions for tomorrow' }))
+		.not.toBeInTheDocument();
+	await emptyScreen.unmount();
+
+	const data = todayData({
+		today: '2026-10-20',
+		intentions: [intention],
+		drafts: [savedDraftRow()]
+	});
+	const screen = await render(TodayPage, { data });
+	const trigger = screen.getByRole('button', { name: /^Draft for Wednesday/ });
+	await expect.element(trigger).toBeVisible();
+	await expect.element(trigger).toHaveAttribute('aria-expanded', 'false');
+	await expect.element(trigger).toHaveTextContent('Draft for Wednesday 1');
+
+	// Shift+I toggles open when focus is not in a text input
+	window.dispatchEvent(new KeyboardEvent('keydown', { key: 'I', shiftKey: true, bubbles: true }));
+	const panel = screen.getByRole('region', { name: 'Draft intentions for tomorrow' });
+	await expect.element(panel).toBeVisible();
+	await expect.element(trigger).toHaveAttribute('aria-expanded', 'true');
+
+	const draftBox = screen.getByRole('textbox', { name: 'Draft intentions for tomorrow' });
+	await expect.element(draftBox).toHaveValue('1a) Draft morning task');
+	// Shift+I while focused inside textarea must NOT close the panel
+	draftBox
+		.element()
+		.dispatchEvent(new KeyboardEvent('keydown', { key: 'I', shiftKey: true, bubbles: true }));
+	await expect.element(panel).toBeVisible();
+
+	api.replaceDrafts.mockResolvedValueOnce([
+		savedDraftRow({ id: 2, text: 'Prep demo', subIntentionQualifier: null })
+	]);
+	await draftBox.fill('1) Prep demo');
+	await screen.getByRole('button', { name: 'Save draft', exact: true }).click();
+	expect(api.replaceDrafts).toHaveBeenCalledExactlyOnceWith({
+		items: [{ goalId: 1, orderNumber: 1, text: 'Prep demo', subIntentionQualifier: null }]
+	});
+	await expect.element(screen.getByText('Draft saved for tomorrow.')).toBeVisible();
+
+	await screen.getByRole('button', { name: 'Clear draft', exact: true }).click();
+	expect(api.clearDrafts).toHaveBeenCalledOnce();
+	await expect.element(draftBox).toHaveValue('');
+});
+
+test('empty day prefills from saved draft without auto-inserting and supports discard', async () => {
+	const data = todayData({
+		today: '2026-10-20',
+		drafts: [
+			savedDraftRow({ id: 1, text: 'First draft', subIntentionQualifier: null }),
+			savedDraftRow({ id: 2, orderNumber: 2, text: 'Second draft', subIntentionQualifier: 'b' })
+		]
+	});
+	const screen = await render(TodayPage, { data });
+	const box = screen.getByRole('textbox', { name: 'Daily intentions' });
+	await expect.element(box).toHaveValue('1) First draft\n1b) Second draft');
+	await expect
+		.element(
+			screen.getByText('Prefilled from your draft for today — review or edit before setting.')
+		)
+		.toBeVisible();
+	expect(api.updateIntentions).not.toHaveBeenCalled();
+
+	await screen.getByRole('button', { name: 'Discard draft', exact: true }).click();
+	expect(api.clearDrafts).toHaveBeenCalledOnce();
+	await expect.element(box).toHaveValue('');
+});
+
+test('empty day preserves existing local draft and offers Load draft', async () => {
+	todaysIntentions.current = '1) Already typing locally';
+	const screen = await render(TodayPage, {
+		data: todayData({
+			today: '2026-10-20',
+			drafts: [
+				savedDraftRow({ id: 1, text: 'First draft', subIntentionQualifier: null }),
+				savedDraftRow({ id: 2, orderNumber: 2, text: 'Second draft', subIntentionQualifier: 'b' })
+			]
+		})
+	});
+	const box = screen.getByRole('textbox', { name: 'Daily intentions' });
+	await expect.element(box).toHaveValue('1) Already typing locally');
+	await expect.element(screen.getByText('You have a saved draft (2) ready.')).toBeVisible();
+	await screen.getByRole('button', { name: 'Load draft', exact: true }).click();
+	await expect.element(box).toHaveValue('1) First draft\n1b) Second draft');
+});
+
+test('saving promoted empty-day intentions clears drafts, while adding more preserves tomorrow draft', async () => {
+	const emptyScreen = await render(TodayPage, {
+		data: todayData({
+			today: '2026-10-20',
+			drafts: [savedDraftRow({ text: 'Promote me', subIntentionQualifier: null })]
+		})
+	});
+	await emptyScreen.getByRole('button', { name: /^Set .* intentions$/ }).click();
+	await expect.poll(() => api.updateIntentions).toHaveBeenCalledOnce();
+	await expect.poll(() => api.clearDrafts).toHaveBeenCalledOnce();
+	await emptyScreen.unmount();
+
+	api.updateIntentions.mockClear();
+	api.clearDrafts.mockClear();
+
+	const setScreen = await render(TodayPage, {
+		data: todayData({
+			today: '2026-10-20',
+			intentions: [intention],
+			drafts: [savedDraftRow({ text: 'Keep for tomorrow', subIntentionQualifier: null })]
+		})
+	});
+	await setScreen.getByRole('button', { name: /^Add more / }).click();
+	await setScreen.getByRole('textbox', { name: 'Daily intentions' }).fill('1) Extra today item');
+	await setScreen.getByRole('button', { name: /^Set .* intentions$/ }).click();
+	await expect.poll(() => api.updateIntentions).toHaveBeenCalledOnce();
+	expect(api.clearDrafts).not.toHaveBeenCalled();
 });

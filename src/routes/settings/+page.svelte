@@ -299,7 +299,8 @@
 							'intentions:read',
 							'focus:read',
 							'outcomes:read',
-							'journey:read'
+							'journey:read',
+							'settings:read'
 						];
 					}}
 				>

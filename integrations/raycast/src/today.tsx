@@ -12,16 +12,27 @@ import {
 import { usePromise } from "@raycast/utils";
 import { useState } from "react";
 import {
+  type DraftsResponse,
   type Intention,
+  type IntentionStatus,
+  type TodayResponse,
   appendIntention,
+  clearDrafts,
   controlFocus,
   createIntention,
   deleteIntention,
-  formatRemaining,
   getBaseUrl,
+  getDrafts,
   getToday,
   patchIntention,
+  replaceDrafts,
 } from "./api";
+import { ActiveTimerSection } from "./components/ActiveTimerSection";
+
+interface TodayViewData {
+  today: TodayResponse;
+  drafts: DraftsResponse;
+}
 
 function AppendForm({ intention, onDone }: { intention: Intention; onDone: () => void }) {
   const { pop } = useNavigation();
@@ -58,8 +69,88 @@ function AppendForm({ intention, onDone }: { intention: Intention; onDone: () =>
   );
 }
 
+function EditIntentionForm({ intention, onDone }: { intention: Intention; onDone: () => void }) {
+  const { pop } = useNavigation();
+  const [text, setText] = useState(intention.text);
+
+  async function handleSubmit() {
+    const trimmed = text.trim();
+    if (!trimmed) return;
+    try {
+      await patchIntention(intention.id, { text: trimmed });
+      await showToast({ style: Toast.Style.Success, title: "Intention updated" });
+      onDone();
+      pop();
+    } catch (error) {
+      await showToast({
+        style: Toast.Style.Failure,
+        title: "Failed to update intention",
+        message: error instanceof Error ? error.message : String(error),
+      });
+    }
+  }
+
+  return (
+    <Form
+      actions={
+        <ActionPanel>
+          <Action.SubmitForm title="Save Changes" onSubmit={handleSubmit} />
+        </ActionPanel>
+      }
+    >
+      <Form.TextField id="text" title="Intention" value={text} onChange={setText} />
+    </Form>
+  );
+}
+
+function EditDraftsForm({ initialText, onDone }: { initialText: string; onDone: () => void }) {
+  const { pop } = useNavigation();
+  const [text, setText] = useState(initialText);
+
+  async function handleSubmit() {
+    try {
+      await replaceDrafts(text);
+      await showToast({ style: Toast.Style.Success, title: "Tomorrow drafts saved" });
+      onDone();
+      pop();
+    } catch (error) {
+      await showToast({
+        style: Toast.Style.Failure,
+        title: "Failed to save drafts",
+        message: error instanceof Error ? error.message : String(error),
+      });
+    }
+  }
+
+  return (
+    <Form
+      actions={
+        <ActionPanel>
+          <Action.SubmitForm title="Save Tomorrow Drafts" onSubmit={handleSubmit} />
+        </ActionPanel>
+      }
+    >
+      <Form.Description text="Prefills tomorrow's Today box when it starts empty — never auto-commits." />
+      <Form.TextArea
+        id="drafts"
+        title="Drafts"
+        placeholder={"1) Ship release\n2a) Run 5k"}
+        value={text}
+        onChange={setText}
+        enableMarkdown={false}
+      />
+    </Form>
+  );
+}
+
+async function loadTodayView(): Promise<TodayViewData> {
+  const [today, drafts] = await Promise.all([getToday(), getDrafts()]);
+  return { today, drafts };
+}
+
 export default function TodayCommand() {
-  const { data, isLoading, error, revalidate } = usePromise(getToday);
+  const { data, isLoading, error, revalidate, mutate } = usePromise(loadTodayView);
+  const [filter, setFilter] = useState("all");
   const baseUrl = getBaseUrl();
 
   async function runAction(label: string, fn: () => Promise<unknown>) {
@@ -76,11 +167,95 @@ export default function TodayCommand() {
     }
   }
 
-  const goalOrder = new Map((data?.goals ?? []).map((g) => [g.id, g.orderNumber]));
-  const goalTitle = new Map((data?.goals ?? []).map((g) => [g.id, g.title]));
+  async function updateStatusOptimistic(item: Intention, nextStatus: IntentionStatus, label: string) {
+    try {
+      await mutate(patchIntention(item.id, { status: nextStatus }), {
+        optimisticUpdate(current) {
+          if (!current) return current;
+          return {
+            ...current,
+            today: {
+              ...current.today,
+              intentions: current.today.intentions.map((row) =>
+                row.id === item.id ? { ...row, status: nextStatus } : row
+              ),
+            },
+          };
+        },
+        shouldRevalidateAfter: true,
+      });
+      await showToast({ style: Toast.Style.Success, title: label });
+    } catch (err) {
+      await showToast({
+        style: Toast.Style.Failure,
+        title: `Failed: ${label}`,
+        message: err instanceof Error ? err.message : String(err),
+      });
+    }
+  }
+
+  async function deleteOptimistic(item: Intention) {
+    try {
+      await mutate(deleteIntention(item.id), {
+        optimisticUpdate(current) {
+          if (!current) return current;
+          return {
+            ...current,
+            today: {
+              ...current.today,
+              intentions: current.today.intentions.filter((row) => row.id !== item.id),
+            },
+          };
+        },
+        shouldRevalidateAfter: true,
+      });
+      await showToast({ style: Toast.Style.Success, title: "Intention deleted" });
+    } catch (err) {
+      await showToast({
+        style: Toast.Style.Failure,
+        title: "Failed: Delete intention",
+        message: err instanceof Error ? err.message : String(err),
+      });
+    }
+  }
+
+  const today = data?.today;
+  const drafts = data?.drafts;
+  const goalOrder = new Map((today?.goals ?? []).map((g) => [g.id, g.orderNumber]));
+  const goalTitle = new Map((today?.goals ?? []).map((g) => [g.id, g.title]));
+
+  const filteredIntentions = (today?.intentions ?? []).filter((item) => {
+    if (filter === "all") return true;
+    if (filter.startsWith("goal:")) return String(item.goalId) === filter.slice(5);
+    return item.status === filter;
+  });
 
   return (
-    <List isLoading={isLoading} navigationTitle={data ? `Today · ${data.day}` : "Someplice Today"}>
+    <List
+      isLoading={isLoading}
+      navigationTitle={today ? `Today · ${today.day}` : "Someplice Today"}
+      searchBarAccessory={
+        <List.Dropdown tooltip="Filter Intentions" value={filter} onChange={setFilter}>
+          <List.Dropdown.Item title="All Intentions" value="all" />
+          <List.Dropdown.Section title="By Status">
+            <List.Dropdown.Item title="Pending" value="pending" />
+            <List.Dropdown.Item title="Done" value="done" />
+            <List.Dropdown.Item title="Deferred (Not Today)" value="not_today" />
+          </List.Dropdown.Section>
+          {(today?.goals ?? []).length > 0 && (
+            <List.Dropdown.Section title="By Goal">
+              {(today?.goals ?? []).map((goal) => (
+                <List.Dropdown.Item
+                  key={goal.id}
+                  title={`${goal.orderNumber}) ${goal.title}`}
+                  value={`goal:${goal.id}`}
+                />
+              ))}
+            </List.Dropdown.Section>
+          )}
+        </List.Dropdown>
+      }
+    >
       {error && (
         <List.EmptyView
           icon={Icon.ExclamationMark}
@@ -89,55 +264,24 @@ export default function TodayCommand() {
         />
       )}
 
-      {data?.timer && (
-        <List.Section title="Active Focus Timer">
-          <List.Item
-            icon={{ source: Icon.Clock, tintColor: Color.Blue }}
-            title={`${data.timer.kind} · ${formatRemaining(data.timer.remainingSeconds)} left`}
-            subtitle={data.timer.intentionText ?? "Unassigned session"}
-            accessories={[{ tag: data.timer.status }]}
-            actions={
-              <ActionPanel>
-                {data.timer.kind === "hourglass" && (
-                  <Action
-                    title={data.timer.status === "paused" ? "Resume Timer" : "Pause Timer"}
-                    icon={data.timer.status === "paused" ? Icon.Play : Icon.Pause}
-                    onAction={() =>
-                      runAction(
-                        data.timer?.status === "paused" ? "Timer resumed" : "Timer paused",
-                        () =>
-                          controlFocus({
-                            action: data.timer?.status === "paused" ? "resume" : "pause",
-                          })
-                      )
-                    }
-                  />
-                )}
-                {data.timer.kind === "hourglass" && (
-                  <Action
-                    title="Save & Stop"
-                    icon={Icon.Stop}
-                    onAction={() => runAction("Timer saved & stopped", () => controlFocus({ action: "stop" }))}
-                  />
-                )}
-                <Action
-                  title="Cancel Timer"
-                  style={Action.Style.Destructive}
-                  icon={Icon.XMarkCircle}
-                  onAction={() => runAction("Timer cancelled", () => controlFocus({ action: "cancel" }))}
-                />
-                <Action.OpenInBrowser title="Open Focus View" url={`${baseUrl}/today?view=focus`} />
-              </ActionPanel>
-            }
-          />
-        </List.Section>
+      {today?.timer && (
+        <ActiveTimerSection
+          sectionTitle="Active Focus Timer"
+          kind={today.timer.kind}
+          status={today.timer.status}
+          intentionText={today.timer.intentionText}
+          remainingSeconds={today.timer.remainingSeconds}
+          endsAt={today.timer.endsAt}
+          baseUrl={baseUrl}
+          onAction={runAction}
+        />
       )}
 
-      {data?.hasOutstandingReview && data.outstandingReviewDate && (
+      {today?.hasOutstandingReview && today.outstandingReviewDate && (
         <List.Section title="Review Due">
           <List.Item
             icon={{ source: Icon.Calendar, tintColor: Color.Orange }}
-            title={`Finish reviewing ${data.outstandingReviewDate}`}
+            title={`Finish reviewing ${today.outstandingReviewDate}`}
             subtitle="Open Someplice in browser to complete your outcome review"
             actions={
               <ActionPanel>
@@ -148,9 +292,9 @@ export default function TodayCommand() {
         </List.Section>
       )}
 
-      {data && (
-        <List.Section title={`Intentions (${data.intentions.length})`}>
-          {data.intentions.map((item) => {
+      {today && (
+        <List.Section title={`Intentions (${filteredIntentions.length})`}>
+          {filteredIntentions.map((item) => {
             const slot = goalOrder.get(item.goalId);
             const prefix = slot ? `${slot}${item.subIntentionQualifier ?? ""}) ` : "";
             const icon =
@@ -172,31 +316,42 @@ export default function TodayCommand() {
                       title={item.status === "done" ? "Mark Pending" : "Mark Done"}
                       icon={item.status === "done" ? Icon.Circle : Icon.CheckCircle}
                       onAction={() =>
-                        runAction(item.status === "done" ? "Marked pending" : "Marked done", () =>
-                          patchIntention(item.id, { status: item.status === "done" ? "pending" : "done" })
+                        updateStatusOptimistic(
+                          item,
+                          item.status === "done" ? "pending" : "done",
+                          item.status === "done" ? "Marked pending" : "Marked done"
                         )
                       }
                     />
                     <Action.Push
-                      title="Append Text"
+                      title="Edit Intention"
                       icon={Icon.Pencil}
+                      shortcut={{ modifiers: ["cmd"], key: "e" }}
+                      target={<EditIntentionForm intention={item} onDone={revalidate} />}
+                    />
+                    <Action.Push
+                      title="Append Text"
+                      icon={Icon.PlusSquare}
+                      shortcut={{ modifiers: ["cmd", "shift"], key: "a" }}
                       target={<AppendForm intention={item} onDone={revalidate} />}
                     />
                     <Action
                       title={item.status === "not_today" ? "Restore to Pending" : "Mark Not Today"}
                       icon={Icon.ArrowCounterClockwise}
+                      shortcut={{ modifiers: ["cmd"], key: "d" }}
                       onAction={() =>
-                        runAction("Updated status", () =>
-                          patchIntention(item.id, {
-                            status: item.status === "not_today" ? "pending" : "not_today",
-                          })
+                        updateStatusOptimistic(
+                          item,
+                          item.status === "not_today" ? "pending" : "not_today",
+                          item.status === "not_today" ? "Restored to pending" : "Deferred"
                         )
                       }
                     />
-                    {!data.timer && item.status === "pending" && (
+                    {!today.timer && item.status === "pending" && (
                       <Action
                         title="Start Pomodoro"
-                        icon={Icon.Clock}
+                        icon={Icon.Stopwatch}
+                        shortcut={{ modifiers: ["cmd"], key: "p" }}
                         onAction={() =>
                           runAction("Pomodoro started", () =>
                             controlFocus({ action: "start", kind: "pomodoro", intentionId: item.id })
@@ -204,11 +359,29 @@ export default function TodayCommand() {
                         }
                       />
                     )}
+                    {!today.timer && item.status === "pending" && (
+                      <Action
+                        title="Start Hourglass"
+                        icon={Icon.Hourglass}
+                        shortcut={{ modifiers: ["cmd"], key: "h" }}
+                        onAction={() =>
+                          runAction("Hourglass started", () =>
+                            controlFocus({ action: "start", kind: "hourglass", intentionId: item.id })
+                          )
+                        }
+                      />
+                    )}
+                    <Action.Push
+                      title="Edit Tomorrow Drafts"
+                      icon={Icon.Document}
+                      target={<EditDraftsForm initialText={drafts?.text ?? ""} onDone={revalidate} />}
+                    />
                     <Action
                       title="Delete Intention"
                       style={Action.Style.Destructive}
                       icon={Icon.Trash}
-                      onAction={() => runAction("Intention deleted", () => deleteIntention(item.id))}
+                      shortcut={{ modifiers: ["ctrl"], key: "x" }}
+                      onAction={() => deleteOptimistic(item)}
                     />
                     <Action.OpenInBrowser title="Open Today" url={`${baseUrl}/today`} />
                   </ActionPanel>
@@ -219,9 +392,62 @@ export default function TodayCommand() {
         </List.Section>
       )}
 
-      {data && data.notDones.length > 0 && (
-        <List.Section title={`NotDones (${data.notDones.length})`}>
-          {data.notDones.map((item) => {
+      {drafts && drafts.drafts.length > 0 && (
+        <List.Section title={`Tomorrow Drafts (${drafts.drafts.length})`}>
+          {drafts.drafts.map((entry) => {
+            const slot = goalOrder.get(entry.goalId);
+            const label = slot
+              ? `${slot}${entry.subIntentionQualifier ?? ""}) ${entry.text}`
+              : `[archived] ${entry.text}`;
+            return (
+              <List.Item
+                key={`draft-${entry.id}`}
+                icon={{ source: Icon.Document, tintColor: Color.SecondaryText }}
+                title={label}
+                subtitle="Prefill for next empty day"
+                actions={
+                  <ActionPanel>
+                    <Action.Push
+                      title="Edit Drafts"
+                      icon={Icon.Pencil}
+                      shortcut={{ modifiers: ["cmd"], key: "e" }}
+                      target={<EditDraftsForm initialText={drafts.text} onDone={revalidate} />}
+                    />
+                    <Action
+                      title="Remove Draft"
+                      icon={Icon.MinusCircle}
+                      onAction={() =>
+                        runAction("Draft removed", () =>
+                          replaceDrafts({
+                            items: drafts.drafts
+                              .filter((d) => d.id !== entry.id)
+                              .map((d) => ({
+                                goalId: d.goalId,
+                                text: d.text,
+                                subIntentionQualifier: d.subIntentionQualifier,
+                              })),
+                          })
+                        )
+                      }
+                    />
+                    <Action
+                      title="Clear All Drafts"
+                      style={Action.Style.Destructive}
+                      icon={Icon.Trash}
+                      onAction={() => runAction("Drafts cleared", () => clearDrafts())}
+                    />
+                    <Action.OpenInBrowser title="Open Today" url={`${baseUrl}/today`} />
+                  </ActionPanel>
+                }
+              />
+            );
+          })}
+        </List.Section>
+      )}
+
+      {today && today.notDones.length > 0 && (
+        <List.Section title={`NotDones (${today.notDones.length})`}>
+          {today.notDones.map((item) => {
             const slot = goalOrder.get(item.goalId);
             const parens = ")".repeat(1 + item.missCount);
             const prefix = slot ? `${slot}${item.subIntentionQualifier ?? ""}${parens} ` : "";
