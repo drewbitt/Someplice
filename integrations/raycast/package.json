@@ -59,7 +59,7 @@
     "@raycast/utils": "^1.18.0"
   },
   "devDependencies": {
-    "@types/node": "^22.0.0",
+    "@types/node": "^26.0.0",
     "@types/react": "^18.3.0",
     "typescript": "^5.7.0"
   },
