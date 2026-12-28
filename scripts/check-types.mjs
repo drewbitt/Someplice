@@ -24,6 +24,7 @@ const base = [tsrsBin, '--noEmit', '--runExternalCode'];
 const opts = { cwd: root, env, stdio: 'inherit' };
 const tail = watch ? ['--watch'] : [];
 for (const project of projects) {
-	const { status } = spawnSync(process.execPath, [...base, '-p', project, ...tail], opts);
+	const { status, error } = spawnSync(process.execPath, [...base, '-p', project, ...tail], opts);
+	if (error) throw error;
 	if (status !== 0) process.exit(status ?? 1);
 }

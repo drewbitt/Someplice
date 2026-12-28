@@ -97,6 +97,7 @@ describe('CSRF Fetch Metadata guard', () => {
 			headers: { origin: 'http://192.168.1.5:3000/' }
 		});
 		expect(isCsrfSafe(lanRequest, `${lanUrl}/`)).toBe(true);
+		expect(isCsrfSafe(lanRequest, 'null')).toBe(false);
 	});
 });
 
