@@ -65,6 +65,27 @@ jobs:
       - name: Seed smoke test
         run: pnpm run db:seed
 
+  raycast:
+    runs-on: ubuntu-26.04
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+
+      - uses: ./.github/actions/setup
+
+      - name: Install locked Raycast dependencies
+        run: npm ci --prefix integrations/raycast
+
+      - name: Type-check Raycast extension
+        run: npm run check --prefix integrations/raycast
+
+      - name: Audit Raycast dependencies
+        run: npm audit --omit=dev --audit-level=high --prefix integrations/raycast
+
+      - name: Build Raycast extension
+        run: npm run build --prefix integrations/raycast
+
   docker:
     if: ${{ !inputs.skip-container }}
     uses: ./.github/workflows/container.yml
@@ -130,11 +151,11 @@ jobs:
 
   required:
     name: CI passed
-    needs: [test-workflow, db, docker, browsers, webkit]
+    needs: [test-workflow, db, raycast, docker, browsers, webkit]
     if: ${{ always() && !inputs.skip-container }}
     runs-on: ubuntu-26.04
     steps:
       - name: Require every CI job to pass
         env:
-          PASSED: ${{ needs.test-workflow.result == 'success' && needs.db.result == 'success' && needs.docker.result == 'success' && needs.browsers.result == 'success' && needs.webkit.result == 'success' }}
+          PASSED: ${{ needs.test-workflow.result == 'success' && needs.db.result == 'success' && needs.raycast.result == 'success' && needs.docker.result == 'success' && needs.browsers.result == 'success' && needs.webkit.result == 'success' }}
         run: test "$PASSED" = true

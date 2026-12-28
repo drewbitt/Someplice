@@ -182,8 +182,8 @@
 {/snippet}
 
 {#snippet activeControls(session: TimerSession, compact: boolean)}
-	{@const paused = session.status === 'paused'}
-	{@const PauseIcon = paused ? Play : Pause}
+	{const paused = $derived(session.status === 'paused')}
+	{const PauseIcon = $derived(paused ? Play : Pause)}
 	{#if session.kind === 'hourglass'}
 		<button
 			type="button"
@@ -199,7 +199,7 @@
 			onclick={() => timer.control(paused ? 'resume' : 'pause')}
 		>
 			<PauseIcon class="size-4" aria-hidden="true" />
-			<span class:sr-only={compact}>{paused ? 'Resume' : 'Pause'}</span>
+			<span class={{ 'sr-only': compact }}>{paused ? 'Resume' : 'Pause'}</span>
 		</button>
 		<button
 			type="button"
@@ -215,7 +215,7 @@
 			onclick={() => timer.control('stop')}
 		>
 			<Square class="size-4" aria-hidden="true" />
-			<span class:sr-only={compact}>Save & stop</span>
+			<span class={{ 'sr-only': compact }}>Save & stop</span>
 		</button>
 		{#if !compact}
 			<button
@@ -238,9 +238,9 @@
 			</button>
 		{/if}
 	{:else}
-		{@const pomodoro = session.kind === 'pomodoro'}
-		{@const StopIcon = pomodoro ? X : SkipForward}
-		{@const label = pomodoro ? 'Cancel Pomodoro' : 'Skip break'}
+		{const pomodoro = $derived(session.kind === 'pomodoro')}
+		{const StopIcon = $derived(pomodoro ? X : SkipForward)}
+		{const label = $derived(pomodoro ? 'Cancel Pomodoro' : 'Skip break')}
 		<button
 			type="button"
 			class={
@@ -251,7 +251,7 @@
 			onclick={() => (pomodoro ? askToCancel() : timer.control('cancel'))}
 		>
 			<StopIcon class="size-4" aria-hidden="true" />
-			<span class:sr-only={compact}>{label}</span>
+			<span class={{ 'sr-only': compact }}>{label}</span>
 		</button>
 	{/if}
 {/snippet}

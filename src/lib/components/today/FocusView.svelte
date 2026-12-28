@@ -220,8 +220,10 @@
 		<div
 			role="timer"
 			aria-label="Time remaining"
-			class="text-[clamp(3.75rem,15vw,8rem)] leading-none font-semibold tracking-tight tabular-nums"
-			class:text-primary={active.status === 'running'}
+			class={[
+				'text-[clamp(3.75rem,15vw,8rem)] leading-none font-semibold tracking-tight tabular-nums',
+				{ 'text-primary': active.status === 'running' }
+			]}
 		>
 			{formatClock(remaining)}
 		</div>

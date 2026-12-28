@@ -134,8 +134,8 @@
 	{:else}
 		<div role="list" aria-label="Journey days" class="grid gap-3 py-4">
 			{#each dates as date, i (date)}
-				{@const gap = daysWithoutEntries(date, dates[i + 1])}
-				{@const outcome = outcomesByDate.get(date)}
+				{const gap = $derived(daysWithoutEntries(date, dates[i + 1]))}
+				{const outcome = $derived(outcomesByDate.get(date))}
 				<JourneyDayBox
 					goals={goalsByDate[date] ?? data.goals}
 					{date}

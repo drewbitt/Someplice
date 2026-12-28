@@ -186,6 +186,22 @@ test('Settings API scopes stay borderless and fit mobile', async ({ page }) => {
 	).toBeLessThanOrEqual(0);
 });
 
+test('Settings attachments submit enhanced timezone and token forms', async ({ page }) => {
+	await page.goto('/settings');
+	await page.locator('#timezone-input').fill('UTC');
+	await page.getByRole('button', { name: 'Save', exact: true }).click();
+	await expect(page.getByText(/^Saved UTC/)).toBeVisible();
+
+	await page.locator('#token-name-input').fill('Attachment test token');
+	await page.getByRole('button', { name: 'Create token', exact: true }).click();
+	const tokenRow = page.locator('li').filter({ hasText: 'Attachment test token' });
+	await expect(tokenRow).toBeVisible();
+	await expect(page.getByText('Copy this token now — it will not be shown again:')).toBeVisible();
+
+	await tokenRow.getByRole('button', { name: 'Revoke', exact: true }).click();
+	await expect(tokenRow).toHaveCount(0);
+});
+
 test('a new goal stays unsaved until submission and cancellation leaves no history', async ({
 	page
 }) => {

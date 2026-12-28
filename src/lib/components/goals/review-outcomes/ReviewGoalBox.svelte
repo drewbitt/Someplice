@@ -216,8 +216,7 @@
 						<span class="text-sm text-base-content/80">Is this enough?</span>
 						<button
 							type="button"
-							class="btn btn-xs"
-							class:btn-active={verdict?.verdict === 'enough'}
+							class={['btn btn-xs', { 'btn-active': verdict?.verdict === 'enough' }]}
 							aria-pressed={verdict?.verdict === 'enough'}
 							onclick={() => handleVerdictButton('enough')}
 						>
@@ -225,8 +224,7 @@
 						</button>
 						<button
 							type="button"
-							class="btn btn-xs"
-							class:btn-active={verdict?.verdict === 'not_enough'}
+							class={['btn btn-xs', { 'btn-active': verdict?.verdict === 'not_enough' }]}
 							aria-pressed={verdict?.verdict === 'not_enough'}
 							onclick={() => handleVerdictButton('not_enough')}
 						>
@@ -234,8 +232,7 @@
 						</button>
 						<button
 							type="button"
-							class="btn btn-xs"
-							class:btn-active={verdict?.verdict === 'day_off'}
+							class={['btn btn-xs', { 'btn-active': verdict?.verdict === 'day_off' }]}
 							aria-pressed={verdict?.verdict === 'day_off'}
 							onclick={() => handleVerdictButton('day_off')}
 						>

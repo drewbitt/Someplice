@@ -57,8 +57,10 @@
 <div
 	role="listitem"
 	aria-label="Journey Day Box"
-	class="grid min-w-0 gap-3 rounded-xl border border-base-300 bg-base-100 py-3"
-	class:journey-day-deferred={deferRender}
+	class={[
+		'grid min-w-0 gap-3 rounded-xl border border-base-300 bg-base-100 py-3',
+		{ 'journey-day-deferred': deferRender }
+	]}
 >
 	<h2 class="mx-4 text-lg font-semibold tabular-nums sm:mx-5">
 		{formatter.format(new Date(date)).replace(/\//g, '-')}
