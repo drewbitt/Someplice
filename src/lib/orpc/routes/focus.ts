@@ -1,5 +1,5 @@
 import { ORPCError } from '@orpc/server';
-import { sql, type Kysely } from 'kysely';
+import { sql, type Kysely, type Selectable } from 'kysely';
 import { z } from 'zod';
 import { getDb } from '#lib/db/db.js';
 import {
@@ -16,7 +16,7 @@ import {
 	MAX_POMODOROS_PER_LONG_BREAK,
 	type FocusCredits
 } from '#lib/focus.js';
-import type { DB } from '#lib/types/data.js';
+import type { DB, FocusSessions } from '#lib/types/data.js';
 import type { UserId } from '#lib/types/auth.js';
 import { authed } from '../base.js';
 
@@ -70,20 +70,7 @@ const focusSessionColumns = [
 	'revision'
 ] as const;
 
-type FocusSessionRow = {
-	id: string;
-	kind: (typeof FOCUS_KINDS)[number];
-	status: 'running' | 'paused' | 'completed' | 'cancelled';
-	day: string;
-	intentionId: number | null;
-	intentionText: string | null;
-	plannedSeconds: number;
-	elapsedSeconds: number;
-	startedAt: number;
-	lastStartedAt: number | null;
-	endedAt: number | null;
-	revision: number;
-};
+type FocusSessionRow = Omit<Selectable<FocusSessions>, 'userId'>;
 
 const isExpiredRunning = (active: FocusSessionRow | undefined, now: number): boolean =>
 	active?.status === 'running' && elapsedSeconds(active, now) >= active.plannedSeconds;
@@ -121,13 +108,8 @@ export async function reconcileFocusSession(db: Kysely<DB>, userId: UserId, now:
 	return null;
 }
 
-async function buildActivity(
-	db: Kysely<DB>,
-	userId: UserId,
-	now: number,
-	active: FocusSessionRow | null
-) {
-	const latest = await db
+const latestSession = (db: Kysely<DB>, userId: UserId) =>
+	db
 		.selectFrom('focus_sessions')
 		.select(focusSessionColumns)
 		.where('userId', '=', userId)
@@ -135,6 +117,14 @@ async function buildActivity(
 		.orderBy(sql`rowid`, 'desc')
 		.limit(1)
 		.executeTakeFirst();
+
+async function buildActivity(
+	db: Kysely<DB>,
+	userId: UserId,
+	now: number,
+	active: FocusSessionRow | null
+) {
+	const latest = await latestSession(db, userId);
 	return { now, active, latest: latest ?? null };
 }
 
@@ -146,14 +136,7 @@ async function buildSnapshot(
 ) {
 	const day = await getConfiguredDayKey(db, userId, new Date(now));
 	const [latest, recent, recordedWork, dayIntentions, preferences] = await Promise.all([
-		db
-			.selectFrom('focus_sessions')
-			.select(focusSessionColumns)
-			.where('userId', '=', userId)
-			.orderBy('startedAt', 'desc')
-			.orderBy(sql`rowid`, 'desc')
-			.limit(1)
-			.executeTakeFirst(),
+		latestSession(db, userId),
 		db
 			.selectFrom('focus_sessions')
 			.select(focusSessionColumns)

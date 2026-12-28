@@ -5,6 +5,7 @@ import { z } from 'zod';
 import { PaginationSchema } from '../pagination.js';
 import { INTENTION_STATUSES, VERDICTS } from '../enums.js';
 import { IntentionsSchema } from './intentions.js';
+import { assertOwnedGoals } from '#lib/db/queries.js';
 
 export const OutcomeSchema = z.object({
 	id: z.number().nullable(),
@@ -115,17 +116,12 @@ export const outcomes = {
 						])
 					];
 					if (referencedGoalIds.length > 0) {
-						const ownedGoals = await trx
-							.selectFrom('goals')
-							.select('id')
-							.where('userId', '=', userId)
-							.where('id', 'in', referencedGoalIds)
-							.execute();
-						if (ownedGoals.length !== referencedGoalIds.length) {
-							throw new ORPCError('NOT_FOUND', {
-								message: 'One or more referenced goals were not found'
-							});
-						}
+						await assertOwnedGoals(
+							trx,
+							userId,
+							referencedGoalIds,
+							'One or more referenced goals were not found'
+						);
 					}
 
 					if (intentionIds.length > 0) {

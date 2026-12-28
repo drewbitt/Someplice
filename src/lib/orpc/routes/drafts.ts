@@ -1,7 +1,7 @@
-import { ORPCError } from '@orpc/server';
-import { z } from 'zod';
 import { getDb } from '#lib/db/db.js';
+import { assertOwnedGoals } from '#lib/db/queries.js';
 import { authed } from '../base.js';
+import { z } from 'zod';
 
 export const PUBLIC_DRAFT_COLUMNS = [
 	'id',
@@ -65,16 +65,11 @@ export const drafts = {
 						return [];
 					}
 
-					const uniqueGoalIds = [...new Set(input.items.map((item) => item.goalId))];
-					const ownedGoals = await trx
-						.selectFrom('goals')
-						.select('id')
-						.where('userId', '=', userId)
-						.where('id', 'in', uniqueGoalIds)
-						.execute();
-					if (ownedGoals.length !== uniqueGoalIds.length) {
-						throw new ORPCError('NOT_FOUND', { message: 'Goal not found.' });
-					}
+					await assertOwnedGoals(
+						trx,
+						userId,
+						input.items.map((item) => item.goalId)
+					);
 
 					await trx.deleteFrom('intention_drafts').where('userId', '=', userId).execute();
 
