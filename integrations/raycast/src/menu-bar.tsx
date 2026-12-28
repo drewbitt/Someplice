@@ -1,6 +1,12 @@
 import { Icon, LaunchType, MenuBarExtra, launchCommand, open, showHUD } from "@raycast/api";
 import { usePromise } from "@raycast/utils";
 import { controlFocus, getBaseUrl, getToday, patchIntention } from "./api";
+import { goalPrefix } from "./utils";
+
+const NEXT_STARTS = [
+  { kind: "pomodoro", icon: Icon.Stopwatch, label: "Pomodoro" },
+  { kind: "hourglass", icon: Icon.Hourglass, label: "Hourglass" },
+] as const;
 
 export default function MenuBarCommand() {
   const { data, isLoading, error, revalidate } = usePromise(getToday);
@@ -23,22 +29,21 @@ export default function MenuBarCommand() {
     }
   }
 
-  const timer = data?.timer ?? null;
-  const next = data?.nextAction ?? null;
+  const timer = data?.timer;
+  const next = data?.nextAction;
   const pending = (data?.intentions ?? []).filter((item) => item.status === "pending");
   const goalOrder = new Map((data?.goals ?? []).map((g) => [g.id, g.orderNumber]));
+  const timerMins = timer ? Math.max(1, Math.ceil(timer.remainingSeconds / 60)) : 0;
 
   let title = "Someplice";
   if (error) {
     title = "SP!";
   } else if (timer) {
-    const mins = Math.max(1, Math.ceil(timer.remainingSeconds / 60));
     const glyph = timer.kind === "break" ? "☕" : timer.kind === "hourglass" ? "⏳" : "🍅";
-    title = `${glyph} ${mins}m`;
+    title = `${glyph} ${timerMins}m`;
   } else if (next) {
-    const slot = goalOrder.get(next.goalId);
     const short = next.text.length > 22 ? `${next.text.slice(0, 21)}…` : next.text;
-    title = `${slot ? `${slot}) ` : ""}${short}`;
+    title = `${goalPrefix(goalOrder.get(next.goalId))}${short}`;
   }
 
   return (
@@ -47,15 +52,13 @@ export default function MenuBarCommand() {
       {timer && (
         <MenuBarExtra.Section title="Active Timer">
           <MenuBarExtra.Item
-            title={`${timer.kind}: ${Math.max(1, Math.ceil(timer.remainingSeconds / 60))}m left (${timer.status})`}
+            title={`${timer.kind}: ${timerMins}m left (${timer.status})`}
             subtitle={timer.intentionText ?? undefined}
           />
           {timer.kind === "hourglass" && (
             <MenuBarExtra.Item
               title={timer.status === "paused" ? "Resume Hourglass" : "Pause Hourglass"}
-              onAction={() =>
-                runAction(() => controlFocus({ action: timer.status === "paused" ? "resume" : "pause" }))
-              }
+              onAction={() => runAction(() => controlFocus({ action: timer.status === "paused" ? "resume" : "pause" }))}
             />
           )}
           {timer.kind === "hourglass" && (
@@ -67,45 +70,31 @@ export default function MenuBarCommand() {
 
       {data?.hasOutstandingReview && data.outstandingReviewDate && (
         <MenuBarExtra.Item
-          icon={Icon.Calendar}
-          title={`Review Due: ${data.outstandingReviewDate}`}
+          icon={Icon.Calendar} title={`Review Due: ${data.outstandingReviewDate}`}
           onAction={() => open(`${baseUrl}/today`)}
         />
       )}
 
       {next && !timer && (
         <MenuBarExtra.Section title="Next Action">
-          <MenuBarExtra.Item
-            icon={Icon.Stopwatch}
-            title="Start Pomodoro on Next"
-            onAction={() =>
-              runAction(() => controlFocus({ action: "start", kind: "pomodoro", intentionId: next.id }))
-            }
-          />
-          <MenuBarExtra.Item
-            icon={Icon.Hourglass}
-            title="Start Hourglass on Next"
-            onAction={() =>
-              runAction(() => controlFocus({ action: "start", kind: "hourglass", intentionId: next.id }))
-            }
-          />
+          {NEXT_STARTS.map((t) => (
+            <MenuBarExtra.Item
+              key={t.kind} icon={t.icon} title={`Start ${t.label} on Next`}
+              onAction={() => runAction(() => controlFocus({ action: "start", kind: t.kind, intentionId: next.id }))}
+            />
+          ))}
         </MenuBarExtra.Section>
       )}
 
       {pending.length > 0 && (
         <MenuBarExtra.Section title={`Pending (${pending.length})`}>
-          {pending.map((item) => {
-            const slot = goalOrder.get(item.goalId);
-            const prefix = slot ? `${slot}${item.subIntentionQualifier ?? ""}) ` : "";
-            return (
-              <MenuBarExtra.Item
-                key={item.id}
-                icon={Icon.Circle}
-                title={`${prefix}${item.text}`}
-                onAction={() => runAction(() => patchIntention(item.id, { status: "done" }))}
-              />
-            );
-          })}
+          {pending.map((item) => (
+            <MenuBarExtra.Item
+              key={item.id} icon={Icon.Circle}
+              title={`${goalPrefix(goalOrder.get(item.goalId), item.subIntentionQualifier)}${item.text}`}
+              onAction={() => runAction(() => patchIntention(item.id, { status: "done" }))}
+            />
+          ))}
         </MenuBarExtra.Section>
       )}
 
@@ -118,8 +107,7 @@ export default function MenuBarCommand() {
 
       {data && data.notDones.length > 0 && (
         <MenuBarExtra.Item
-          icon={Icon.RotateClockwise}
-          title={`NotDones (${data.notDones.length})`}
+          icon={Icon.RotateClockwise} title={`NotDones (${data.notDones.length})`}
           onAction={() => open(`${baseUrl}/today`)}
         />
       )}

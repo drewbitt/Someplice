@@ -1,29 +1,25 @@
-import { Action, ActionPanel, Icon, List, Toast, showToast } from "@raycast/api";
+import { Action, ActionPanel, Icon, List } from "@raycast/api";
 import { usePromise } from "@raycast/utils";
-import { controlFocus, getBaseUrl, getFocus } from "./api";
+import { type FocusKind, controlFocus, getFocus } from "./api";
 import { ActiveTimerSection } from "./components/ActiveTimerSection";
+import { makeActionRunner } from "./utils";
+
+type StartOption = {
+  label: string;
+  kind: FocusKind;
+  minutes: number;
+  icon: string;
+  subtitle?: string;
+  ok: string;
+};
 
 export default function FocusTimerCommand() {
   const { data, isLoading, error, revalidate } = usePromise(getFocus);
-  const baseUrl = getBaseUrl();
+  const run = makeActionRunner(revalidate);
 
-  async function run(label: string, fn: () => Promise<unknown>) {
-    try {
-      await fn();
-      await showToast({ style: Toast.Style.Success, title: label });
-      await revalidate();
-    } catch (err) {
-      await showToast({
-        style: Toast.Style.Failure,
-        title: `Failed: ${label}`,
-        message: err instanceof Error ? err.message : String(err),
-      });
-    }
-  }
-
-  const active = data?.active ?? null;
+  const active = data?.active;
   const prefs = data?.preferences;
-  const activeRemainingSeconds =
+  const activeRemaining =
     active && data
       ? Math.max(
           0,
@@ -35,104 +31,66 @@ export default function FocusTimerCommand() {
         )
       : 0;
 
+  const quickStarts: StartOption[] = prefs
+    ? [
+        {
+          label: "Pomodoro", kind: "pomodoro", minutes: prefs.workMinutes,
+          icon: Icon.Stopwatch, subtitle: "Unassigned", ok: "Pomodoro started",
+        },
+        {
+          label: "Hourglass", kind: "hourglass", minutes: prefs.hourglassMinutes,
+          icon: Icon.Hourglass, subtitle: "Pausable timer", ok: "Hourglass started",
+        },
+        { label: "Short Break", kind: "break", minutes: prefs.shortBreakMinutes, icon: Icon.Mug, ok: "Break started" },
+        {
+          label: "Long Break", kind: "break", minutes: prefs.longBreakMinutes,
+          icon: Icon.Mug, ok: "Long break started",
+        },
+      ]
+    : [];
+
   return (
     <List
       isLoading={isLoading}
       navigationTitle={
-        data
-          ? `Focus · ${data.totals.pomodoros} pomodoros · ${Math.round(data.totals.seconds / 60)}m`
-          : "Someplice Focus"
+        data ? `Focus · ${data.totals.pomodoros} pomodoros · ${Math.round(data.totals.seconds / 60)}m` : "Someplice Focus"
       }
     >
-      {error && (
-        <List.EmptyView icon={Icon.ExclamationMark} title="Could not load Focus" description={error.message} />
-      )}
+      {error && <List.EmptyView icon={Icon.ExclamationMark} title="Could not load Focus" description={error.message} />}
 
-      {active && data && (
+      {active && (
         <ActiveTimerSection
           sectionTitle="Running / Paused"
-          kind={active.kind}
-          status={active.status}
-          intentionText={active.intentionText}
-          remainingSeconds={activeRemainingSeconds}
-          endsAt={null}
-          baseUrl={baseUrl}
+          timer={{
+            kind: active.kind, status: active.status, intentionText: active.intentionText,
+            remainingSeconds: activeRemaining, endsAt: null,
+          }}
           onAction={run}
         />
       )}
 
       {!active && prefs && (
         <List.Section title="Quick Start">
-          <List.Item
-            icon={Icon.Stopwatch}
-            title={`Start Pomodoro (${prefs.workMinutes}m)`}
-            subtitle="Unassigned"
-            actions={
-              <ActionPanel>
-                <Action
-                  title="Start Pomodoro"
-                  onAction={() =>
-                    run("Pomodoro started", () =>
-                      controlFocus({ action: "start", kind: "pomodoro", minutes: prefs.workMinutes })
-                    )
-                  }
-                />
-              </ActionPanel>
-            }
-          />
-          <List.Item
-            icon={Icon.Hourglass}
-            title={`Start Hourglass (${prefs.hourglassMinutes}m)`}
-            subtitle="Pausable timer"
-            actions={
-              <ActionPanel>
-                <Action
-                  title="Start Hourglass"
-                  onAction={() =>
-                    run("Hourglass started", () =>
-                      controlFocus({ action: "start", kind: "hourglass", minutes: prefs.hourglassMinutes })
-                    )
-                  }
-                />
-              </ActionPanel>
-            }
-          />
-          <List.Item
-            icon={Icon.Mug}
-            title={`Start Short Break (${prefs.shortBreakMinutes}m)`}
-            actions={
-              <ActionPanel>
-                <Action
-                  title="Start Short Break"
-                  onAction={() =>
-                    run("Break started", () =>
-                      controlFocus({ action: "start", kind: "break", minutes: prefs.shortBreakMinutes })
-                    )
-                  }
-                />
-              </ActionPanel>
-            }
-          />
-          <List.Item
-            icon={Icon.Mug}
-            title={`Start Long Break (${prefs.longBreakMinutes}m)`}
-            actions={
-              <ActionPanel>
-                <Action
-                  title="Start Long Break"
-                  onAction={() =>
-                    run("Long break started", () =>
-                      controlFocus({ action: "start", kind: "break", minutes: prefs.longBreakMinutes })
-                    )
-                  }
-                />
-              </ActionPanel>
-            }
-          />
+          {quickStarts.map((t) => (
+            <List.Item
+              key={t.label}
+              icon={t.icon}
+              title={`Start ${t.label} (${t.minutes}m)`}
+              subtitle={t.subtitle}
+              actions={
+                <ActionPanel>
+                  <Action
+                    title={`Start ${t.label}`}
+                    onAction={() => run(t.ok, () => controlFocus({ action: "start", kind: t.kind, minutes: t.minutes }))}
+                  />
+                </ActionPanel>
+              }
+            />
+          ))}
         </List.Section>
       )}
 
-      {!active && data && prefs && data.intentions.length > 0 && (
+      {!active && prefs && data && data.intentions.length > 0 && (
         <List.Section title="Start on Pending Intention">
           {data.intentions.map((item) => (
             <List.Item
@@ -142,32 +100,20 @@ export default function FocusTimerCommand() {
               subtitle={item.goalTitle}
               actions={
                 <ActionPanel>
-                  <Action
-                    title={`Start Pomodoro (${prefs.workMinutes}m)`}
-                    onAction={() =>
-                      run("Pomodoro started", () =>
-                        controlFocus({
-                          action: "start",
-                          kind: "pomodoro",
-                          minutes: prefs.workMinutes,
-                          intentionId: item.id,
-                        })
-                      )
-                    }
-                  />
-                  <Action
-                    title={`Start Hourglass (${prefs.hourglassMinutes}m)`}
-                    onAction={() =>
-                      run("Hourglass started", () =>
-                        controlFocus({
-                          action: "start",
-                          kind: "hourglass",
-                          minutes: prefs.hourglassMinutes,
-                          intentionId: item.id,
-                        })
-                      )
-                    }
-                  />
+                  {([
+                    { kind: "pomodoro", label: "Pomodoro", minutes: prefs.workMinutes },
+                    { kind: "hourglass", label: "Hourglass", minutes: prefs.hourglassMinutes },
+                  ] as const).map((t) => (
+                    <Action
+                      key={t.kind}
+                      title={`Start ${t.label} (${t.minutes}m)`}
+                      onAction={() =>
+                        run(`${t.label} started`, () =>
+                          controlFocus({ action: "start", kind: t.kind, minutes: t.minutes, intentionId: item.id })
+                        )
+                      }
+                    />
+                  ))}
                 </ActionPanel>
               }
             />
