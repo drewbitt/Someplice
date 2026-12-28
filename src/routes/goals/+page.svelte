@@ -146,11 +146,13 @@
 			{/if}
 			<button
 				class="btn mx-2"
-				disabled={saving ||
+				disabled={
+					saving ||
 					creatingGoal ||
 					!dragDisabled ||
 					(editButtonActive && !saveButtonEnabled) ||
-					(noGoals && inactiveGoals.length === 0)}
+					(noGoals && inactiveGoals.length === 0)
+				}
 				onclick={handleEditButtonClick}
 			>
 				{editButtonActive ? 'Save' : 'Edit'}

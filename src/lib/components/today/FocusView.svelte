@@ -230,18 +230,18 @@
 			max={active.plannedSeconds}
 			value={Math.max(0, Math.min(active.plannedSeconds, Math.round(remaining)))}
 			class="focus-progress mt-4 h-1 w-full max-w-48"
-			style:--progress-bar-fill={active.kind === 'break'
-				? 'var(--color-secondary)'
-				: 'var(--color-primary)'}
+			style:--progress-bar-fill={
+				active.kind === 'break' ? 'var(--color-secondary)' : 'var(--color-primary)'
+			}
 		></progress>
 		{#if active.kind !== 'break'}
 			<h3 class="mt-4 max-w-full text-lg font-semibold wrap-anywhere">
 				{active.intentionText ?? 'Unassigned session'}
 			</h3>
 		{/if}
-		{#if active.day !== timerState?.day}<p class="text-sm text-base-content/75">
-				Started {active.day}
-			</p>{/if}
+		{#if active.day !== timerState?.day}
+			<p class="text-sm text-base-content/75">Started {active.day}</p>
+		{/if}
 		<div class="mt-5 flex flex-wrap justify-center gap-2">
 			{@render activeControls(active, false)}
 		</div>
@@ -381,9 +381,8 @@
 	{#if timerState.totals.seconds > 0}
 		<p class="mt-5 border-t border-base-300 pt-4 text-sm text-base-content/75">
 			{timerState.totals.pomodoros}
-			{timerState.totals.pomodoros === 1 ? 'Pomodoro' : 'Pomodoros'} · {Math.floor(
-				timerState.totals.seconds / 60
-			)} min recorded today
+			{timerState.totals.pomodoros === 1 ? 'Pomodoro' : 'Pomodoros'} ·
+			{Math.floor(timerState.totals.seconds / 60)} min recorded today
 		</p>
 	{/if}
 	{#if timerState.recent.length > 0}
@@ -400,7 +399,8 @@
 						<span class="min-w-0 break-words">
 							{session.kind === 'break' ? 'Break' : (session.intentionText ?? 'Unassigned')}
 							<span class="text-base-content/75">
-								· {session.kind === 'pomodoro'
+								·
+								{session.kind === 'pomodoro'
 									? 'Pomodoro'
 									: session.kind === 'hourglass'
 										? 'Hourglass'
@@ -413,7 +413,11 @@
 									? 'Skipped'
 									: 'Interrupted · no credit'
 								: formatClock(session.elapsedSeconds)}
-							{#if session.status === 'completed' && session.kind !== 'break' && (session.intentionText || timerState.creditIntentions.length)}
+							{#if
+								session.status === 'completed' &&
+								session.kind !== 'break' &&
+								(session.intentionText || timerState.creditIntentions.length)
+							}
 								<button
 									type="button"
 									class="btn rounded-lg border-transparent btn-soft btn-sm"
@@ -427,9 +431,9 @@
 					</li>
 				{/each}
 			</ul>
-			{#if timerState.recent.length === 20}<p class="mt-2">
-					Showing the 20 most recent sessions. Totals include the full day.
-				</p>{/if}
+			{#if timerState.recent.length === 20}
+				<p class="mt-2">Showing the 20 most recent sessions. Totals include the full day.</p>
+			{/if}
 		</details>
 	{/if}
 {/snippet}

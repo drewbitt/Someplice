@@ -61,5 +61,6 @@
 		oninput={handleInput}
 		onscroll={handleScroll}
 		oncompositionstart={() => (composing = true)}
-		oncompositionend={() => (composing = false)}></textarea>
+		oncompositionend={() => (composing = false)}
+	></textarea>
 </div>

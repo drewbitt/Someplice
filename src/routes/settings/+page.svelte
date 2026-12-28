@@ -309,11 +309,12 @@
 									{token.scopes.join(', ')}
 								</div>
 								<div class="text-xs text-base-content/50">
-									Created {formatTimestamp(token.createdAt)} · Last used {formatTimestamp(
-										token.lastUsedAt
-									)}{#if token.expiresAt !== null}
+									Created {formatTimestamp(token.createdAt)} · Last used
+									{formatTimestamp(token.lastUsedAt)}{#if token.expiresAt !== null}
 										· Expires {formatTimestamp(token.expiresAt)}{#if token.expiresAt <= Date.now()}
-											<span class="ml-1 badge badge-xs badge-error">Expired</span>{/if}{/if}
+											<span class="ml-1 badge badge-xs badge-error">Expired</span>
+										{/if}
+									{/if}
 								</div>
 							</div>
 							<form method="POST" action="?/revokeToken" use:enhance>
