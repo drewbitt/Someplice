@@ -1,5 +1,5 @@
 import { redirect } from '@sveltejs/kit';
-import { getAuthMode, getOidcConfig, safeRedirectPath } from '#lib/server/auth/config.js';
+import { getOidcConfig, safeRedirectPath } from '#lib/server/auth/config.js';
 import type { PageServerLoad } from './$types';
 
 const ERROR_MESSAGES: Record<string, string> = {
@@ -17,7 +17,6 @@ export const load: PageServerLoad = ({ locals, url }) => {
 	}
 	const errorCode = url.searchParams.get('error');
 	return {
-		authMode: getAuthMode(),
 		oidcEnabled: getOidcConfig() !== null,
 		next,
 		errorMessage: errorCode ? (ERROR_MESSAGES[errorCode] ?? ERROR_MESSAGES.oidc_failed) : null

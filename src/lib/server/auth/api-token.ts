@@ -101,13 +101,12 @@ export async function revokeApiToken(
 		.where('id', '=', tokenId)
 		.where('userId', '=', userId)
 		.executeTakeFirst();
-	return (result.numDeletedRows ?? 0n) > 0n;
+	return result.numDeletedRows > 0n;
 }
 
 export interface AuthenticatedToken {
 	user: AuthUser;
 	scopes: ApiScope[];
-	tokenId: string;
 }
 
 export async function authenticateBearerToken(
@@ -135,10 +134,7 @@ export async function authenticateBearerToken(
 		.where('api_tokens.tokenHash', '=', tokenHash)
 		.executeTakeFirst();
 
-	if (!row) return null;
-	if (row.expiresAt !== null && now >= row.expiresAt) {
-		return null;
-	}
+	if (!row || (row.expiresAt !== null && now >= row.expiresAt)) return null;
 	if (row.lastUsedAt === null || now - row.lastUsedAt > 60_000) {
 		await db
 			.updateTable('api_tokens')
@@ -153,7 +149,6 @@ export async function authenticateBearerToken(
 			displayName: row.displayName,
 			role: row.role
 		},
-		scopes: row.scopes.split(' ').filter(Boolean) as ApiScope[],
-		tokenId: row.tokenId
+		scopes: row.scopes.split(' ').filter(Boolean) as ApiScope[]
 	};
 }

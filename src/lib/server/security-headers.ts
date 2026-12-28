@@ -5,23 +5,20 @@ const SECURITY_HEADERS = [
 	['permissions-policy', 'camera=(), microphone=(), geolocation=(), payment=(), usb=()']
 ] as const;
 
+function writeHeaders(headers: Headers, noStore: boolean): void {
+	for (const [name, value] of SECURITY_HEADERS) {
+		if (!headers.has(name)) headers.set(name, value);
+	}
+	if (noStore) headers.set('cache-control', 'no-store');
+}
+
 export function applySecurityHeaders(response: Response, noStore = false): Response {
 	try {
-		for (const [name, value] of SECURITY_HEADERS) {
-			if (!response.headers.has(name)) response.headers.set(name, value);
-		}
-		if (noStore) {
-			response.headers.set('cache-control', 'no-store');
-		}
+		writeHeaders(response.headers, noStore);
 		return response;
 	} catch {
 		const headers = new Headers(response.headers);
-		for (const [name, value] of SECURITY_HEADERS) {
-			if (!headers.has(name)) headers.set(name, value);
-		}
-		if (noStore) {
-			headers.set('cache-control', 'no-store');
-		}
+		writeHeaders(headers, noStore);
 		return new Response(response.body, {
 			status: response.status,
 			statusText: response.statusText,

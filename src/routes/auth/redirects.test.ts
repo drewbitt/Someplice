@@ -126,6 +126,18 @@ describe('OIDC HTTP route redirects and error logging', () => {
 		);
 	});
 
+	test.each([undefined, '{bad', '{"state":"only"}'])(
+		'callback rejects invalid state cookie %j before token exchange',
+		async (stateCookie) => {
+			const { event, del } = eventFor('/auth/oidc/callback?code=abc&state=s', null, stateCookie);
+			await expect(
+				callbackGet(event as unknown as Parameters<typeof callbackGet>[0])
+			).rejects.toMatchObject({ status: 303, location: '/login?error=invalid_state' });
+			expect(del).toHaveBeenCalledOnce();
+			expect(mocks.completeCallback).not.toHaveBeenCalled();
+		}
+	);
+
 	test('callback route warns on OidcAuthError and redirects with error code', async () => {
 		const stateCookie = JSON.stringify(
 			OidcLoginStateSchema.parse({

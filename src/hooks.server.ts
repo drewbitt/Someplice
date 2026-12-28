@@ -29,7 +29,6 @@ function ensureInitialized(): Promise<void> {
 	}
 	if (!initPromise) {
 		initPromise = (async () => {
-			// Run pending migrations first so the rest of startup sees a current schema.
 			await runMigrations(getDb());
 			await runMaintenance();
 			createCronJobs();
@@ -42,44 +41,33 @@ function ensureInitialized(): Promise<void> {
 	return initPromise;
 }
 
-function isPublicPage(pathname: string): boolean {
-	return (
-		pathname === '/login' ||
-		pathname === '/healthz' ||
-		pathname === '/llms.txt' ||
-		pathname === '/SKILL.md' ||
-		pathname.startsWith('/auth/')
-	);
-}
+const PUBLIC_PAGES = new Set(['/login', '/llms.txt', '/SKILL.md']);
+const isPublicPage = (pathname: string) =>
+	PUBLIC_PAGES.has(pathname) || pathname.startsWith('/auth/');
+const isRpcPath = (pathname: string) =>
+	pathname === rpcPrefix || pathname.startsWith(`${rpcPrefix}/`);
 
-async function handleRequest(
-	event: Parameters<Handle>[0]['event'],
-	resolve: Parameters<Handle>[0]['resolve']
-): Promise<{ response: Response; noStore?: boolean }> {
+const handleRequest: Handle = async ({ event, resolve }) => {
 	const authMode = getAuthMode();
 	event.locals.authMode = authMode;
 	event.locals.user = null;
 	event.locals.sessionId = null;
 
-	if (building) {
-		return { response: await resolve(event) };
-	}
+	if (building) return resolve(event);
 
 	await ensureInitialized();
 
 	const { pathname } = event.url;
 
-	if (pathname === '/healthz') {
-		return { response: await resolve(event) };
-	}
+	if (pathname === '/healthz') return resolve(event);
 
 	if (pathname === '/api/docs') {
-		return { response: new Response(null, { status: 302, headers: { location: '/api/v1/docs' } }) };
+		return new Response(null, { status: 302, headers: { location: '/api/v1/docs' } });
 	}
 
 	// REST API v1 uses Bearer token authentication (no cookies, no CSRF) via oRPC OpenAPIHandler.
 	if (pathname.startsWith(apiV1Prefix)) {
-		return { response: await handleApiV1Request(event.request, event.url) };
+		return handleApiV1Request(event.request, event.url);
 	}
 
 	const isSecure = getPublicOrigin(event.url.origin).startsWith('https://');
@@ -101,53 +89,33 @@ async function handleRequest(
 		}
 	}
 
-	if (pathname === rpcPrefix || pathname.startsWith(`${rpcPrefix}/`)) {
+	if (isRpcPath(pathname)) {
 		if (!isCsrfSafe(event.request, event.url.origin)) {
-			return {
-				noStore: true,
-				response: new Response(
-					JSON.stringify({ error: 'forbidden', message: 'Cross-site request blocked' }),
-					{
-						status: 403,
-						headers: { 'content-type': 'application/json' }
-					}
-				)
-			};
+			return Response.json(
+				{ error: 'forbidden', message: 'Cross-site request blocked' },
+				{ status: 403 }
+			);
 		}
 		const { matched, response } = await rpcHandler.handle(event.request, {
 			prefix: rpcPrefix,
 			context: createContext(event)
 		});
-		if (matched) {
-			return { response, noStore: true };
-		}
-		return {
-			noStore: true,
-			response: new Response(
-				JSON.stringify({ error: 'not_found', message: 'Procedure not found' }),
-				{
-					status: 404,
-					headers: { 'content-type': 'application/json' }
-				}
-			)
-		};
+		return matched
+			? response
+			: Response.json({ error: 'not_found', message: 'Procedure not found' }, { status: 404 });
 	}
 
 	if (!event.locals.user && !isPublicPage(pathname)) {
 		const targetPath = pathname.replace(/\/__data\.json$/, '') || '/';
 		const next = `${targetPath}${event.url.search}`;
-		return {
-			response: new Response(null, {
-				status: 303,
-				headers: { location: `/login?next=${encodeURIComponent(next)}` }
-			})
-		};
+		return new Response(null, {
+			status: 303,
+			headers: { location: `/login?next=${encodeURIComponent(next)}` }
+		});
 	}
 
-	return { response: await resolve(event) };
-}
-
-export const handle: Handle = async ({ event, resolve }) => {
-	const { response, noStore } = await handleRequest(event, resolve);
-	return applySecurityHeaders(response, noStore);
+	return resolve(event);
 };
+
+export const handle: Handle = async (input) =>
+	applySecurityHeaders(await handleRequest(input), isRpcPath(input.event.url.pathname));

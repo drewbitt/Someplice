@@ -3,12 +3,19 @@ import * as client from 'openid-client';
 import { z } from 'zod';
 import type { Kysely } from 'kysely';
 import type { DB } from '#lib/types/data.js';
-import { asUserId, DEFAULT_USER_ID, type AuthUser, type UserRole } from '#lib/types/auth.js';
+import {
+	asUserId,
+	DEFAULT_USER_ID,
+	type AuthUser,
+	type UserId,
+	type UserRole
+} from '#lib/types/auth.js';
 import {
 	getOidcConfig,
 	getPublicOrigin,
 	isSignupAllowed,
-	isSignupExplicitlyDisabled
+	isSignupExplicitlyDisabled,
+	type OidcEnvConfig
 } from './config.js';
 
 export const OIDC_STATE_COOKIE = 'someplice_oidc_state';
@@ -22,12 +29,11 @@ export const OidcLoginStateSchema = z.object({
 
 export type OidcLoginState = z.output<typeof OidcLoginStateSchema>;
 
+type OidcAuthErrorCode = 'not_configured' | 'signup_disabled' | 'group_denied' | 'invalid_claims';
+
 export class OidcAuthError extends Error {
-	readonly code: 'not_configured' | 'signup_disabled' | 'group_denied' | 'invalid_claims';
-	constructor(
-		code: 'not_configured' | 'signup_disabled' | 'group_denied' | 'invalid_claims',
-		message: string
-	) {
+	readonly code: OidcAuthErrorCode;
+	constructor(code: OidcAuthErrorCode, message: string) {
 		super(message);
 		this.code = code;
 	}
@@ -35,27 +41,19 @@ export class OidcAuthError extends Error {
 
 /** Extracts safe diagnostic fields from an OIDC error without exposing tokens or HTTP bodies. */
 export function describeOidcError(error: unknown): Record<string, string | number> {
-	if (error instanceof OidcAuthError) {
-		return { name: 'OidcAuthError', code: error.code, message: error.message };
+	if (!(error instanceof Error)) {
+		return { name: 'UnknownError', message: 'Non-Error thrown during OIDC flow' };
 	}
-	if (error instanceof Error) {
-		const info: Record<string, string | number> = {
-			name: error.name,
-			message: error.message
-		};
-		const record = error as Error & {
-			code?: unknown;
-			error?: unknown;
-			status?: unknown;
-			cause?: unknown;
-		};
-		if (typeof record.code === 'string') info.code = record.code;
-		if (typeof record.error === 'string') info.oauthError = record.error;
-		if (typeof record.status === 'number') info.status = record.status;
-		if (record.cause instanceof Error && record.cause.message) info.cause = record.cause.message;
-		return info;
-	}
-	return { name: 'UnknownError', message: 'Non-Error thrown during OIDC flow' };
+	const info: Record<string, string | number> = {
+		name: error instanceof OidcAuthError ? 'OidcAuthError' : error.name,
+		message: error.message
+	};
+	const record = error as { code?: unknown; error?: unknown; status?: unknown; cause?: unknown };
+	if (typeof record.code === 'string') info.code = record.code;
+	if (typeof record.error === 'string') info.oauthError = record.error;
+	if (typeof record.status === 'number') info.status = record.status;
+	if (record.cause instanceof Error && record.cause.message) info.cause = record.cause.message;
+	return info;
 }
 
 const DISCOVERY_TTL_MS = 60 * 60 * 1000;
@@ -76,65 +74,52 @@ export function resetOidcCache(): void {
 }
 
 function allowInsecureIssuer(issuerUrl: URL): boolean {
-	if (issuerUrl.protocol !== 'http:') return false;
-	if (process.env.SOMEPLICE_OIDC_ALLOW_INSECURE?.trim().toLowerCase() === 'true') {
-		return true;
-	}
-	return LOOPBACK_HOSTS.has(issuerUrl.hostname.toLowerCase());
+	return (
+		issuerUrl.protocol === 'http:' &&
+		(process.env.SOMEPLICE_OIDC_ALLOW_INSECURE?.trim().toLowerCase() === 'true' ||
+			LOOPBACK_HOSTS.has(issuerUrl.hostname.toLowerCase()))
+	);
 }
 
-export async function getOidcClientConfig(): Promise<{
-	config: client.Configuration;
-	issuer: string;
-	scopes: string;
-	allowedGroup?: string;
-	adminGroup?: string;
-}> {
+export async function getOidcClientConfig(): Promise<
+	OidcEnvConfig & { config: client.Configuration }
+> {
 	const env = getOidcConfig();
 	if (!env) {
 		throw new OidcAuthError('not_configured', 'OIDC is not configured.');
 	}
-	const key = `${env.issuer}|${env.clientId}|${env.clientSecret ?? ''}`;
-	const now = Date.now();
-	let config: client.Configuration;
-	if (cachedDiscovery && cachedDiscovery.key === key && now < cachedDiscovery.expiresAt) {
-		config = cachedDiscovery.config;
-	} else {
-		if (!pendingDiscovery || pendingDiscovery.key !== key) {
-			const issuerUrl = new URL(env.issuer);
-			const options: client.DiscoveryRequestOptions = {};
-			if (allowInsecureIssuer(issuerUrl)) {
-				options.execute = [client.allowInsecureRequests];
-			}
-			const promise = client
-				.discovery(
-					issuerUrl,
-					env.clientId,
-					env.clientSecret,
-					env.clientSecret ? client.ClientSecretBasic(env.clientSecret) : undefined,
-					options
-				)
-				.then((discovered) => {
-					cachedDiscovery = { key, config: discovered, expiresAt: Date.now() + DISCOVERY_TTL_MS };
-					return discovered;
-				})
-				.finally(() => {
-					if (pendingDiscovery?.key === key) {
-						pendingDiscovery = null;
-					}
-				});
-			pendingDiscovery = { key, promise };
-		}
-		config = await pendingDiscovery.promise;
-	}
-	const canonicalIssuer = config.serverMetadata().issuer || env.issuer;
-	return {
+	const result = (config: client.Configuration) => ({
+		...env,
 		config,
-		issuer: canonicalIssuer,
-		scopes: env.scopes,
-		allowedGroup: env.allowedGroup,
-		adminGroup: env.adminGroup
-	};
+		issuer: config.serverMetadata().issuer
+	});
+	const key = `${env.issuer}|${env.clientId}|${env.clientSecret ?? ''}`;
+	if (cachedDiscovery && cachedDiscovery.key === key && Date.now() < cachedDiscovery.expiresAt) {
+		return result(cachedDiscovery.config);
+	}
+	if (!pendingDiscovery || pendingDiscovery.key !== key) {
+		const issuerUrl = new URL(env.issuer);
+		const options: client.DiscoveryRequestOptions = allowInsecureIssuer(issuerUrl)
+			? { execute: [client.allowInsecureRequests] }
+			: {};
+		const promise = client
+			.discovery(
+				issuerUrl,
+				env.clientId,
+				env.clientSecret,
+				env.clientSecret ? client.ClientSecretBasic(env.clientSecret) : undefined,
+				options
+			)
+			.then((discovered) => {
+				cachedDiscovery = { key, config: discovered, expiresAt: Date.now() + DISCOVERY_TTL_MS };
+				return discovered;
+			})
+			.finally(() => {
+				if (pendingDiscovery?.key === key) pendingDiscovery = null;
+			});
+		pendingDiscovery = { key, promise };
+	}
+	return result(await pendingDiscovery.promise);
 }
 
 export function oidcCallbackUrl(origin: string): string {
@@ -213,12 +198,8 @@ async function pickUniqueUsername(db: Kysely<DB>, candidate: string): Promise<st
 	return `user-${randomBytes(6).toString('hex')}`;
 }
 
-function extractGroups(raw: unknown): string[] {
-	if (Array.isArray(raw)) {
-		return raw.filter((g): g is string => typeof g === 'string');
-	}
-	return [];
-}
+const extractGroups = (raw: unknown): string[] =>
+	Array.isArray(raw) ? raw.filter((g): g is string => typeof g === 'string') : [];
 
 export async function completeOidcCallback(
 	db: Kysely<DB>,
@@ -229,8 +210,7 @@ export async function completeOidcCallback(
 	const tokens = await client.authorizationCodeGrant(config, currentUrl, {
 		pkceCodeVerifier: expected.codeVerifier,
 		expectedState: expected.state,
-		expectedNonce: expected.nonce,
-		idTokenExpected: true
+		expectedNonce: expected.nonce
 	});
 
 	const idClaims = tokens.claims();
@@ -261,6 +241,12 @@ export async function completeOidcCallback(
 		null;
 
 	return await db.transaction().execute(async (trx) => {
+		const now = new Date().toISOString();
+		const linkAccount = (userId: UserId) =>
+			trx
+				.insertInto('oauth_accounts')
+				.values({ provider: issuer, providerUserId: subject, userId, createdAt: now })
+				.execute();
 		const linked = await trx
 			.selectFrom('oauth_accounts')
 			.innerJoin('users', 'users.id', 'oauth_accounts.userId')
@@ -309,15 +295,7 @@ export async function completeOidcCallback(
 						.set({ username, displayName, role: 'admin' })
 						.where('id', '=', DEFAULT_USER_ID)
 						.execute();
-					await trx
-						.insertInto('oauth_accounts')
-						.values({
-							provider: issuer,
-							providerUserId: subject,
-							userId: DEFAULT_USER_ID,
-							createdAt: new Date().toISOString()
-						})
-						.execute();
+					await linkAccount(DEFAULT_USER_ID);
 					return { id: DEFAULT_USER_ID, username, displayName, role: 'admin' };
 				}
 			}
@@ -338,21 +316,11 @@ export async function completeOidcCallback(
 		const username = await pickUniqueUsername(trx, preferredName);
 		const role: UserRole =
 			isFirstUser || (adminGroup !== undefined && groups.includes(adminGroup)) ? 'admin' : 'user';
-		const now = new Date().toISOString();
-
 		await trx
 			.insertInto('users')
 			.values({ id, username, displayName, role, createdAt: now })
 			.execute();
-		await trx
-			.insertInto('oauth_accounts')
-			.values({
-				provider: issuer,
-				providerUserId: subject,
-				userId: id,
-				createdAt: now
-			})
-			.execute();
+		await linkAccount(id);
 
 		return { id, username, displayName, role };
 	});
