@@ -55,12 +55,15 @@
 						aria-current={
 							page.route.id === '/today' || page.route.id === '/today/focus' ? 'page' : undefined
 						}
-						class="inline-flex items-center rounded-md px-3 py-1.5 text-sm transition-colors hover:bg-base-content/10 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary focus-visible:outline-solid max-[400px]:px-2 max-[400px]:text-xs"
-						class:bg-primary={page.route.id === '/today' || page.route.id === '/today/focus'}
-						class:text-primary-content={
-							page.route.id === '/today' || page.route.id === '/today/focus'
-						}
-						class:hover:bg-primary={page.route.id === '/today' || page.route.id === '/today/focus'}
+						class={[
+							'inline-flex items-center rounded-md px-3 py-1.5 text-sm transition-colors hover:bg-base-content/10 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary focus-visible:outline-solid max-[400px]:px-2 max-[400px]:text-xs',
+							{
+								'bg-primary': page.route.id === '/today' || page.route.id === '/today/focus',
+								'text-primary-content':
+									page.route.id === '/today' || page.route.id === '/today/focus',
+								'hover:bg-primary': page.route.id === '/today' || page.route.id === '/today/focus'
+							}
+						]}
 					>
 						Today
 					</a>
@@ -69,10 +72,14 @@
 					<a
 						href="/goals"
 						aria-current={page.url.pathname === '/goals' ? 'page' : undefined}
-						class="inline-flex items-center rounded-md px-3 py-1.5 text-sm transition-colors hover:bg-base-content/10 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary focus-visible:outline-solid max-[400px]:px-2 max-[400px]:text-xs"
-						class:bg-primary={page.url.pathname === '/goals'}
-						class:text-primary-content={page.url.pathname === '/goals'}
-						class:hover:bg-primary={page.url.pathname === '/goals'}
+						class={[
+							'inline-flex items-center rounded-md px-3 py-1.5 text-sm transition-colors hover:bg-base-content/10 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary focus-visible:outline-solid max-[400px]:px-2 max-[400px]:text-xs',
+							{
+								'bg-primary': page.url.pathname === '/goals',
+								'text-primary-content': page.url.pathname === '/goals',
+								'hover:bg-primary': page.url.pathname === '/goals'
+							}
+						]}
 					>
 						Goals
 					</a>
@@ -81,10 +88,14 @@
 					<a
 						href="/journey"
 						aria-current={page.url.pathname === '/journey' ? 'page' : undefined}
-						class="inline-flex items-center rounded-md px-3 py-1.5 text-sm transition-colors hover:bg-base-content/10 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary focus-visible:outline-solid max-[400px]:px-2 max-[400px]:text-xs"
-						class:bg-primary={page.url.pathname === '/journey'}
-						class:text-primary-content={page.url.pathname === '/journey'}
-						class:hover:bg-primary={page.url.pathname === '/journey'}
+						class={[
+							'inline-flex items-center rounded-md px-3 py-1.5 text-sm transition-colors hover:bg-base-content/10 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary focus-visible:outline-solid max-[400px]:px-2 max-[400px]:text-xs',
+							{
+								'bg-primary': page.url.pathname === '/journey',
+								'text-primary-content': page.url.pathname === '/journey',
+								'hover:bg-primary': page.url.pathname === '/journey'
+							}
+						]}
 					>
 						Journey
 					</a>
@@ -98,8 +109,10 @@
 				href="/settings"
 				aria-label="Settings"
 				aria-current={page.url.pathname === '/settings' ? 'page' : undefined}
-				class="btn btn-ghost px-2 btn-sm max-[400px]:btn-square"
-				class:btn-active={page.url.pathname === '/settings'}
+				class={[
+					'btn btn-ghost px-2 btn-sm max-[400px]:btn-square',
+					{ 'btn-active': page.url.pathname === '/settings' }
+				]}
 			>
 				<Settings class="size-[18px]" aria-hidden="true" />
 				<span class="hidden sm:inline">Settings</span>

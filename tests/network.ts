@@ -20,7 +20,9 @@ export async function createNetworkSwitch(target: string) {
 			}
 		);
 		upstream.on('error', () => outgoing.destroy());
-		incoming.on('aborted', () => upstream.destroy());
+		incoming.on('close', () => {
+			if (!incoming.complete) upstream.destroy();
+		});
 		incoming.pipe(upstream);
 	});
 	server.listen(0, '127.0.0.1');

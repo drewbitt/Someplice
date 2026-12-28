@@ -1,4 +1,3 @@
-import { resolve } from 'node:path';
 import { playwright } from 'vite-plus/test/browser-playwright';
 import { defineConfig, lazyPlugins } from 'vite-plus';
 
@@ -18,8 +17,8 @@ export default defineConfig({
 		}
 	},
 	lint: {
-		// Enable options.typeCheck and fold tsconfig.svelte.json back into tsconfig.json once
-		// Oxlint supports TS 7.1 contentMappers (oxc-project/oxc#31011).
+		// Keep content mappers in tsconfig.svelte.json for the direct tsrs run; Vite+ lint
+		// invokes tsrs-lint without --runExternalCode (oxc-project/oxc#31011).
 		options: {
 			typeAware: true
 		},
@@ -50,7 +49,6 @@ export default defineConfig({
 		trailingComma: 'none',
 		sortPackageJson: false,
 		sortTailwindcss: { stylesheet: './src/app.css' },
-		svelte: true,
 		ignorePatterns: [
 			'*.md',
 			'pnpm-lock.yaml',
@@ -91,6 +89,7 @@ export default defineConfig({
 			},
 			{
 				test: {
+					name: 'browser',
 					include: [browserTests],
 					setupFiles: ['vitest-browser-svelte'],
 					browser: {
@@ -100,9 +99,7 @@ export default defineConfig({
 						trace: { mode: 'retain-on-failure', tracesDir: 'test-results/vitest' },
 						instances: (['chromium', 'firefox', 'webkit'] as const).map((browser) => ({
 							browser,
-							name: `browser-${browser}`,
-							// Vitest 5.1.1 can overwrite failure screenshots across instances.
-							attachmentsDir: resolve(import.meta.dirname, 'test-results/vitest', browser)
+							name: `browser-${browser}`
 						}))
 					}
 				}

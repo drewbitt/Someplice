@@ -179,21 +179,22 @@
 			onfinalize={handleDndFinalize}
 		>
 			{#each displayedIntentions as intention, index (intention.id)}
-				{@const code = intentionCode(intention)}
-				{@const credit =
+				{const code = $derived(intentionCode(intention))}
+				{const credit = $derived(
 					focusCredits && intention.id !== null && focusCredits.day === today.slice(0, 10)
 						? focusCredits.byIntention[intention.id]
-						: undefined}
+						: undefined
+				)}
 				<span
 					role="listitem"
 					aria-label="{code} {intention.text}"
 					aria-current={index === firstIncompleteIntentionIndex ? 'step' : undefined}
 					style="--goal-color: {goalColorForIntention(intention, goals)}"
-					class:current-intention={index === firstIncompleteIntentionIndex}
-					class={
+					class={[
 						'intention-row flex items-center border-l-4 border-transparent py-1 pr-3 pl-2' +
-						(index === firstIncompleteIntentionIndex ? ' mb-1' : '')
-					}
+							(index === firstIncompleteIntentionIndex ? ' mb-1' : ''),
+						{ 'current-intention': index === firstIncompleteIntentionIndex }
+					]}
 				>
 					{#if showIntentionModal && modalIntentionId === intention.id}
 						<IntentionsModal bind:opened={showIntentionModal} {intention} {goals} />

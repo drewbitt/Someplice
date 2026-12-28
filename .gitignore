@@ -13,5 +13,7 @@ playwright-report
 test-results
 .vitest
 integrations/alfred/dist
+integrations/raycast/dist
+integrations/raycast/raycast-env.d.ts
 __pycache__/
 *.pyc

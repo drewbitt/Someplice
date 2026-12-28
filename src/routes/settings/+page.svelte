@@ -74,7 +74,7 @@
 		{#if data.authMode === 'oidc'}
 			<div class="flex flex-wrap items-center gap-2">
 				{#if data.otherSessionCount > 0}
-					<form method="POST" action="?/signOutOtherSessions" use:enhance>
+					<form method="POST" action="?/signOutOtherSessions" {@attach enhance()}>
 						<button type="submit" class="btn btn-ghost btn-sm">
 							Sign out {data.otherSessionCount} other
 							{data.otherSessionCount === 1 ? 'session' : 'sessions'}
@@ -110,7 +110,7 @@
 			method="POST"
 			action="?/setTimeZone"
 			aria-labelledby="timezone-heading"
-			use:enhance={() => {
+			{@attach enhance(() => {
 				savingTimeZone = true;
 				return async ({ update }) => {
 					try {
@@ -119,7 +119,7 @@
 						savingTimeZone = false;
 					}
 				};
-			}}
+			})}
 			class="flex flex-col gap-3"
 		>
 			<div class="flex flex-wrap items-end gap-3">
@@ -248,7 +248,7 @@
 			method="POST"
 			action="?/createToken"
 			aria-labelledby="tokens-heading"
-			use:enhance={() => {
+			{@attach enhance(() => {
 				creatingToken = true;
 				return async ({ result, update }) => {
 					try {
@@ -260,7 +260,7 @@
 						creatingToken = false;
 					}
 				};
-			}}
+			})}
 			class="flex flex-col gap-3"
 		>
 			<div class="flex flex-wrap gap-3">
@@ -379,7 +379,7 @@
 									{/if}
 								</div>
 							</div>
-							<form method="POST" action="?/revokeToken" use:enhance>
+							<form method="POST" action="?/revokeToken" {@attach enhance()}>
 								<input type="hidden" name="tokenId" value={token.id} />
 								<button type="submit" class="btn btn-ghost text-error btn-xs">Revoke</button>
 							</form>

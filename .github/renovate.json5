@@ -72,8 +72,8 @@
 			automerge: false
 		},
 		{
-			// Review TypeScript and Svelte diagnostics together across minor and major bumps.
-			matchPackageNames: ['typescript', 'svelte-check', '@sveltejs/ts-content-mapper'],
+			// Review TypeScript and Svelte content-mapper changes together.
+			matchPackageNames: ['typescript', '@sveltejs/ts-content-mapper'],
 			matchUpdateTypes: ['major', 'minor', 'patch', 'pin', 'digest'],
 			groupName: 'TypeScript tooling',
 			automerge: false

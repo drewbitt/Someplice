@@ -98,8 +98,10 @@
 			: 'bg-[var(--goal-color)]'}"
 	>
 		<span
-			class="pl-2 font-mono {editing ? 'text-4xl font-semibold' : 'text-7xl'}"
-			class:goal-contrast={!editing}
+			class={[
+				['pl-2 font-mono ', editing ? 'text-4xl font-semibold' : 'text-7xl'].join(''),
+				{ 'goal-contrast': !editing }
+			]}
 		>
 			{goal.active ? goal.orderNumber : 'X'}
 		</span>

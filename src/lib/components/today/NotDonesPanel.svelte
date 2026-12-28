@@ -199,7 +199,7 @@
 {/if}
 
 {#if confirmGroup}
-	{@const group = confirmGroup}
+	{const group = $derived(confirmGroup)}
 	<dialog
 		{@attach modalDialog(() => Boolean(confirmGroup), { restoreFocus: true })}
 		class="modal"

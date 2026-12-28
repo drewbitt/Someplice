@@ -104,7 +104,7 @@
 			<label class="block">
 				<span class="mb-1 block text-sm font-semibold">Goal title</span>
 				<input
-					use:focusTitle
+					{@attach focusTitle}
 					bind:value={title}
 					class="goal-edit-input min-h-11 w-full rounded-md border px-3 py-2"
 					placeholder="What do you want to work towards?"

@@ -168,10 +168,11 @@ export default function TodayCommand() {
   }
 
   async function updateStatusOptimistic(item: Intention, nextStatus: IntentionStatus, label: string) {
+    if (!data) return;
     try {
       await mutate(patchIntention(item.id, { status: nextStatus }), {
         optimisticUpdate(current) {
-          if (!current) return current;
+          if (!current) return data;
           return {
             ...current,
             today: {
@@ -195,10 +196,11 @@ export default function TodayCommand() {
   }
 
   async function deleteOptimistic(item: Intention) {
+    if (!data) return;
     try {
       await mutate(deleteIntention(item.id), {
         optimisticUpdate(current) {
-          if (!current) return current;
+          if (!current) return data;
           return {
             ...current,
             today: {
