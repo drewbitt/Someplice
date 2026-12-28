@@ -158,8 +158,9 @@
 			style="--goal-color: {goal.color}"
 			onclick={openPriorityModal}
 		>
-			Top Priority | {priority?.text ??
-				'+'}{#if priority?.checkInDate}{' | by '}{priority.checkInDate}{/if}
+			Top Priority | {priority?.text ?? '+'}{#if priority?.checkInDate}
+				{' | by '}{priority.checkInDate}
+			{/if}
 		</button>
 		{#if showPriorityModal}
 			<PriorityModal

@@ -127,10 +127,11 @@
 			</p>
 			{#if archivedDraftCount > 0}
 				<p class="text-xs text-warning">
-					{archivedDraftCount} saved draft {archivedDraftCount === 1
+					{archivedDraftCount} saved draft{' '}{archivedDraftCount === 1
 						? 'item references'
-						: 'items reference'}
-					an archived goal and {archivedDraftCount === 1 ? 'is' : 'are'} hidden here.
+						: 'items reference'}{' an archived goal and '}{archivedDraftCount === 1 ? 'is' : 'are'}{
+						' hidden here.'
+					}
 				</p>
 			{/if}
 		</div>

@@ -72,8 +72,9 @@
 				{#each focusSessions as session (session.id)}
 					<li class="flex flex-wrap justify-between gap-x-3">
 						<span class="min-w-0 wrap-anywhere">
-							{session.kind === 'pomodoro' ? 'Pomodoro' : 'Hourglass'} · {session.intentionText ??
-								'Unassigned'}
+							{session.kind === 'pomodoro' ? 'Pomodoro' : 'Hourglass'}{
+								' · '
+							}{session.intentionText ?? 'Unassigned'}
 						</span>
 						<span class="tabular-nums">{formatClock(session.elapsedSeconds)}</span>
 					</li>

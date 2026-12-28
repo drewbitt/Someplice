@@ -31,7 +31,8 @@
 				rows={2}
 				class="goal-edit-input min-w-0 flex-1 basis-full rounded-md border px-3 py-2 sm:basis-40"
 				placeholder="Describe your goal"
-				bind:value={description}></textarea>
+				bind:value={description}
+			></textarea>
 			<div class="ms-auto flex shrink-0 gap-2">
 				<button
 					type="button"

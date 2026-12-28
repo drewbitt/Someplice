@@ -298,7 +298,7 @@
 			Finish reviewing {reviewHeadingFormatter.format(intentionDate)}
 		</h1>
 		<p class="mb-5 text-center text-lg">
-			Reflect on what you did towards your goals {daysAgo === 1
+			Reflect on what you did towards your goals{' '}{daysAgo === 1
 				? 'yesterday'
 				: `${daysAgo} days ago`}:
 		</p>

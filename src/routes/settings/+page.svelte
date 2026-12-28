@@ -195,7 +195,7 @@
 					rel="noopener"
 					class="text-primary underline-offset-2 hover:underline"
 				>
-					API Docs<span class="sr-only"> (opens in new tab)</span>
+					API Docs<span class="sr-only">(opens in new tab)</span>
 				</a>
 				<a
 					href="/api/v1/openapi.json"
@@ -203,7 +203,7 @@
 					rel="noopener"
 					class="text-primary underline-offset-2 hover:underline"
 				>
-					OpenAPI 3.1<span class="sr-only"> (opens in new tab)</span>
+					OpenAPI 3.1<span class="sr-only">(opens in new tab)</span>
 				</a>
 				<a
 					href="/llms.txt"
@@ -211,7 +211,7 @@
 					rel="noopener"
 					class="text-primary underline-offset-2 hover:underline"
 				>
-					llms.txt<span class="sr-only"> (opens in new tab)</span>
+					llms.txt<span class="sr-only">(opens in new tab)</span>
 				</a>
 				<a
 					href="/SKILL.md"
@@ -219,7 +219,7 @@
 					rel="noopener"
 					class="text-primary underline-offset-2 hover:underline"
 				>
-					SKILL.md<span class="sr-only"> (opens in new tab)</span>
+					SKILL.md<span class="sr-only">(opens in new tab)</span>
 				</a>
 			</div>
 		</div>
@@ -370,11 +370,13 @@
 									{token.scopes.join(', ')}
 								</div>
 								<div class="text-xs text-base-content/50">
-									Created {formatTimestamp(token.createdAt)} · Last used {formatTimestamp(
+									Created {formatTimestamp(token.createdAt)} · Last used{' '}{formatTimestamp(
 										token.lastUsedAt
 									)}{#if token.expiresAt !== null}
 										· Expires {formatTimestamp(token.expiresAt)}{#if token.expiresAt <= Date.now()}
-											<span class="ml-1 badge badge-xs badge-error">Expired</span>{/if}{/if}
+											<span class="ml-1 badge badge-xs badge-error">Expired</span>
+										{/if}
+									{/if}
 								</div>
 							</div>
 							<form method="POST" action="?/revokeToken" use:enhance>

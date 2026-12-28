@@ -160,11 +160,12 @@
 								{group.representative.text}
 							</p>
 							<p class="mt-1 text-xs text-base-content/60">
-								{dayFor(group.representative)} · {group.representative.status === 'not_today'
+								{dayFor(group.representative)}{' · '}{group.representative.status === 'not_today'
 									? 'Deferred'
 									: 'Unfinished'}
 								{#if group.missCount >= 2}
-									· {group.missCount} unfinished days{/if}
+									· {group.missCount} unfinished days
+								{/if}
 							</p>
 						</div>
 						<div class="flex shrink-0 items-center gap-1">
@@ -190,9 +191,9 @@
 		</div>
 		<div class="mt-1 text-sm wrap-anywhere" role="status">
 			<span>{feedback}</span>
-			{#if lastSkipped}<button class="btn btn-ghost btn-sm" onclick={undoSkip}>
-					Undo skip
-				</button>{/if}
+			{#if lastSkipped}
+				<button class="btn btn-ghost btn-sm" onclick={undoSkip}>Undo skip</button>
+			{/if}
 		</div>
 	</section>
 {/if}
