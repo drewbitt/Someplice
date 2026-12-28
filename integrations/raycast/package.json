@@ -36,7 +36,22 @@
       "title": "Quick Add Intentions",
       "subtitle": "Someplice",
       "description": "Add one or more intentions using Intend shorthand (1) Task) or a goal picker.",
-      "mode": "view"
+      "mode": "view",
+      "arguments": [
+        {
+          "name": "text",
+          "placeholder": "1) Ship PR",
+          "type": "text",
+          "required": false
+        }
+      ]
+    },
+    {
+      "name": "complete-next",
+      "title": "Complete Next Intention",
+      "subtitle": "Someplice",
+      "description": "Immediately mark today's next pending intention done.",
+      "mode": "no-view"
     },
     {
       "name": "focus-timer",

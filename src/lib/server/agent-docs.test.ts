@@ -13,13 +13,19 @@ it('renders llms.txt and SKILL.md with normalized origin and accurate cache head
 	expect(llms).toContain('# Someplice');
 	expect(llms).toContain('https://someplice.example/api/v1/openapi.json');
 	expect(llms).toContain('https://someplice.example/SKILL.md');
-	expect(llms).toContain('`export:read`');
 	expect(llms).toContain('executor add openapi someplice');
+	expect(llms).not.toContain('DELETE /api/v1/goals/{id}');
 
 	const skill = renderSkillMd('https://someplice.example/');
 	expect(skill).toContain('name: someplice');
-	expect(skill).toContain('/api/v1/intentions/batch');
-	expect(skill).toContain('/api/v1/export');
+	expect(skill).toContain('`GET /api/v1/drafts` | `intentions:read`');
+	expect(skill).toContain('`POST /api/v1/drafts` | `intentions:write`');
+	expect(skill).toContain('`PUT /api/v1/drafts` | `intentions:write`');
+	expect(skill).toContain('`DELETE /api/v1/drafts` | `intentions:write`');
+	expect(skill).toContain('`GET /api/v1/settings` | `settings:read`');
+	expect(skill).toContain('`PATCH /api/v1/settings` | `settings:write`');
+	expect(skill).toContain('`POST /api/v1/intentions/batch` | `intentions:write`');
+	expect(skill).toContain('`GET /api/v1/export` | `export:read`');
 	expect(skill).toContain('DELETE /api/v1/goals/{id}');
 
 	vi.stubEnv('ORIGIN', '');
@@ -188,6 +194,7 @@ it('builds a tenant-scoped, secret-free user export snapshot', async () => {
 		expect(parsed.outcomeVerdicts).toHaveLength(1);
 		expect(parsed.priorities).toHaveLength(1);
 		expect(parsed.focusSessions).toHaveLength(1);
+		expect(parsed.intentionDrafts).toEqual([]);
 
 		const serialized = JSON.stringify(parsed);
 		expect(serialized).not.toContain('Bob Secret Goal');

@@ -1,6 +1,7 @@
-import { Action, ActionPanel, Color, Icon, List, Toast, showToast } from "@raycast/api";
+import { Action, ActionPanel, Icon, List, Toast, showToast } from "@raycast/api";
 import { usePromise } from "@raycast/utils";
-import { controlFocus, elapsedText, getBaseUrl, getFocus } from "./focus-helpers";
+import { controlFocus, getBaseUrl, getFocus } from "./api";
+import { ActiveTimerSection } from "./components/ActiveTimerSection";
 
 export default function FocusTimerCommand() {
   const { data, isLoading, error, revalidate } = usePromise(getFocus);
@@ -22,6 +23,17 @@ export default function FocusTimerCommand() {
 
   const active = data?.active ?? null;
   const prefs = data?.preferences;
+  const activeRemainingSeconds =
+    active && data
+      ? Math.max(
+          0,
+          active.plannedSeconds -
+            (active.elapsedSeconds +
+              (active.status === "running" && active.lastStartedAt !== null
+                ? Math.max(0, (data.now - active.lastStartedAt) / 1000)
+                : 0))
+        )
+      : 0;
 
   return (
     <List
@@ -37,43 +49,16 @@ export default function FocusTimerCommand() {
       )}
 
       {active && data && (
-        <List.Section title="Running / Paused">
-          <List.Item
-            icon={{ source: Icon.Clock, tintColor: active.status === "paused" ? Color.Yellow : Color.Blue }}
-            title={`${active.kind} · ${elapsedText(active, data.now)} left`}
-            subtitle={active.intentionText ?? "Unassigned"}
-            accessories={[{ tag: active.status }]}
-            actions={
-              <ActionPanel>
-                {active.kind === "hourglass" && (
-                  <Action
-                    title={active.status === "paused" ? "Resume" : "Pause"}
-                    onAction={() =>
-                      run(active.status === "paused" ? "Resumed" : "Paused", () =>
-                        controlFocus({ action: active.status === "paused" ? "resume" : "pause" })
-                      )
-                    }
-                  />
-                )}
-                {active.kind === "hourglass" && (
-                  <Action title="Add 5 Minutes" onAction={() => run("Added 5m", () => controlFocus({ action: "adjust", deltaMinutes: 5 }))} />
-                )}
-                {active.kind === "hourglass" && (
-                  <Action title="Remove 5 Minutes" onAction={() => run("Removed 5m", () => controlFocus({ action: "adjust", deltaMinutes: -5 }))} />
-                )}
-                {active.kind === "hourglass" && (
-                  <Action title="Save & Stop" onAction={() => run("Saved & stopped", () => controlFocus({ action: "stop" }))} />
-                )}
-                <Action
-                  title="Cancel Timer"
-                  style={Action.Style.Destructive}
-                  onAction={() => run("Cancelled", () => controlFocus({ action: "cancel" }))}
-                />
-                <Action.OpenInBrowser title="Open Focus View" url={`${baseUrl}/today?view=focus`} />
-              </ActionPanel>
-            }
-          />
-        </List.Section>
+        <ActiveTimerSection
+          sectionTitle="Running / Paused"
+          kind={active.kind}
+          status={active.status}
+          intentionText={active.intentionText}
+          remainingSeconds={activeRemainingSeconds}
+          endsAt={null}
+          baseUrl={baseUrl}
+          onAction={run}
+        />
       )}
 
       {!active && prefs && (
@@ -86,7 +71,11 @@ export default function FocusTimerCommand() {
               <ActionPanel>
                 <Action
                   title="Start Pomodoro"
-                  onAction={() => run("Pomodoro started", () => controlFocus({ action: "start", kind: "pomodoro", minutes: prefs.workMinutes }))}
+                  onAction={() =>
+                    run("Pomodoro started", () =>
+                      controlFocus({ action: "start", kind: "pomodoro", minutes: prefs.workMinutes })
+                    )
+                  }
                 />
               </ActionPanel>
             }
@@ -99,7 +88,11 @@ export default function FocusTimerCommand() {
               <ActionPanel>
                 <Action
                   title="Start Hourglass"
-                  onAction={() => run("Hourglass started", () => controlFocus({ action: "start", kind: "hourglass", minutes: prefs.hourglassMinutes }))}
+                  onAction={() =>
+                    run("Hourglass started", () =>
+                      controlFocus({ action: "start", kind: "hourglass", minutes: prefs.hourglassMinutes })
+                    )
+                  }
                 />
               </ActionPanel>
             }
@@ -111,7 +104,11 @@ export default function FocusTimerCommand() {
               <ActionPanel>
                 <Action
                   title="Start Short Break"
-                  onAction={() => run("Break started", () => controlFocus({ action: "start", kind: "break", minutes: prefs.shortBreakMinutes }))}
+                  onAction={() =>
+                    run("Break started", () =>
+                      controlFocus({ action: "start", kind: "break", minutes: prefs.shortBreakMinutes })
+                    )
+                  }
                 />
               </ActionPanel>
             }
@@ -123,7 +120,11 @@ export default function FocusTimerCommand() {
               <ActionPanel>
                 <Action
                   title="Start Long Break"
-                  onAction={() => run("Long break started", () => controlFocus({ action: "start", kind: "break", minutes: prefs.longBreakMinutes }))}
+                  onAction={() =>
+                    run("Long break started", () =>
+                      controlFocus({ action: "start", kind: "break", minutes: prefs.longBreakMinutes })
+                    )
+                  }
                 />
               </ActionPanel>
             }
@@ -145,7 +146,12 @@ export default function FocusTimerCommand() {
                     title={`Start Pomodoro (${prefs.workMinutes}m)`}
                     onAction={() =>
                       run("Pomodoro started", () =>
-                        controlFocus({ action: "start", kind: "pomodoro", minutes: prefs.workMinutes, intentionId: item.id })
+                        controlFocus({
+                          action: "start",
+                          kind: "pomodoro",
+                          minutes: prefs.workMinutes,
+                          intentionId: item.id,
+                        })
                       )
                     }
                   />
@@ -153,7 +159,12 @@ export default function FocusTimerCommand() {
                     title={`Start Hourglass (${prefs.hourglassMinutes}m)`}
                     onAction={() =>
                       run("Hourglass started", () =>
-                        controlFocus({ action: "start", kind: "hourglass", minutes: prefs.hourglassMinutes, intentionId: item.id })
+                        controlFocus({
+                          action: "start",
+                          kind: "hourglass",
+                          minutes: prefs.hourglassMinutes,
+                          intentionId: item.id,
+                        })
                       )
                     }
                   />

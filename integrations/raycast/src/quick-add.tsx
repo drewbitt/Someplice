@@ -1,12 +1,13 @@
-import { Action, ActionPanel, Form, Toast, popToRoot, showToast } from "@raycast/api";
+import { Action, ActionPanel, Form, type LaunchProps, Toast, popToRoot, showToast } from "@raycast/api";
 import { usePromise } from "@raycast/utils";
 import { useState } from "react";
-import { batchCreateIntentions, createIntention, listGoals } from "./api";
+import { appendDrafts, batchCreateIntentions, createIntention, listGoals } from "./api";
 
-export default function QuickAddCommand() {
+export default function QuickAddCommand(props: LaunchProps<{ arguments: { text?: string } }>) {
   const { data, isLoading } = usePromise(() => listGoals(true));
   const [goalId, setGoalId] = useState<string>("");
-  const [text, setText] = useState("");
+  const [text, setText] = useState(props.arguments?.text ?? "");
+  const [saveAsDraft, setSaveAsDraft] = useState(false);
 
   async function handleSubmit() {
     const trimmed = text.trim();
@@ -15,7 +16,22 @@ export default function QuickAddCommand() {
       return;
     }
     try {
-      if (goalId) {
+      if (saveAsDraft) {
+        const selectedGoal = goalId ? (data?.goals ?? []).find((g) => String(g.id) === goalId) : undefined;
+        const addition = selectedGoal
+          ? trimmed
+              .split(/\r?\n/)
+              .map((line) => line.trim())
+              .filter(Boolean)
+              .map((line) => `${selectedGoal.orderNumber}) ${line}`)
+              .join("\n")
+          : trimmed;
+        const res = await appendDrafts(addition);
+        await showToast({
+          style: Toast.Style.Success,
+          title: `Saved tomorrow draft (${res.drafts.length} total)`,
+        });
+      } else if (goalId) {
         await createIntention({ goalId: Number(goalId), text: trimmed });
         await showToast({ style: Toast.Style.Success, title: "Intention added" });
       } else {
@@ -30,7 +46,7 @@ export default function QuickAddCommand() {
     } catch (error) {
       await showToast({
         style: Toast.Style.Failure,
-        title: "Could not add intention",
+        title: saveAsDraft ? "Could not save draft" : "Could not add intention",
         message: error instanceof Error ? error.message : String(error),
       });
     }
@@ -41,7 +57,10 @@ export default function QuickAddCommand() {
       isLoading={isLoading}
       actions={
         <ActionPanel>
-          <Action.SubmitForm title="Add to Today" onSubmit={handleSubmit} />
+          <Action.SubmitForm
+            title={saveAsDraft ? "Save to Tomorrow's Draft" : "Add to Today"}
+            onSubmit={handleSubmit}
+          />
         </ActionPanel>
       }
     >
@@ -58,10 +77,22 @@ export default function QuickAddCommand() {
       <Form.TextArea
         id="text"
         title="Intention(s)"
-        placeholder={goalId ? "Write a clear action for today" : "1) Ship Milestone 0.8\n2a) Run 5k"}
+        placeholder={
+          goalId
+            ? saveAsDraft
+              ? "Write a draft action for tomorrow"
+              : "Write a clear action for today"
+            : "1) Ship release\n2a) Run 5k"
+        }
         value={text}
         onChange={setText}
         enableMarkdown={false}
+      />
+      <Form.Checkbox
+        id="saveAsDraft"
+        label="Save as draft for tomorrow"
+        value={saveAsDraft}
+        onChange={setSaveAsDraft}
       />
     </Form>
   );

@@ -1,57 +1,53 @@
 import { randomUUID } from 'node:crypto';
 import { createRouterClient, ORPCError } from '@orpc/server';
+import { JSON_SCHEMA_REGISTRY } from '@orpc/zod/zod4';
 import { sql } from 'kysely';
 import { z } from 'zod';
 import { getDb } from '#lib/db/db.js';
 import {
 	configuredZoneNow,
 	getConfiguredDayKey,
+	isValidTimeZone,
 	MAX_DAY_START_HOUR,
-	resolveDaySettings
+	setUserSetting
 } from '#lib/db/queries.js';
 import { elapsedSeconds, FOCUS_DEFAULTS, FOCUS_KINDS, MAX_FOCUS_MINUTES } from '#lib/focus.js';
-import { dateKeyInZone } from '#lib/utils/index.js';
-import { authed, scoped } from '../base.js';
+import { v1Authed, scoped } from '../base.js';
 import type { Context } from '../context.js';
 import { INTENTION_STATUSES, VERDICTS } from '../enums.js';
 import type { JourneyWindow } from '#lib/components/journey/windows.js';
+import { buildUserExport, UserExportSchema } from '#lib/server/export.js';
+import { formatDraftsAsText } from '#lib/utils/intentions-parser.js';
+import { groupNotDones, intentionMatchKey } from '#lib/utils/notDones.js';
+import { drafts, DraftRowSchema, PUBLIC_DRAFT_COLUMNS } from './drafts.js';
+import { focus, loadTimerPreferences, TimerPreferences } from './focus.js';
 import { goals } from './goals.js';
 import { intentions, IntentionsSchema } from './intentions.js';
 import { journey } from './journey.js';
 import { outcomes } from './outcomes.js';
 import { priorities, PrioritySchema } from './priorities.js';
-import { focus, loadTimerPreferences, TimerPreferences } from './focus.js';
-import { buildUserExport, UserExportSchema } from '#lib/server/export.js';
-import { parseIntentionDraft } from '#lib/utils/intentions-parser.js';
-import { groupNotDones, intentionMatchKey } from '#lib/utils/notDones.js';
+import {
+	AppendDraftsInputSchema,
+	BatchCreateIntentionsInputSchema,
+	formatFocusState,
+	getDaySettingsSummary,
+	parseShorthandItems,
+	PersistedId,
+	PUBLIC_GOAL_COLUMNS,
+	PUBLIC_INTENTION_COLUMNS,
+	PUBLIC_PRIORITY_COLUMNS,
+	ReplaceDraftsInputSchema,
+	resolveGoalIds,
+	SubIntentionQualifierSchema,
+	withId
+} from './v1-helpers.js';
 
-const internalRouter = { goals, intentions, priorities, focus, outcomes, journey };
+export { DraftRowSchema, UserExportSchema };
+
+const internalRouter = { goals, drafts, intentions, priorities, focus, outcomes, journey };
 const internal = (context: Context) => createRouterClient(internalRouter, { context });
 
-const PUBLIC_INTENTION_COLUMNS = [
-	'id',
-	'goalId',
-	'orderNumber',
-	'status',
-	'text',
-	'subIntentionQualifier',
-	'date'
-] as const;
-
-const PUBLIC_PRIORITY_COLUMNS = [
-	'id',
-	'goalId',
-	'text',
-	'description',
-	'checkInDate',
-	'createdAt',
-	'completedAt',
-	'reflection'
-] as const;
-
-const PersistedId = z.number().int().positive();
-
-const PublicGoalSchema = z.object({
+export const PublicGoalSchema = z.object({
 	id: PersistedId,
 	active: z.number().int(),
 	orderNumber: z.number().int(),
@@ -60,15 +56,57 @@ const PublicGoalSchema = z.object({
 	color: z.string()
 });
 
-const PublicIntentionSchema = IntentionsSchema.extend({
+JSON_SCHEMA_REGISTRY.add(PublicGoalSchema, {
+	examples: [
+		{
+			id: 1,
+			active: 1,
+			orderNumber: 1,
+			title: 'Ship v1',
+			description: 'API + UI',
+			color: '#2563eb'
+		}
+	]
+});
+
+export const PublicIntentionSchema = IntentionsSchema.extend({
 	id: PersistedId,
 	date: z.string(),
 	day: z.string()
 });
 
-const PublicPrioritySchema = PrioritySchema.extend({
+JSON_SCHEMA_REGISTRY.add(PublicIntentionSchema, {
+	examples: [
+		{
+			id: 42,
+			goalId: 1,
+			orderNumber: 1,
+			status: 'pending',
+			text: 'Review PR',
+			subIntentionQualifier: 'a',
+			day: '2026-12-27',
+			date: '2026-12-27T09:00:00.000Z'
+		}
+	]
+});
+
+export const PublicPrioritySchema = PrioritySchema.extend({
 	id: PersistedId,
 	checkInDate: z.string().nullable()
+});
+
+JSON_SCHEMA_REGISTRY.add(DraftRowSchema, {
+	examples: [
+		{
+			id: 7,
+			goalId: 1,
+			orderNumber: 1,
+			text: 'Prep demo',
+			subIntentionQualifier: null,
+			createdAt: '2026-12-27T21:00:00.000Z',
+			updatedAt: '2026-12-27T21:00:00.000Z'
+		}
+	]
 });
 
 const GoalWithPrioritySchema = PublicGoalSchema.extend({
@@ -112,6 +150,20 @@ const PublicJourneyWindowSchema = z.object({
 	focusByDate: z.record(z.string(), z.array(PublicJourneyFocusSessionSchema))
 });
 
+function toPublicIntention<
+	T extends {
+		id: number | null;
+		goalId: number;
+		orderNumber: number;
+		status: (typeof INTENTION_STATUSES)[number];
+		text: string;
+		subIntentionQualifier: string | null;
+		date: string;
+	}
+>(row: T) {
+	return { ...withId(row), day: row.date.slice(0, 10) };
+}
+
 function toPublicJourneyWindow(window: JourneyWindow) {
 	return {
 		intentionsByDate: Object.fromEntries(
@@ -145,23 +197,9 @@ function toPublicJourneyWindow(window: JourneyWindow) {
 			verdict: v.verdict,
 			note: v.note
 		})),
-		completedPriorities: window.completedPriorities.map((p) => ({ ...p, id: p.id! })),
+		completedPriorities: window.completedPriorities.map(withId),
 		focusByDate: window.focusByDate
 	};
-}
-
-function toPublicIntention<
-	T extends {
-		id: number | null;
-		goalId: number;
-		orderNumber: number;
-		status: (typeof INTENTION_STATUSES)[number];
-		text: string;
-		subIntentionQualifier: string | null;
-		date: string;
-	}
->(row: T) {
-	return { ...row, id: row.id!, day: row.date.slice(0, 10) };
 }
 
 const FocusSessionOutputSchema = z.object({
@@ -179,7 +217,7 @@ const FocusSessionOutputSchema = z.object({
 	revision: z.number().int()
 });
 
-const FocusStateOutputSchema = z.object({
+export const FocusStateOutputSchema = z.object({
 	now: z.number().int(),
 	day: z.string(),
 	active: FocusSessionOutputSchema.nullable(),
@@ -215,14 +253,17 @@ const FocusStateOutputSchema = z.object({
 	preferences: TimerPreferences
 });
 
-export const MeOutputSchema = z.object({
+const SettingsOutputSchema = z.object({
+	timeZone: z.string(),
+	dayStartHour: z.number().int().min(0).max(MAX_DAY_START_HOUR),
+	day: z.string()
+});
+
+export const MeOutputSchema = SettingsOutputSchema.extend({
 	id: z.string(),
 	username: z.string(),
 	displayName: z.string().nullable(),
 	role: z.enum(['admin', 'user']),
-	timeZone: z.string(),
-	dayStartHour: z.number().int().min(0).max(MAX_DAY_START_HOUR),
-	day: z.string(),
 	scopes: z.array(z.string())
 });
 
@@ -294,6 +335,37 @@ export const TodayOutputSchema = z.object({
 		.describe('Unfinished or deferred intentions from the prior 3 days not yet added today.')
 });
 
+JSON_SCHEMA_REGISTRY.add(TodayOutputSchema, {
+	examples: [
+		{
+			day: '2026-12-27',
+			goals: [{ id: 1, title: 'Ship v1', color: '#2563eb', orderNumber: 1 }],
+			intentions: [
+				{
+					id: 42,
+					goalId: 1,
+					text: 'Review PR',
+					status: 'pending',
+					orderNumber: 1,
+					subIntentionQualifier: null
+				}
+			],
+			nextAction: {
+				id: 42,
+				goalId: 1,
+				text: 'Review PR',
+				status: 'pending',
+				orderNumber: 1,
+				subIntentionQualifier: null
+			},
+			timer: null,
+			hasOutstandingReview: false,
+			outstandingReviewDate: null,
+			notDones: []
+		}
+	]
+});
+
 export type TodaySnapshot = z.output<typeof TodayOutputSchema>;
 
 export function formatTodayPlainText(data: TodaySnapshot): string {
@@ -349,9 +421,14 @@ export function formatTodayPlainText(data: TodaySnapshot): string {
 	return `${lines.join('\n')}\n`;
 }
 
+const DraftsOutputSchema = z.object({ drafts: z.array(DraftRowSchema), text: z.string() });
+const DayParamSchema = z.object({ date: z.iso.date() });
+const IdParamSchema = z.object({ id: z.coerce.number().int().positive() });
+
 export const v1 = {
-	me: authed
+	me: v1Authed
 		.route({
+			operationId: 'getMe',
 			method: 'GET',
 			path: '/me',
 			summary: 'Get authenticated user profile, timezone, and token scopes',
@@ -360,22 +437,20 @@ export const v1 = {
 		})
 		.output(MeOutputSchema)
 		.handler(async ({ context }) => {
-			const { timeZone, dayStartHour } = await resolveDaySettings(getDb(), context.user.id);
-			const day = dateKeyInZone(timeZone, new Date(), dayStartHour);
+			const daySettings = await getDaySettingsSummary(getDb(), context.user.id);
 			return {
 				id: context.user.id,
 				username: context.user.username,
 				displayName: context.user.displayName,
 				role: context.user.role,
-				timeZone,
-				dayStartHour,
-				day,
+				...daySettings,
 				scopes: context.scopes ? [...context.scopes] : []
 			};
 		}),
 
 	today: scoped('today:read')
 		.route({
+			operationId: 'getToday',
 			method: 'GET',
 			path: '/today',
 			summary:
@@ -481,12 +556,14 @@ export const v1 = {
 												).toISOString()
 								}
 							: null;
-					const goals = goalRows.map((g) => ({ ...g, id: g.id! }));
+					const goalList = goalRows.map(withId);
 					const activeGoalOrder = new Map(
-						goals.filter((g) => g.orderNumber > 0).map((g) => [g.id, g.orderNumber])
+						goalList.filter((g) => g.orderNumber > 0).map((g) => [g.id, g.orderNumber])
 					);
-					const intentions = intentionRows.map((i) => ({ ...i, id: i.id! }));
-					const plannedKeys = new Set(intentions.map((i) => intentionMatchKey(i.goalId, i.text)));
+					const intentionList = intentionRows.map(withId);
+					const plannedKeys = new Set(
+						intentionList.map((i) => intentionMatchKey(i.goalId, i.text))
+					);
 					const notDones = groupNotDones(recentRows)
 						.filter(
 							(group) =>
@@ -510,12 +587,11 @@ export const v1 = {
 							subIntentionQualifier: group.representative.subIntentionQualifier,
 							missCount: group.missCount
 						}));
-					const nextAction = intentions.find((i) => i.status === 'pending') ?? null;
 					return {
 						day,
-						goals,
-						intentions,
-						nextAction,
+						goals: goalList,
+						intentions: intentionList,
+						nextAction: intentionList.find((i) => i.status === 'pending') ?? null,
 						timer,
 						hasOutstandingReview,
 						outstandingReviewDate,
@@ -526,6 +602,7 @@ export const v1 = {
 
 	listGoals: scoped('goals:read')
 		.route({
+			operationId: 'listGoals',
 			method: 'GET',
 			path: '/goals',
 			summary: 'List goals with their active priority',
@@ -540,11 +617,10 @@ export const v1 = {
 				client.goals.list(active),
 				client.priorities.list({ activeOnly: true })
 			]);
-			const priorityByGoalId = new Map(priorityRows.map((p) => [p.goalId, { ...p, id: p.id! }]));
+			const priorityByGoalId = new Map(priorityRows.map((p) => [p.goalId, withId(p)]));
 			return {
 				goals: goalRows.map((goal) => ({
-					...goal,
-					id: goal.id!,
+					...withId(goal),
 					priority: priorityByGoalId.get(goal.id!) ?? null
 				}))
 			};
@@ -552,6 +628,7 @@ export const v1 = {
 
 	createGoal: scoped('goals:write')
 		.route({
+			operationId: 'createGoal',
 			method: 'POST',
 			path: '/goals',
 			summary: 'Create a new active goal',
@@ -575,32 +652,30 @@ export const v1 = {
 			});
 			const goal = await getDb()
 				.selectFrom('goals')
-				.select(['id', 'active', 'orderNumber', 'title', 'description', 'color'])
+				.select(PUBLIC_GOAL_COLUMNS)
 				.where('id', '=', created.id!)
 				.where('userId', '=', context.user.id)
 				.executeTakeFirstOrThrow();
-			return { goal: { ...goal, id: goal.id! } };
+			return { goal: withId(goal) };
 		}),
 
 	patchGoal: scoped('goals:write')
 		.route({
+			operationId: 'updateGoal',
 			method: 'PATCH',
 			path: '/goals/{id}',
 			summary: 'Update a goal title, description, or color',
 			tags: ['Goals']
 		})
 		.input(
-			z
-				.object({
-					id: z.coerce.number().int().positive(),
-					title: z.string().trim().min(1).max(120).optional(),
-					description: z.string().trim().max(500).nullable().optional(),
-					color: z.string().trim().min(1).max(32).optional()
-				})
-				.refine(
-					(v) => v.title !== undefined || v.description !== undefined || v.color !== undefined,
-					{ message: 'Provide at least one field to update.' }
-				)
+			IdParamSchema.extend({
+				title: z.string().trim().min(1).max(120).optional(),
+				description: z.string().trim().max(500).nullable().optional(),
+				color: z.string().trim().min(1).max(32).optional()
+			}).refine(
+				(v) => v.title !== undefined || v.description !== undefined || v.color !== undefined,
+				{ message: 'Provide at least one field to update.' }
+			)
 		)
 		.output(z.object({ goal: PublicGoalSchema }))
 		.handler(async ({ context, input }) => {
@@ -614,17 +689,196 @@ export const v1 = {
 				.set(updates)
 				.where('id', '=', input.id)
 				.where('userId', '=', context.user.id)
-				.returning(['id', 'active', 'orderNumber', 'title', 'description', 'color'])
+				.returning(PUBLIC_GOAL_COLUMNS)
 				.executeTakeFirst();
 
 			if (!updated) {
 				throw new ORPCError('NOT_FOUND', { message: 'Goal not found.' });
 			}
-			return { goal: { ...updated, id: updated.id! } };
+			return { goal: withId(updated) };
+		}),
+
+	archiveGoal: scoped('goals:write')
+		.route({
+			operationId: 'archiveGoal',
+			method: 'POST',
+			path: '/goals/{id}/archive',
+			summary: 'Archive an active goal while preserving its history',
+			description: 'Compacts remaining active goal slot numbers (1–9) and records an end log.',
+			tags: ['Goals']
+		})
+		.input(IdParamSchema)
+		.output(z.object({ goal: PublicGoalSchema }))
+		.handler(async ({ context, input }) => {
+			await internal(context).goals.archive(input.id);
+			const goal = await getDb()
+				.selectFrom('goals')
+				.select(PUBLIC_GOAL_COLUMNS)
+				.where('id', '=', input.id)
+				.where('userId', '=', context.user.id)
+				.executeTakeFirstOrThrow();
+			return { goal: withId(goal) };
+		}),
+
+	restoreGoal: scoped('goals:write')
+		.route({
+			operationId: 'restoreGoal',
+			method: 'POST',
+			path: '/goals/{id}/restore',
+			summary: 'Restore an archived goal to the next open active slot',
+			description: 'Fails with 400 if 9 active goals already exist or the goal is already active.',
+			tags: ['Goals']
+		})
+		.input(IdParamSchema)
+		.output(z.object({ goal: PublicGoalSchema }))
+		.handler(async ({ context, input }) => {
+			await internal(context).goals.restore(input.id);
+			const goal = await getDb()
+				.selectFrom('goals')
+				.select(PUBLIC_GOAL_COLUMNS)
+				.where('id', '=', input.id)
+				.where('userId', '=', context.user.id)
+				.executeTakeFirstOrThrow();
+			return { goal: withId(goal) };
+		}),
+
+	deleteGoal: scoped('goals:write')
+		.route({
+			operationId: 'deleteGoal',
+			method: 'DELETE',
+			path: '/goals/{id}',
+			summary: 'Permanently delete a goal and cascade-delete its history',
+			description: 'Irreversible. Prefer POST /goals/{id}/archive to retire a goal safely.',
+			tags: ['Goals'],
+			successStatus: 204
+		})
+		.input(IdParamSchema)
+		.handler(async ({ context, input }) => {
+			await internal(context).goals.delete(input.id);
+		}),
+
+	reorderGoals: scoped('goals:write')
+		.route({
+			operationId: 'reorderGoals',
+			method: 'POST',
+			path: '/goals/reorder',
+			summary: 'Reorder all active goals',
+			description: 'Must include every active goal ID exactly once in the desired slot order.',
+			tags: ['Goals']
+		})
+		.input(
+			z.object({
+				goalIds: z
+					.array(PersistedId)
+					.min(1)
+					.max(9)
+					.describe('Complete ordered list of active goal IDs.')
+			})
+		)
+		.output(z.object({ goals: z.array(PublicGoalSchema) }))
+		.handler(async ({ context, input }) => ({
+			goals: (await internal(context).goals.reorder(input.goalIds)).map(withId)
+		})),
+
+	upsertGoalPriority: scoped('goals:write')
+		.route({
+			operationId: 'upsertGoalPriority',
+			method: 'PUT',
+			path: '/goals/{id}/priority',
+			summary: 'Set or update the active top priority for a goal',
+			tags: ['Goals']
+		})
+		.input(
+			IdParamSchema.extend({
+				text: z.string().trim().min(1).max(200),
+				description: z.string().trim().max(1000).nullable().optional(),
+				checkInDate: z.iso.date().nullable().optional()
+			})
+		)
+		.output(z.object({ priority: PublicPrioritySchema }))
+		.handler(async ({ context, input }) => {
+			const saved = await internal(context).priorities.upsert({
+				goalId: input.id,
+				text: input.text,
+				description: input.description,
+				checkInDate: input.checkInDate
+			});
+			const row = await getDb()
+				.selectFrom('priorities')
+				.select(PUBLIC_PRIORITY_COLUMNS)
+				.where('id', '=', saved.id!)
+				.executeTakeFirstOrThrow();
+			return { priority: withId(row) };
+		}),
+
+	completeGoalPriority: scoped('goals:write')
+		.route({
+			operationId: 'completeGoalPriority',
+			method: 'POST',
+			path: '/goals/{id}/priority/complete',
+			summary: 'Complete the active top priority for a goal with an optional reflection',
+			tags: ['Goals']
+		})
+		.input(
+			IdParamSchema.extend({
+				reflection: z.string().trim().max(1000).nullable().optional()
+			})
+		)
+		.output(z.object({ priority: PublicPrioritySchema }))
+		.handler(async ({ context, input }) => {
+			const db = getDb();
+			const completedAt = (await configuredZoneNow(db, context.user.id)).toISOString();
+			const updated = await db
+				.updateTable('priorities')
+				.set({
+					completedAt,
+					reflection: input.reflection?.trim() || null
+				})
+				.where('goalId', '=', input.id)
+				.where('completedAt', 'is', null)
+				.where((eb) =>
+					eb.exists(
+						eb
+							.selectFrom('goals')
+							.select('id')
+							.whereRef('goals.id', '=', 'priorities.goalId')
+							.where('goals.userId', '=', context.user.id)
+					)
+				)
+				.returning(PUBLIC_PRIORITY_COLUMNS)
+				.executeTakeFirst();
+			if (!updated) {
+				throw new ORPCError('NOT_FOUND', { message: 'Active priority not found for goal.' });
+			}
+			return { priority: withId(updated) };
+		}),
+
+	clearGoalPriority: scoped('goals:write')
+		.route({
+			operationId: 'clearGoalPriority',
+			method: 'DELETE',
+			path: '/goals/{id}/priority',
+			summary: 'Clear the active top priority for a goal without completing it',
+			tags: ['Goals'],
+			successStatus: 204
+		})
+		.input(IdParamSchema)
+		.handler(async ({ context, input }) => {
+			const goal = await getDb()
+				.selectFrom('goals')
+				.select('id')
+				.where('id', '=', input.id)
+				.where('userId', '=', context.user.id)
+				.executeTakeFirst();
+			if (!goal) {
+				throw new ORPCError('NOT_FOUND', { message: 'Goal not found.' });
+			}
+			await internal(context).priorities.clear({ goalId: input.id });
 		}),
 
 	listIntentions: scoped('intentions:read')
 		.route({
+			operationId: 'listIntentions',
 			method: 'GET',
 			path: '/intentions',
 			summary: 'List intentions for a day (defaults to today in user timezone)',
@@ -648,6 +902,7 @@ export const v1 = {
 
 	createIntention: scoped('intentions:write')
 		.route({
+			operationId: 'createIntention',
 			method: 'POST',
 			path: '/intentions',
 			summary: "Add an intention to today's list",
@@ -657,16 +912,10 @@ export const v1 = {
 		.input(
 			z
 				.object({
-					goalId: z.number().int().positive().optional(),
+					goalId: PersistedId.optional(),
 					goalOrderNumber: z.number().int().min(1).max(9).optional(),
 					text: z.string().trim().min(1).max(1000),
-					subIntentionQualifier: z
-						.string()
-						.regex(/^[a-z]{0,3}$/)
-						.nullable()
-						.optional()
-						.default(null)
-						.transform((v) => v || null)
+					subIntentionQualifier: SubIntentionQualifierSchema
 				})
 				.refine((v) => v.goalId !== undefined || v.goalOrderNumber !== undefined, {
 					message: 'Provide either goalId or goalOrderNumber.'
@@ -678,34 +927,10 @@ export const v1 = {
 			const created = await getDb()
 				.transaction()
 				.execute(async (trx) => {
-					const now = await configuredZoneNow(trx, userId);
-					let goalId = input.goalId;
-					if (goalId !== undefined) {
-						const owned = await trx
-							.selectFrom('goals')
-							.select('id')
-							.where('userId', '=', userId)
-							.where('id', '=', goalId)
-							.executeTakeFirst();
-						if (!owned) {
-							throw new ORPCError('NOT_FOUND', { message: 'Goal not found.' });
-						}
-					} else {
-						const matched = await trx
-							.selectFrom('goals')
-							.select('id')
-							.where('userId', '=', userId)
-							.where('active', '=', 1)
-							.where('orderNumber', '=', input.goalOrderNumber!)
-							.executeTakeFirst();
-						if (!matched?.id) {
-							throw new ORPCError('NOT_FOUND', {
-								message: `No active goal found at orderNumber ${input.goalOrderNumber}.`
-							});
-						}
-						goalId = matched.id;
-					}
-
+					const [now, [resolved]] = await Promise.all([
+						configuredZoneNow(trx, userId),
+						resolveGoalIds(trx, userId, [input])
+					]);
 					const day = now.toISOString().slice(0, 10);
 					const maxRow = await trx
 						.selectFrom('intentions')
@@ -713,17 +938,15 @@ export const v1 = {
 						.where('userId', '=', userId)
 						.where('day', '=', day)
 						.executeTakeFirst();
-					const nextOrder = (maxRow?.maxOrder ?? 0) + 1;
-
 					return await trx
 						.insertInto('intentions')
 						.values({
 							userId,
-							goalId,
-							orderNumber: nextOrder,
+							goalId: resolved.goalId,
+							orderNumber: (maxRow?.maxOrder ?? 0) + 1,
 							status: 'pending',
-							text: input.text,
-							subIntentionQualifier: input.subIntentionQualifier,
+							text: resolved.text,
+							subIntentionQualifier: resolved.subIntentionQualifier,
 							date: now.toISOString(),
 							day
 						})
@@ -733,23 +956,85 @@ export const v1 = {
 			return { intention: toPublicIntention(created) };
 		}),
 
+	batchCreateIntentions: scoped('intentions:write')
+		.route({
+			operationId: 'batchCreateIntentions',
+			method: 'POST',
+			path: '/intentions/batch',
+			summary: "Add multiple intentions to today's list atomically",
+			description:
+				'Accepts either multi-line Intend shorthand (`{ text: "1) Ship PR\\n2a) Run 5k" }`) or structured `{ items: [...] }`.',
+			tags: ['Intentions'],
+			successStatus: 201
+		})
+		.input(BatchCreateIntentionsInputSchema)
+		.output(z.object({ day: z.string(), intentions: z.array(PublicIntentionSchema) }))
+		.handler(async ({ context, input }) => {
+			const userId = context.user.id;
+			return await getDb()
+				.transaction()
+				.execute(async (trx) => {
+					const now = await configuredZoneNow(trx, userId);
+					const nowIso = now.toISOString();
+					const day = nowIso.slice(0, 10);
+					const [maxRow, userGoals] = await Promise.all([
+						trx
+							.selectFrom('intentions')
+							.select(sql<number>`COALESCE(MAX("orderNumber"), 0)`.as('maxOrder'))
+							.where('userId', '=', userId)
+							.where('day', '=', day)
+							.executeTakeFirst(),
+						trx
+							.selectFrom('goals')
+							.select(PUBLIC_GOAL_COLUMNS)
+							.where('userId', '=', userId)
+							.orderBy('orderNumber', 'asc')
+							.execute()
+					]);
+					const activeGoals = userGoals.filter((g) => g.active === 1);
+					const rowsToInsert =
+						'text' in input
+							? parseShorthandItems(input.text, activeGoals, {
+									allowEmpty: false,
+									label: 'intention'
+								})
+							: await resolveGoalIds(trx, userId, input.items, userGoals);
+					const maxOrder = maxRow?.maxOrder ?? 0;
+					const inserted = await trx
+						.insertInto('intentions')
+						.values(
+							rowsToInsert.map((row, idx) => ({
+								userId,
+								goalId: row.goalId,
+								orderNumber: maxOrder + idx + 1,
+								status: 'pending' as const,
+								text: row.text,
+								subIntentionQualifier: row.subIntentionQualifier,
+								date: nowIso,
+								day
+							}))
+						)
+						.returning(PUBLIC_INTENTION_COLUMNS)
+						.execute();
+					return { day, intentions: inserted.map(toPublicIntention) };
+				});
+		}),
+
 	patchIntention: scoped('intentions:write')
 		.route({
+			operationId: 'updateIntention',
 			method: 'PATCH',
 			path: '/intentions/{id}',
 			summary: 'Update an intention status or text',
 			tags: ['Intentions']
 		})
 		.input(
-			z
-				.object({
-					id: z.coerce.number().int().positive(),
-					status: z.enum(INTENTION_STATUSES).optional(),
-					text: z.string().trim().min(1).max(1000).optional()
-				})
-				.refine((v) => v.status !== undefined || v.text !== undefined, {
-					message: 'Provide at least one field to update.'
-				})
+			IdParamSchema.extend({
+				status: z.enum(INTENTION_STATUSES).optional(),
+				text: z.string().trim().min(1).max(1000).optional()
+			}).refine((v) => v.status !== undefined || v.text !== undefined, {
+				message: 'Provide at least one field to update.'
+			})
 		)
 		.output(z.object({ intention: PublicIntentionSchema }))
 		.handler(async ({ context, input }) => {
@@ -771,38 +1056,252 @@ export const v1 = {
 			return { intention: toPublicIntention(updated) };
 		}),
 
+	appendIntention: scoped('intentions:write')
+		.route({
+			operationId: 'appendIntention',
+			method: 'POST',
+			path: '/intentions/{id}/append',
+			summary: 'Append text to an existing intention',
+			tags: ['Intentions']
+		})
+		.input(
+			IdParamSchema.extend({
+				text: z.string().trim().min(1).max(1000)
+			})
+		)
+		.output(z.object({ intention: PublicIntentionSchema }))
+		.handler(async ({ context, input }) => {
+			await internal(context).intentions.appendText({ id: input.id, text: input.text });
+			const updated = await getDb()
+				.selectFrom('intentions')
+				.select(PUBLIC_INTENTION_COLUMNS)
+				.where('id', '=', input.id)
+				.where('userId', '=', context.user.id)
+				.executeTakeFirstOrThrow();
+			return { intention: toPublicIntention(updated) };
+		}),
+
+	reorderIntentions: scoped('intentions:write')
+		.route({
+			operationId: 'reorderIntentions',
+			method: 'POST',
+			path: '/intentions/reorder',
+			summary: 'Reorder all intentions for a single day',
+			description: 'Must include every intention ID for that calendar day exactly once.',
+			tags: ['Intentions']
+		})
+		.input(
+			z.object({
+				intentionIds: z
+					.array(PersistedId)
+					.min(1)
+					.describe('Complete ordered list of intention IDs for one day.')
+			})
+		)
+		.output(z.object({ intentions: z.array(PublicIntentionSchema) }))
+		.handler(async ({ context, input }) => {
+			const rows = await internal(context).intentions.reorder(
+				input.intentionIds.map((id, i) => ({ id, orderNumber: i + 1 }))
+			);
+			return { intentions: rows.map(toPublicIntention) };
+		}),
+
 	deleteIntention: scoped('intentions:write')
 		.route({
+			operationId: 'deleteIntention',
 			method: 'DELETE',
 			path: '/intentions/{id}',
 			summary: 'Delete an intention by ID',
 			tags: ['Intentions'],
 			successStatus: 204
 		})
-		.input(z.object({ id: z.coerce.number().int().positive() }))
+		.input(IdParamSchema)
 		.handler(async ({ context, input }) => {
 			await internal(context).intentions.delete(input.id);
 		}),
 
+	listDrafts: scoped('intentions:read')
+		.route({
+			operationId: 'listDrafts',
+			method: 'GET',
+			path: '/drafts',
+			summary: "Get saved draft intentions for the next day's list",
+			description:
+				'Drafts have no date and act as a one-day buffer that prefills the Today intentions box when the day starts empty.',
+			tags: ['Drafts']
+		})
+		.output(DraftsOutputSchema)
+		.handler(async ({ context }) => {
+			const userId = context.user.id;
+			return await getDb()
+				.transaction()
+				.setAccessMode('read only')
+				.execute(async (trx) => {
+					const [draftRows, goalRows] = await Promise.all([
+						trx
+							.selectFrom('intention_drafts')
+							.select(PUBLIC_DRAFT_COLUMNS)
+							.where('userId', '=', userId)
+							.orderBy('orderNumber', 'asc')
+							.execute(),
+						trx
+							.selectFrom('goals')
+							.select(PUBLIC_GOAL_COLUMNS)
+							.where('userId', '=', userId)
+							.where('active', '=', 1)
+							.orderBy('orderNumber', 'asc')
+							.execute()
+					]);
+					const normalizedDrafts = draftRows.map(withId);
+					return {
+						drafts: normalizedDrafts,
+						text: formatDraftsAsText(normalizedDrafts, goalRows)
+					};
+				});
+		}),
+
+	appendDrafts: scoped('intentions:write')
+		.route({
+			operationId: 'appendDrafts',
+			method: 'POST',
+			path: '/drafts',
+			summary: "Append draft intentions for the next day's list without dropping existing drafts",
+			description:
+				'Accepts `{ text }` shorthand or structured `{ items }`. Safe when existing drafts reference archived goals.',
+			tags: ['Drafts'],
+			successStatus: 201
+		})
+		.input(AppendDraftsInputSchema)
+		.output(DraftsOutputSchema)
+		.handler(async ({ context, input }) => {
+			const userId = context.user.id;
+			return await getDb()
+				.transaction()
+				.execute(async (trx) => {
+					const [maxRow, userGoals] = await Promise.all([
+						trx
+							.selectFrom('intention_drafts')
+							.select(sql<number>`COALESCE(MAX("orderNumber"), 0)`.as('maxOrder'))
+							.where('userId', '=', userId)
+							.executeTakeFirst(),
+						trx
+							.selectFrom('goals')
+							.select(PUBLIC_GOAL_COLUMNS)
+							.where('userId', '=', userId)
+							.orderBy('orderNumber', 'asc')
+							.execute()
+					]);
+					const activeGoals = userGoals.filter((g) => g.active === 1);
+					const rowsToInsert =
+						'text' in input
+							? parseShorthandItems(input.text, activeGoals, {
+									allowEmpty: false,
+									label: 'draft'
+								})
+							: await resolveGoalIds(trx, userId, input.items, userGoals);
+					const maxOrder = maxRow?.maxOrder ?? 0;
+					if (maxOrder + rowsToInsert.length > 50) {
+						throw new ORPCError('BAD_REQUEST', {
+							message: 'Draft list supports at most 50 intentions.'
+						});
+					}
+					const nowIso = new Date().toISOString();
+					await trx
+						.insertInto('intention_drafts')
+						.values(
+							rowsToInsert.map((row, idx) => ({
+								userId,
+								goalId: row.goalId,
+								orderNumber: maxOrder + idx + 1,
+								text: row.text,
+								subIntentionQualifier: row.subIntentionQualifier,
+								createdAt: nowIso,
+								updatedAt: nowIso
+							}))
+						)
+						.execute();
+					const allRows = await trx
+						.selectFrom('intention_drafts')
+						.select(PUBLIC_DRAFT_COLUMNS)
+						.where('userId', '=', userId)
+						.orderBy('orderNumber', 'asc')
+						.execute();
+					const normalizedDrafts = allRows.map(withId);
+					return {
+						drafts: normalizedDrafts,
+						text: formatDraftsAsText(normalizedDrafts, activeGoals)
+					};
+				});
+		}),
+
+	replaceDrafts: scoped('intentions:write')
+		.route({
+			operationId: 'replaceDrafts',
+			method: 'PUT',
+			path: '/drafts',
+			summary: "Replace saved draft intentions for the next day's list",
+			description:
+				'Accepts either `{ text: "1) Ship PR\\n2a) Run 5k" }` (empty string clears) or structured `{ items: [...] }` (empty array clears).',
+			tags: ['Drafts']
+		})
+		.input(ReplaceDraftsInputSchema)
+		.output(DraftsOutputSchema)
+		.handler(async ({ context, input }) => {
+			const userId = context.user.id;
+			const userGoals = await getDb()
+				.selectFrom('goals')
+				.select(PUBLIC_GOAL_COLUMNS)
+				.where('userId', '=', userId)
+				.orderBy('orderNumber', 'asc')
+				.execute();
+			const activeGoals = userGoals.filter((g) => g.active === 1);
+			const rowsToInsert =
+				'text' in input
+					? parseShorthandItems(input.text, activeGoals, { allowEmpty: true, label: 'draft' })
+					: input.items.length === 0
+						? []
+						: await resolveGoalIds(getDb(), userId, input.items, userGoals);
+			const normalizedDrafts = await internal(context).drafts.replaceAll({
+				items: rowsToInsert.map((row, idx) => ({
+					goalId: row.goalId,
+					orderNumber: idx + 1,
+					text: row.text,
+					subIntentionQualifier: row.subIntentionQualifier
+				}))
+			});
+			return {
+				drafts: normalizedDrafts,
+				text: formatDraftsAsText(normalizedDrafts, activeGoals)
+			};
+		}),
+
+	clearDrafts: scoped('intentions:write')
+		.route({
+			operationId: 'clearDrafts',
+			method: 'DELETE',
+			path: '/drafts',
+			summary: "Clear all saved draft intentions for the next day's list",
+			tags: ['Drafts'],
+			successStatus: 204
+		})
+		.handler(async ({ context }) => {
+			await internal(context).drafts.clear();
+		}),
+
 	getFocus: scoped('focus:read')
 		.route({
+			operationId: 'getFocus',
 			method: 'GET',
 			path: '/focus',
 			summary: 'Get current focus timer status and today totals',
 			tags: ['Focus']
 		})
 		.output(FocusStateOutputSchema)
-		.handler(async ({ context }) => {
-			const state = await internal(context).focus.state();
-			return {
-				...state,
-				intentions: state.intentions.map((i) => ({ ...i, id: i.id! })),
-				creditIntentions: state.creditIntentions.map((i) => ({ ...i, id: i.id! }))
-			};
-		}),
+		.handler(async ({ context }) => formatFocusState(await internal(context).focus.state())),
 
 	controlFocus: scoped('focus:write')
 		.route({
+			operationId: 'controlFocus',
 			method: 'POST',
 			path: '/focus',
 			summary: 'Start, pause, resume, adjust, stop, or cancel a focus timer',
@@ -870,88 +1369,12 @@ export const v1 = {
 					action: input.action
 				});
 			}
-			return {
-				...state,
-				intentions: state.intentions.map((i) => ({ ...i, id: i.id! })),
-				creditIntentions: state.creditIntentions.map((i) => ({ ...i, id: i.id! }))
-			};
-		}),
-
-	upsertGoalPriority: scoped('goals:write')
-		.route({
-			method: 'PUT',
-			path: '/goals/{id}/priority',
-			summary: 'Set or update the active top priority for a goal',
-			tags: ['Goals']
-		})
-		.input(
-			z.object({
-				id: z.coerce.number().int().positive(),
-				text: z.string().trim().min(1).max(200),
-				description: z.string().trim().max(1000).nullable().optional(),
-				checkInDate: z.iso.date().nullable().optional()
-			})
-		)
-		.output(z.object({ priority: PublicPrioritySchema }))
-		.handler(async ({ context, input }) => {
-			const saved = await internal(context).priorities.upsert({
-				goalId: input.id,
-				text: input.text,
-				description: input.description,
-				checkInDate: input.checkInDate
-			});
-			const row = await getDb()
-				.selectFrom('priorities')
-				.select(PUBLIC_PRIORITY_COLUMNS)
-				.where('id', '=', saved.id!)
-				.executeTakeFirstOrThrow();
-			return { priority: { ...row, id: row.id! } };
-		}),
-
-	completeGoalPriority: scoped('goals:write')
-		.route({
-			method: 'POST',
-			path: '/goals/{id}/priority/complete',
-			summary: 'Complete the active top priority for a goal with an optional reflection',
-			tags: ['Goals']
-		})
-		.input(
-			z.object({
-				id: z.coerce.number().int().positive(),
-				reflection: z.string().trim().max(1000).nullable().optional()
-			})
-		)
-		.output(z.object({ priority: PublicPrioritySchema }))
-		.handler(async ({ context, input }) => {
-			const db = getDb();
-			const completedAt = (await configuredZoneNow(db, context.user.id)).toISOString();
-			const updated = await db
-				.updateTable('priorities')
-				.set({
-					completedAt,
-					reflection: input.reflection?.trim() || null
-				})
-				.where('goalId', '=', input.id)
-				.where('completedAt', 'is', null)
-				.where((eb) =>
-					eb.exists(
-						eb
-							.selectFrom('goals')
-							.select('id')
-							.whereRef('goals.id', '=', 'priorities.goalId')
-							.where('goals.userId', '=', context.user.id)
-					)
-				)
-				.returning(PUBLIC_PRIORITY_COLUMNS)
-				.executeTakeFirst();
-			if (!updated) {
-				throw new ORPCError('NOT_FOUND', { message: 'Active priority not found for goal.' });
-			}
-			return { priority: { ...updated, id: updated.id! } };
+			return formatFocusState(state);
 		}),
 
 	listOutcomes: scoped('outcomes:read')
 		.route({
+			operationId: 'listOutcomes',
 			method: 'GET',
 			path: '/outcomes',
 			summary: 'List daily outcomes and goal verdicts, newest first',
@@ -996,14 +1419,14 @@ export const v1 = {
 
 	saveOutcomeReview: scoped('outcomes:write')
 		.route({
+			operationId: 'saveOutcomeReview',
 			method: 'PUT',
 			path: '/outcomes/{date}',
 			summary: 'Save or update a daily outcome review, intention statuses, and goal verdicts',
 			tags: ['Outcomes']
 		})
 		.input(
-			z.object({
-				date: z.iso.date(),
+			DayParamSchema.extend({
 				reviewed: z.boolean().optional().default(true),
 				statuses: z
 					.array(
@@ -1050,6 +1473,7 @@ export const v1 = {
 
 	listJourney: scoped('journey:read')
 		.route({
+			operationId: 'listJourney',
 			method: 'GET',
 			path: '/journey',
 			summary: 'Get a paginated window of Journey day history',
@@ -1076,343 +1500,77 @@ export const v1 = {
 
 	getJourneyDay: scoped('journey:read')
 		.route({
+			operationId: 'getJourneyDay',
 			method: 'GET',
 			path: '/journey/{date}',
 			summary: 'Get Journey history for a single calendar date (YYYY-MM-DD)',
 			tags: ['Journey']
 		})
-		.input(z.object({ date: z.iso.date() }))
-		.output(
-			z.object({
-				day: z.string(),
-				window: PublicJourneyWindowSchema
-			})
-		)
-		.handler(async ({ context, input }) => {
-			const window = await internal(context).journey.day(input.date);
-			return {
-				day: input.date,
-				window: toPublicJourneyWindow(window)
-			};
-		}),
+		.input(DayParamSchema)
+		.output(z.object({ day: z.string(), window: PublicJourneyWindowSchema }))
+		.handler(async ({ context, input }) => ({
+			day: input.date,
+			window: toPublicJourneyWindow(await internal(context).journey.day(input.date))
+		})),
 
-	archiveGoal: scoped('goals:write')
+	getSettings: scoped('settings:read')
 		.route({
-			method: 'POST',
-			path: '/goals/{id}/archive',
-			summary: 'Archive an active goal while preserving its history',
-			description: 'Compacts remaining active goal slot numbers (1–9) and records an end log.',
-			tags: ['Goals']
+			operationId: 'getSettings',
+			method: 'GET',
+			path: '/settings',
+			summary: 'Get user timezone, day-start rollover hour, and current logical day',
+			tags: ['Settings']
 		})
-		.input(z.object({ id: z.coerce.number().int().positive() }))
-		.output(z.object({ goal: PublicGoalSchema }))
-		.handler(async ({ context, input }) => {
-			await internal(context).goals.archive(input.id);
-			const goal = await getDb()
-				.selectFrom('goals')
-				.select(['id', 'active', 'orderNumber', 'title', 'description', 'color'])
-				.where('id', '=', input.id)
-				.where('userId', '=', context.user.id)
-				.executeTakeFirstOrThrow();
-			return { goal: { ...goal, id: goal.id! } };
-		}),
+		.output(SettingsOutputSchema)
+		.handler(async ({ context }) => getDaySettingsSummary(getDb(), context.user.id)),
 
-	restoreGoal: scoped('goals:write')
+	patchSettings: scoped('settings:write')
 		.route({
-			method: 'POST',
-			path: '/goals/{id}/restore',
-			summary: 'Restore an archived goal to the next open active slot',
-			description: 'Fails with 400 if 9 active goals already exist or the goal is already active.',
-			tags: ['Goals']
-		})
-		.input(z.object({ id: z.coerce.number().int().positive() }))
-		.output(z.object({ goal: PublicGoalSchema }))
-		.handler(async ({ context, input }) => {
-			await internal(context).goals.restore(input.id);
-			const goal = await getDb()
-				.selectFrom('goals')
-				.select(['id', 'active', 'orderNumber', 'title', 'description', 'color'])
-				.where('id', '=', input.id)
-				.where('userId', '=', context.user.id)
-				.executeTakeFirstOrThrow();
-			return { goal: { ...goal, id: goal.id! } };
-		}),
-
-	deleteGoal: scoped('goals:write')
-		.route({
-			method: 'DELETE',
-			path: '/goals/{id}',
-			summary: 'Permanently delete a goal and cascade-delete its history',
-			description: 'Irreversible. Prefer POST /goals/{id}/archive to retire a goal safely.',
-			tags: ['Goals'],
-			successStatus: 204
-		})
-		.input(z.object({ id: z.coerce.number().int().positive() }))
-		.handler(async ({ context, input }) => {
-			await internal(context).goals.delete(input.id);
-		}),
-
-	reorderGoals: scoped('goals:write')
-		.route({
-			method: 'POST',
-			path: '/goals/reorder',
-			summary: 'Reorder all active goals',
-			description: 'Must include every active goal ID exactly once in the desired slot order.',
-			tags: ['Goals']
+			operationId: 'updateSettings',
+			method: 'PATCH',
+			path: '/settings',
+			summary: 'Update user timezone and/or day-start rollover hour',
+			tags: ['Settings']
 		})
 		.input(
-			z.object({
-				goalIds: z
-					.array(PersistedId)
-					.min(1)
-					.max(9)
-					.describe('Complete ordered list of active goal IDs.')
-			})
+			z
+				.object({
+					timeZone: z.string().trim().min(1).optional(),
+					dayStartHour: z.number().int().min(0).max(MAX_DAY_START_HOUR).optional()
+				})
+				.strict()
+				.refine((v) => v.timeZone !== undefined || v.dayStartHour !== undefined, {
+					message: 'Provide at least one setting to update.'
+				})
 		)
-		.output(z.object({ goals: z.array(PublicGoalSchema) }))
+		.output(SettingsOutputSchema)
 		.handler(async ({ context, input }) => {
-			const reordered = await internal(context).goals.reorder(input.goalIds);
-			return { goals: reordered.map((g) => ({ ...g, id: g.id! })) };
-		}),
-
-	clearGoalPriority: scoped('goals:write')
-		.route({
-			method: 'DELETE',
-			path: '/goals/{id}/priority',
-			summary: 'Clear the active top priority for a goal without completing it',
-			tags: ['Goals'],
-			successStatus: 204
-		})
-		.input(z.object({ id: z.coerce.number().int().positive() }))
-		.handler(async ({ context, input }) => {
-			const goal = await getDb()
-				.selectFrom('goals')
-				.select('id')
-				.where('id', '=', input.id)
-				.where('userId', '=', context.user.id)
-				.executeTakeFirst();
-			if (!goal) {
-				throw new ORPCError('NOT_FOUND', { message: 'Goal not found.' });
+			if (input.timeZone !== undefined && !isValidTimeZone(input.timeZone)) {
+				throw new ORPCError('BAD_REQUEST', {
+					message: `"${input.timeZone}" is not a valid IANA timezone`
+				});
 			}
-			await internal(context).priorities.clear({ goalId: input.id });
-		}),
-
-	batchCreateIntentions: scoped('intentions:write')
-		.route({
-			method: 'POST',
-			path: '/intentions/batch',
-			summary: "Add multiple intentions to today's list atomically",
-			description:
-				'Accepts either multi-line Intend shorthand (`{ text: "1) Ship PR\\n2a) Run 5k" }`) or structured `{ items: [...] }`.',
-			tags: ['Intentions'],
-			successStatus: 201
-		})
-		.input(
-			z.union([
-				z
-					.object({
-						text: z
-							.string()
-							.trim()
-							.min(1)
-							.max(8000)
-							.describe('Multi-line Intend shorthand, e.g. "1) Ship PR\\n2a) Run 5k"')
-					})
-					.strict(),
-				z
-					.object({
-						items: z
-							.array(
-								z
-									.object({
-										goalId: z.number().int().positive().optional(),
-										goalOrderNumber: z.number().int().min(1).max(9).optional(),
-										text: z.string().trim().min(1).max(1000),
-										subIntentionQualifier: z
-											.string()
-											.regex(/^[a-z]{0,3}$/)
-											.nullable()
-											.optional()
-											.default(null)
-									})
-									.strict()
-									.refine((v) => v.goalId !== undefined || v.goalOrderNumber !== undefined, {
-										message: 'Provide either goalId or goalOrderNumber.'
-									})
-							)
-							.min(1)
-							.max(50)
-					})
-					.strict()
-			])
-		)
-		.output(z.object({ day: z.string(), intentions: z.array(PublicIntentionSchema) }))
-		.handler(async ({ context, input }) => {
-			const userId = context.user.id;
-			const created = await getDb()
+			return await getDb()
 				.transaction()
 				.execute(async (trx) => {
-					const now = await configuredZoneNow(trx, userId);
-					const nowIso = now.toISOString();
-					const day = nowIso.slice(0, 10);
-					const maxRow = await trx
-						.selectFrom('intentions')
-						.select(sql<number>`COALESCE(MAX("orderNumber"), 0)`.as('maxOrder'))
-						.where('userId', '=', userId)
-						.where('day', '=', day)
-						.executeTakeFirst();
-					const maxOrder = maxRow?.maxOrder ?? 0;
-
-					let rowsToInsert: Array<{
-						goalId: number;
-						orderNumber: number;
-						text: string;
-						subIntentionQualifier: string | null;
-					}>;
-
-					if ('text' in input) {
-						const activeGoals = await trx
-							.selectFrom('goals')
-							.select(['id', 'active', 'orderNumber', 'title', 'description', 'color'])
-							.where('userId', '=', userId)
-							.where('active', '=', 1)
-							.orderBy('orderNumber', 'asc')
-							.execute();
-						const parsed = parseIntentionDraft(input.text, activeGoals, maxOrder, nowIso);
-						if (!parsed.valid || parsed.rows.length === 0) {
-							throw new ORPCError('BAD_REQUEST', {
-								message:
-									'Invalid intention shorthand. Use lines like "1) Task" or "2a) Subtask" matching active goal numbers.'
-							});
-						}
-						if (parsed.rows.length > 50) {
-							throw new ORPCError('BAD_REQUEST', {
-								message: 'Batch create supports at most 50 intentions per request.'
-							});
-						}
-						if (parsed.rows.some((r) => r.text.length > 1000)) {
-							throw new ORPCError('BAD_REQUEST', {
-								message: 'Each intention text must be at most 1000 characters.'
-							});
-						}
-						rowsToInsert = parsed.rows.map((r) => ({
-							goalId: r.goalId,
-							orderNumber: r.orderNumber,
-							text: r.text,
-							subIntentionQualifier: r.subIntentionQualifier
-						}));
-					} else {
-						const userGoals = await trx
-							.selectFrom('goals')
-							.select(['id', 'active', 'orderNumber'])
-							.where('userId', '=', userId)
-							.execute();
-						const ownedGoalIds = new Set(userGoals.flatMap((g) => (g.id === null ? [] : [g.id])));
-						const activeByOrder = new Map(
-							userGoals
-								.filter((g) => g.active === 1 && g.id !== null)
-								.map((g) => [g.orderNumber, g.id!])
-						);
-						rowsToInsert = input.items.map((item, idx) => {
-							let goalId = item.goalId;
-							if (goalId !== undefined) {
-								if (!ownedGoalIds.has(goalId)) {
-									throw new ORPCError('NOT_FOUND', { message: 'Goal not found.' });
-								}
-							} else {
-								goalId = activeByOrder.get(item.goalOrderNumber!);
-								if (goalId === undefined) {
-									throw new ORPCError('NOT_FOUND', {
-										message: `No active goal found at orderNumber ${item.goalOrderNumber}.`
-									});
-								}
-							}
-							return {
-								goalId,
-								orderNumber: maxOrder + idx + 1,
-								text: item.text,
-								subIntentionQualifier: item.subIntentionQualifier || null
-							};
-						});
+					if (input.timeZone !== undefined) {
+						await setUserSetting(trx, context.user.id, 'timezone', input.timeZone);
 					}
-
-					const inserted = await trx
-						.insertInto('intentions')
-						.values(
-							rowsToInsert.map((row) => ({
-								userId,
-								goalId: row.goalId,
-								orderNumber: row.orderNumber,
-								status: 'pending' as const,
-								text: row.text,
-								subIntentionQualifier: row.subIntentionQualifier,
-								date: nowIso,
-								day
-							}))
-						)
-						.returning(PUBLIC_INTENTION_COLUMNS)
-						.execute();
-					return { day, intentions: inserted.map(toPublicIntention) };
+					if (input.dayStartHour !== undefined) {
+						await setUserSetting(trx, context.user.id, 'dayStartHour', String(input.dayStartHour));
+					}
+					return getDaySettingsSummary(trx, context.user.id);
 				});
-			return created;
-		}),
-
-	appendIntention: scoped('intentions:write')
-		.route({
-			method: 'POST',
-			path: '/intentions/{id}/append',
-			summary: 'Append text to an existing intention',
-			tags: ['Intentions']
-		})
-		.input(
-			z.object({
-				id: z.coerce.number().int().positive(),
-				text: z.string().trim().min(1).max(1000)
-			})
-		)
-		.output(z.object({ intention: PublicIntentionSchema }))
-		.handler(async ({ context, input }) => {
-			await internal(context).intentions.appendText({ id: input.id, text: input.text });
-			const updated = await getDb()
-				.selectFrom('intentions')
-				.select(PUBLIC_INTENTION_COLUMNS)
-				.where('id', '=', input.id)
-				.where('userId', '=', context.user.id)
-				.executeTakeFirstOrThrow();
-			return { intention: toPublicIntention(updated) };
-		}),
-
-	reorderIntentions: scoped('intentions:write')
-		.route({
-			method: 'POST',
-			path: '/intentions/reorder',
-			summary: 'Reorder all intentions for a single day',
-			description: 'Must include every intention ID for that calendar day exactly once.',
-			tags: ['Intentions']
-		})
-		.input(
-			z.object({
-				intentionIds: z
-					.array(PersistedId)
-					.min(1)
-					.describe('Complete ordered list of intention IDs for one day.')
-			})
-		)
-		.output(z.object({ intentions: z.array(PublicIntentionSchema) }))
-		.handler(async ({ context, input }) => {
-			const rows = await internal(context).intentions.reorder(
-				input.intentionIds.map((id, i) => ({ id, orderNumber: i + 1 }))
-			);
-			return { intentions: rows.map(toPublicIntention) };
 		}),
 
 	exportData: scoped('export:read')
 		.route({
+			operationId: 'exportData',
 			method: 'GET',
 			path: '/export',
 			summary: 'Export all authenticated user data as portable JSON',
 			description:
-				'Includes goals, goal logs, intentions, outcomes, verdicts, priorities, focus sessions, and timezone settings. Excludes sessions, API tokens, and OAuth links.',
+				'Includes goals, goal logs, intentions, outcomes, verdicts, priorities, focus sessions, intention drafts, timer preferences, and timezone settings. Excludes sessions, API tokens, and OAuth links.',
 			tags: ['Export']
 		})
 		.output(UserExportSchema)

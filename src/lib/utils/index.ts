@@ -122,6 +122,16 @@ export const previousDateKey = (dateKey: string): string => {
 	return day.toISOString().slice(0, 10);
 };
 
+/** `YYYY-MM-DD` key for the day after `dateKey` (pure label math). */
+export const nextDateKey = (dateKey: string): string => {
+	if (typeof Temporal !== 'undefined') {
+		return Temporal.PlainDate.from(dateKey).add({ days: 1 }).toString();
+	}
+	const day = new Date(`${dateKey}T00:00:00.000Z`);
+	day.setUTCDate(day.getUTCDate() + 1);
+	return day.toISOString().slice(0, 10);
+};
+
 export const lightenHSL = (color: string, amount: number): string =>
 	`hsl(from ${color} h s calc(l + (100 - l) * ${amount}))`;
 

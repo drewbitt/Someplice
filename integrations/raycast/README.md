@@ -21,7 +21,8 @@ Or in Raycast run **Import Extension**, select `integrations/raycast/`, and ente
 
 ## Commands
 
-- **Today's Intentions**: View active timer, review due banner, toggle/append/defer/delete intentions, start a 25m Pomodoro, and bring NotDones into today.
-- **Quick Add Intentions**: Add multiple lines using Intend shorthand (`1) Ship PR\n2a) Run 5k`) via `POST /api/v1/intentions/batch`, or pick a goal directly.
-- **Focus Timer**: Start Pomodoro, Hourglass, Short Break, or Long Break (unassigned or linked to a pending intention), pause/resume, adjust ±5m, save & stop, or cancel.
-- **Menu Bar Status**: Live timer countdown (`🍅 18m`) or next pending action with 1-click Complete Next and Start Pomodoro.
+- **Today's Intentions**: Live 1s countdown timer (`ActiveTimerSection`), status/goal filter dropdown, optimistic toggle/delete updates, shortcuts (`⌘E` edit, `⌘⇧A` append, `⌘D` defer/restore, `⌘P` Pomodoro, `⌘H` Hourglass, `⌃X` delete), **Tomorrow Drafts** section (`Edit Drafts`, `Remove Draft` preserving archived-goal drafts, `Clear All Drafts`), and NotDones import.
+- **Quick Add Intentions**: Accepts an optional `text` argument; add multiple lines using Intend shorthand (`1) Ship PR\n2a) Run 5k`), pick a goal directly, or append to tomorrow's draft via `POST /api/v1/drafts`.
+- **Complete Next Intention** (`no-view`): Instantly mark today's next pending intention done via hotkey with HUD confirmation.
+- **Focus Timer**: Live 1s countdown timer with Pause/Resume, ±5m, Save & Stop, and Cancel, or start Pomodoro/Hourglass/Break unassigned or linked to a pending intention.
+- **Menu Bar Status**: Live timer countdown (`🍅 18m`) or next action, all pending items (click to complete), Pomodoro/Hourglass on Next, Review Due & NotDones counts, and quick links to Today, Quick Add, and Focus Timer.

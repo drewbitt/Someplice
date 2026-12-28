@@ -14,10 +14,10 @@ All discovery endpoints are public (even in OIDC multi-user mode) and use the in
 
 | URL | Purpose |
 | --- | --- |
-| `/llms.txt` (alias `/api/v1/llms.txt`) | Concise domain model, scopes, and quick-start snippets for LLMs |
-| `/SKILL.md` (alias `/api/v1/skill.md`) | Ready-to-install Agent Skill with cheatsheet and safety rules |
-| `/api/v1/openapi.json` | OpenAPI 3.1 JSON spec with full schemas and `x-scopes` |
-| `/api/v1/docs` | Interactive Scalar API reference |
+| `/llms.txt` | Concise domain model, rollover rules, and links to OpenAPI 3.1 / `SKILL.md` |
+| `/SKILL.md` | Ready-to-install Agent Skill with an endpoint/scope table auto-generated from API v1 |
+| `/api/v1/openapi.json` | OpenAPI 3.1 spec with reusable `$ref` schemas, `operationId`s, error schemas, examples, and `x-scopes` |
+| `/api/v1/docs` | Interactive Scalar API reference (cURL default, Bearer auth pre-selected) |
 
 ## Creating a Token
 
@@ -61,12 +61,12 @@ if (!today.hasOutstandingReview) {
 
 Both companions live under `integrations/` and talk exclusively to `/api/v1/*` with the **Raycast / Alfred** scope preset (`today:read`, `goals:read`, `intentions:read`, `intentions:write`, `focus:read`, `focus:write`):
 
-- **Raycast extension**: [`integrations/raycast/README.md`](../integrations/raycast/README.md) — Today list, Quick Add (shorthand or goal picker), Focus Timer, and Menu Bar countdown.
-- **Alfred 5 workflow**: [`integrations/alfred/README.md`](../integrations/alfred/README.md) — zero-dependency Python 3 stdlib workflow (`sp`, `spa`, `spf`).
+- **Raycast extension**: [`integrations/raycast/README.md`](../integrations/raycast/README.md) — Today list, Quick Add (shorthand, goal picker, or save as tomorrow draft), Focus Timer, and Menu Bar countdown.
+- **Alfred 5 workflow**: [`integrations/alfred/README.md`](../integrations/alfred/README.md) — zero-dependency Python 3 stdlib workflow (`sp`, `spa`, `spd`, `spf`).
 
 ## JSON Backups
 
 - **Browser download**: `/settings` → **Data & Backup** → **Download JSON backup** (`GET /settings/export`, cookie-authenticated).
 - **Automated backup**: `GET /api/v1/export` with a token holding the `export:read` scope.
 
-Exports include goals, goal logs, intentions, outcomes, verdicts, priorities, focus sessions, and timezone/rollover settings. Sessions, API tokens, and OAuth account links are never exported.
+Exports include goals, goal logs, intentions, tomorrow drafts, outcomes, verdicts, priorities, focus sessions, timer preferences, and timezone/rollover settings. Sessions, API tokens, and OAuth account links are never exported.
