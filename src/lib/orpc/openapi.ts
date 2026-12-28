@@ -6,7 +6,7 @@ import { ZodToJsonSchemaConverter } from '@orpc/zod/zod4';
 import { getDb } from '#lib/db/db.js';
 import { authenticateBearerToken } from '#lib/server/auth/api-token.js';
 import { getPublicOrigin } from '#lib/server/auth/config.js';
-import { createV1Client, router, v1Router } from './router.js';
+import { createV1Client, router } from './router.js';
 import {
 	DraftRowSchema,
 	FocusStateOutputSchema,
@@ -15,7 +15,8 @@ import {
 	PublicIntentionSchema,
 	PublicPrioritySchema,
 	TodayOutputSchema,
-	UserExportSchema
+	UserExportSchema,
+	v1
 } from './routes/v1.js';
 import { customJsonSerializers } from './serializers.js';
 
@@ -104,7 +105,7 @@ function jsonError(
 
 export const rpcHandler = new RPCHandler(router, { customJsonSerializers });
 
-export const openApiHandler = new OpenAPIHandler(v1Router, {
+export const openApiHandler = new OpenAPIHandler(v1, {
 	plugins: [
 		new OpenAPIReferencePlugin({
 			docsPath: '/docs',

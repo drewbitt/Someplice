@@ -21,8 +21,6 @@ export const router = {
 	journey
 };
 
-export const v1Router = v1;
-
 export type Router = typeof router;
 export type RouterInputs = InferRouterInputs<Router>;
 export type RouterOutputs = InferRouterOutputs<Router>;
@@ -32,5 +30,5 @@ export function createServerClient(context: Context) {
 }
 
 export function createV1Client(context: Context) {
-	return createRouterClient(v1Router, { context });
+	return createRouterClient(v1, { context });
 }

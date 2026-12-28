@@ -1,72 +1,49 @@
-# Agent & Companion Integration Guide
+# Agent & Companion Integration
 
-Someplice exposes an **OpenAPI 3.1–first** REST API (`/api/v1/*`) designed for agents, scripts, and desktop launchers without maintaining a separate custom CLI or a heavy MCP server.
+Someplice serves an OpenAPI 3.1 REST API at `/api/v1/*` for agents, scripts, and desktop launchers.
 
-## Why OpenAPI 3.1 + Code Mode / Executor.sh?
+Spec and `SKILL.md` are generated from the server's Zod routes, so schemas don't drift and agents can load only the spec or skill on demand, then call several endpoints in one typed script instead of loading dozens of MCP tool definitions. `curl`, typed `fetch`, Executor.sh, Raycast, and Alfred share this one contract (an MCP wrapper can proxy `openapi.json` without server changes).
 
-1. **Zero schema drift**: `/api/v1/openapi.json` is generated directly from the Zod route schemas powering the server.
-2. **Low token overhead**: Coding agents using **Code Mode** (e.g., Opencode) or **Executor.sh** can load the OpenAPI spec or `SKILL.md` on demand and call multiple endpoints in a single typed script instead of keeping dozens of MCP tool definitions resident in context.
-3. **No custom CLI to maintain**: `curl`, typed `fetch`, Executor.sh, Raycast, and Alfred all consume the same REST contract. If you ever want an MCP wrapper later, a thin OpenAPI-to-MCP adapter can sit in front of `/api/v1/openapi.json` with no server changes.
+## Discovery (public, even in OIDC mode)
 
-## Discovery Endpoints
-
-All discovery endpoints are public (even in OIDC multi-user mode) and use the instance's configured `ORIGIN` / `SOMEPLICE_PUBLIC_ORIGIN`:
+URLs use `SOMEPLICE_PUBLIC_ORIGIN`, then `ORIGIN`, then the request origin:
 
 | URL | Purpose |
 | --- | --- |
-| `/llms.txt` | Concise domain model, rollover rules, and links to OpenAPI 3.1 / `SKILL.md` |
-| `/SKILL.md` | Ready-to-install Agent Skill with an endpoint/scope table auto-generated from API v1 |
-| `/api/v1/openapi.json` | OpenAPI 3.1 spec with reusable `$ref` schemas, `operationId`s, error schemas, examples, and `x-scopes` |
-| `/api/v1/docs` | Interactive Scalar API reference (cURL default, Bearer auth pre-selected) |
+| `/llms.txt` | Concise domain model, rollover rules, and doc links |
+| `/SKILL.md` | Agent Skill with endpoint/scope table generated from API v1 |
+| `/api/v1/openapi.json` | OpenAPI 3.1 schemas, `operationId`s, error shapes, and `x-scopes` |
+| `/api/v1/docs` | Interactive Scalar API reference (cURL default, Bearer auth) |
 
-## Creating a Token
+## Token and authentication
 
-Open **`/settings`**, pick a preset (**Read-only**, **Raycast / Alfred**, or **Full access**), and copy the generated `spl_...` Bearer token. Pass it as:
+In `/settings` → **API Tokens**, choose **Read-only**, **Raycast / Alfred**, or **Full access** and send the `spl_...` token as `Authorization: Bearer $TOKEN`. Use HTTPS on untrusted networks and the narrowest preset that fits.
 
-```
-Authorization: Bearer spl_...
-```
-
-## Executor.sh
-
-Register your Someplice instance directly from its OpenAPI 3.1 spec:
+## Executor.sh and code-mode agents
 
 ```bash
 executor add openapi someplice https://someplice.example/api/v1/openapi.json \
   --header "Authorization: Bearer $SOMEPLICE_TOKEN"
 ```
 
-## Opencode / Code Mode
-
-Install the skill directly from your running instance (`https://someplice.example/SKILL.md`), set `SOMEPLICE_URL` and `SOMEPLICE_TOKEN` in your environment, and let the agent script against `/api/v1/*`:
+Or install `https://someplice.example/SKILL.md` in a coding agent, set `SOMEPLICE_URL` and `SOMEPLICE_TOKEN`, and script against `/api/v1/*` (skip batch writes while a review is outstanding if the user must review first):
 
 ```ts
 const base = process.env.SOMEPLICE_URL!;
-const headers = {
-  Authorization: `Bearer ${process.env.SOMEPLICE_TOKEN}`,
-  'Content-Type': 'application/json'
-};
-
+const headers = { Authorization: `Bearer ${process.env.SOMEPLICE_TOKEN}`, 'Content-Type': 'application/json' };
 const today = await fetch(`${base}/api/v1/today`, { headers }).then((r) => r.json());
 if (!today.hasOutstandingReview) {
   await fetch(`${base}/api/v1/intentions/batch`, {
-    method: 'POST',
-    headers,
-    body: JSON.stringify({ text: '1) Finish API docs\n2a) Evening run' })
+    method: 'POST', headers, body: JSON.stringify({ text: '1) Finish API docs\n2a) Evening run' })
   });
 }
 ```
 
-## Desktop Companions (Local Install)
+## Companions and backups
 
-Both companions live under `integrations/` and talk exclusively to `/api/v1/*` with the **Raycast / Alfred** scope preset (`today:read`, `goals:read`, `intentions:read`, `intentions:write`, `focus:read`, `focus:write`):
+Companions talk only to `/api/v1/*` with the **Raycast / Alfred** scope preset: [Raycast](../integrations/raycast/README.md) (Today, Quick Add, Focus Timer, Menu Bar) and [Alfred 5](../integrations/alfred/README.md) (Python stdlib keywords `sp`, `spa`, `spd`, `spf`).
 
-- **Raycast extension**: [`integrations/raycast/README.md`](../integrations/raycast/README.md) — Today list, Quick Add (shorthand, goal picker, or save as tomorrow draft), Focus Timer, and Menu Bar countdown.
-- **Alfred 5 workflow**: [`integrations/alfred/README.md`](../integrations/alfred/README.md) — zero-dependency Python 3 stdlib workflow (`sp`, `spa`, `spd`, `spf`).
+- **Browser backup**: `/settings` → **Data & Backup** (`GET /settings/export`, cookie session).
+- **API backup**: `GET /api/v1/export` with `export:read` scope.
 
-## JSON Backups
-
-- **Browser download**: `/settings` → **Data & Backup** → **Download JSON backup** (`GET /settings/export`, cookie-authenticated).
-- **Automated backup**: `GET /api/v1/export` with a token holding the `export:read` scope.
-
-Exports include goals, goal logs, intentions, tomorrow drafts, outcomes, verdicts, priorities, focus sessions, timer preferences, and timezone/rollover settings. Sessions, API tokens, and OAuth account links are never exported.
+Exports contain goals/logs, intentions, drafts, outcomes/verdicts, priorities, focus sessions, timer preferences, and day settings. Sessions, API tokens, and OAuth links are never exported.

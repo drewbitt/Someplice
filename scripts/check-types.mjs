@@ -1,4 +1,4 @@
-import { spawn } from 'node:child_process';
+import { spawnSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { dirname, resolve } from 'node:path';
@@ -20,15 +20,10 @@ const projects = watch
 	? ['tsconfig.svelte.json']
 	: ['tsconfig.svelte.json', 'src/service-worker/tsconfig.json'];
 
+const base = [tsrsBin, '--noEmit', '--runExternalCode'];
+const opts = { cwd: root, env, stdio: 'inherit' };
+const tail = watch ? ['--watch'] : [];
 for (const project of projects) {
-	const code = await new Promise((resolvePromise, reject) => {
-		const child = spawn(
-			process.execPath,
-			[tsrsBin, '--noEmit', '--runExternalCode', '-p', project, ...(watch ? ['--watch'] : [])],
-			{ cwd: root, env, stdio: 'inherit' }
-		);
-		child.on('error', reject);
-		child.on('close', (status) => resolvePromise(status ?? 1));
-	});
-	if (code !== 0) process.exit(code);
+	const { status } = spawnSync(process.execPath, [...base, '-p', project, ...tail], opts);
+	if (status !== 0) process.exit(status ?? 1);
 }

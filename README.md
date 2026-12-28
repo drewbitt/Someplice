@@ -2,11 +2,11 @@
 
 <img src="src/lib/assets/someplice-compressed-logo-2023-01-21-no-padding.svg" alt="Someplice logo" width="80" />
 
-A self-hosted app for goals, daily intentions, and progress reviews.
+Self-hosted goals, daily intentions, focus timers, and progress reviews, backed by SQLite and a scoped OpenAPI 3.1 REST API.
 
 ## Run with Docker
 
-The published image supports amd64 and arm64.
+Published images support amd64 and arm64:
 
 ```bash
 docker run -d --name someplice --restart unless-stopped --stop-timeout 35 \
@@ -14,60 +14,45 @@ docker run -d --name someplice --restart unless-stopped --stop-timeout 35 \
   -v someplice-data:/app/data -p 127.0.0.1:3000:3000 ghcr.io/drewbitt/someplice
 ```
 
-Open <http://localhost:3000>. To run a local build, use `docker build -t someplice .` and substitute `someplice` for the image name above.
+Open <http://localhost:3000>. To build locally, run `docker build -t someplice .` and use `someplice` as the image above. Data is migrated automatically at startup and stored in `/app/data`; a bind mount must be writable by UID/GID 1000, the image's non-root `node` user.
 
-By default, Someplice runs in single-user mode (`SOMEPLICE_AUTH_MODE=none`). Set `SOMEPLICE_OIDC_ISSUER` and `SOMEPLICE_OIDC_CLIENT_ID` (see [.env.example](.env.example)) to enable multi-user OpenID Connect authentication; otherwise keep access local or behind an authenticated reverse proxy.
+## Auth and configuration
 
-Your data is stored in the `someplice-data` volume. If you use a bind mount instead, its directory must be writable by UID/GID 1000.
+Auth mode defaults to **auto** (`none` without OIDC settings, `oidc` with both `SOMEPLICE_OIDC_ISSUER` and `SOMEPLICE_OIDC_CLIENT_ID`). In `none` mode every browser is the default admin—keep the port local or behind an authenticated reverse proxy. Only `SOMEPLICE_AUTH_MODE=none` forces single-user when OIDC variables are set; `false` or unknown values still select auto mode.
 
-## Configuration
+See [.env.example](.env.example) for every supported variable and defaults. Why the non-obvious ones matter:
 
-Pass environment variables with Docker's `-e`, or set them before starting the Node server. See [.env.example](.env.example) for all options.
+- **`ORIGIN` / `SOMEPLICE_PUBLIC_ORIGIN`**: Set the public URL behind a reverse proxy, including `http://...` plain-HTTP OIDC installs, so CSRF checks, Secure cookies, and callback URLs use the right origin. `SOMEPLICE_PUBLIC_ORIGIN` overrides `ORIGIN` everywhere. With neither set on plain HTTP, CSRF falls back to `http://<host>` (Origin header only).
+- **`DATABASE_PATH`**: `/app/data/db.sqlite` in Docker (writable under `--read-only`), `./data/db.sqlite` locally.
+- **`SOMEPLICE_TIMEZONE`**: Fallback IANA zone before browser auto-detection or a `/settings` override; invalid zones log and fall back. User settings also control `dayStartHour` rollover (0–11).
+- **OIDC access**: `SOMEPLICE_OIDC_ALLOWED_GROUP` gates all users and allows group signup unless `SOMEPLICE_ALLOW_SIGNUP=false`; `SOMEPLICE_ALLOW_SIGNUP=true` otherwise allows extra users. The first user and `SOMEPLICE_OIDC_ADMIN_GROUP` members get admin. `SOMEPLICE_OIDC_ALLOW_INSECURE=true` permits non-loopback HTTP issuers (loopback always allowed)—local development only.
+- **`SOMEPLICE_API_CORS_ORIGIN`** allowlists browser origins for `/api/v1/*` and public docs; `PORT` defaults to `3000` and `NODE_EXTRA_CA_CERTS` points Node at a private CA PEM bundle.
 
-| Variable                 | Purpose                                                                                                                                      |
-| ------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------- |
-| `DATABASE_PATH`          | SQLite file; defaults to `./data/db.sqlite`, or `/app/data/db.sqlite` in Docker.                                                             |
-| `SOMEPLICE_TIMEZONE`     | Initial IANA timezone, e.g. `America/New_York`; otherwise detected on first browser visit. Per-user settings in `/settings` take precedence. |
-| `SOMEPLICE_OIDC_ISSUER`  | OIDC issuer URL (e.g. Pocket ID, Authelia, Authentik, Keycloak). Enables multi-user OIDC mode when paired with `SOMEPLICE_OIDC_CLIENT_ID`.   |
-| `SOMEPLICE_ALLOW_SIGNUP` | Set `true` to allow additional users beyond the first admin (or gate via `SOMEPLICE_OIDC_ALLOWED_GROUP`). Defaults to `false`.               |
-| `ORIGIN`                    | Public origin (`https://...` behind a reverse proxy, or `http://...` on plain-HTTP LAN/OIDC installs; used for CSRF and OIDC callbacks).     |
-| `SOMEPLICE_API_CORS_ORIGIN` | Optional comma-separated list of allowed CORS origins (or `*`) for `/api/v1/*` browser/companion clients.                                    |
-| `PORT`                      | Node server port; defaults to `3000`.                                                                                                        |
+## API, agents, and backups
 
-The database initializes and migrates automatically on startup.
+Create scoped `spl_...` tokens in `/settings` → **API Tokens** and send `Authorization: Bearer $TOKEN` over HTTPS outside localhost:
 
-## REST API, Agents & Companions
-
-Create per-user scoped Bearer tokens (`spl_...`) in `/settings` (with **Read-only**, **Raycast / Alfred**, and **Full access** presets) to access `/api/v1/*` (`me`, `today`, `goals`, `intentions`, `drafts`, `focus`, `outcomes`, `journey`, `settings`, `export`).
-
-- **OpenAPI 3.1 spec**: `GET /api/v1/openapi.json` (with shared `$ref` schemas, `operationId`s, error schemas, and `x-scopes`)
-- **Interactive Scalar docs**: `GET /api/v1/docs`
-- **Agent discovery**: `GET /llms.txt` (concise pointer) and `GET /SKILL.md` (endpoint table generated from API v1)
-- **JSON backup**: `/settings` → **Data & Backup** (`GET /settings/export`) or `GET /api/v1/export` (`export:read`)
-- **Guide**: [docs/agent-integration.md](docs/agent-integration.md) (Executor.sh, Code Mode / TypeScript, curl)
-- **Local companions**: [integrations/raycast](integrations/raycast/README.md) (Raycast extension) and [integrations/alfred](integrations/alfred/README.md) (zero-dependency Alfred 5 workflow)
+- OpenAPI spec and Scalar UI: `/api/v1/openapi.json`, `/api/v1/docs`; agent discovery: `/llms.txt`, `/SKILL.md` (public even in OIDC mode).
+- Integration examples and scope details: [docs/agent-integration.md](docs/agent-integration.md).
+- JSON backup: `/settings` → **Data & Backup** or `GET /api/v1/export` (`export:read` scope).
+- Local companions: [Raycast](integrations/raycast/README.md) and [Alfred 5](integrations/alfred/README.md).
 
 ```bash
 curl -H "Authorization: Bearer $TOKEN" http://localhost:3000/api/v1/today
-curl -H "Authorization: Bearer $TOKEN" -H "Accept: text/plain" http://localhost:3000/api/v1/today
 ```
-
-Use HTTPS when calling the API over a network.
 
 ## Development
 
-From a checkout with pnpm installed (Node.js is provisioned automatically via `devEngines`):
+Requires pnpm (`pnpm install` downloads Node via `devEngines`):
 
 ```bash
 pnpm install
 pnpm dev
 ```
 
-For a production server without Docker, run `pnpm build`, then `NODE_ENV=production pnpm exec node build/index.js`.
+`pnpm check` runs full TypeScript, `.svelte`, and service-worker type checks through Vite+'s bundled `tsrs` with strict template syntax parsing. `pnpm lint` runs format and Oxlint; `lint.typeCheck` stays off until Oxlint supports TS content mappers (`oxc-project/oxc#31011`).
 
-Run `pnpm db:reset` to recreate the local development database, `pnpm db:seed` to add sample data, and `pnpm db:codegen` after adding a migration to regenerate `src/lib/types/data.d.ts`.
-
-See [package.json](package.json) for available scripts and [CI](.github/workflows/test.yml) for validation.
+For a local production server, run `pnpm build && NODE_ENV=production node build/index.js`. Database scripts: `pnpm db:reset`, `pnpm db:seed`, and `pnpm db:codegen` (after adding a migration). See [package.json](package.json) for all scripts and [CI](.github/workflows/test.yml) for validation.
 
 ## License
 
