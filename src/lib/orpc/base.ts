@@ -67,8 +67,18 @@ export const authed = pub.use(({ context, next }) => {
 	});
 });
 
+export const v1Authed = authed.errors({
+	BAD_REQUEST: { status: 400, message: 'Invalid request.' },
+	UNAUTHORIZED: { status: 401, message: 'Missing or invalid Bearer token.' },
+	NOT_FOUND: { status: 404, message: 'Resource not found.' },
+	CONFLICT: { status: 409, message: 'Request conflicts with current state.' }
+});
+
 export const scoped = (requiredScope: ApiScope) =>
-	authed
+	v1Authed
+		.errors({
+			FORBIDDEN: { status: 403, message: `Token requires the "${requiredScope}" scope.` }
+		})
 		.route({
 			spec: (spec) => ({
 				...spec,

@@ -1,0 +1,86 @@
+{
+  "$schema": "https://www.raycast.com/schemas/extension.json",
+  "name": "someplice",
+  "title": "Someplice",
+  "description": "Manage daily intentions, NotDones, and focus timers in your self-hosted Someplice instance.",
+  "icon": "command-icon.png",
+  "author": "someplice",
+  "license": "MIT",
+  "preferences": [
+    {
+      "name": "baseUrl",
+      "type": "textfield",
+      "required": true,
+      "title": "Someplice URL",
+      "description": "Base URL of your self-hosted Someplice instance (e.g. https://someplice.example or http://localhost:3000).",
+      "default": "http://localhost:3000"
+    },
+    {
+      "name": "apiToken",
+      "type": "password",
+      "required": true,
+      "title": "API Token",
+      "description": "Scoped Bearer token (spl_...) created in /settings using the Raycast / Alfred preset."
+    }
+  ],
+  "commands": [
+    {
+      "name": "today",
+      "title": "Today's Intentions",
+      "subtitle": "Someplice",
+      "description": "View and manage today's intentions, active focus timer, and NotDones.",
+      "mode": "view"
+    },
+    {
+      "name": "quick-add",
+      "title": "Quick Add Intentions",
+      "subtitle": "Someplice",
+      "description": "Add one or more intentions using Intend shorthand (1) Task) or a goal picker.",
+      "mode": "view",
+      "arguments": [
+        {
+          "name": "text",
+          "placeholder": "1) Ship PR",
+          "type": "text",
+          "required": false
+        }
+      ]
+    },
+    {
+      "name": "complete-next",
+      "title": "Complete Next Intention",
+      "subtitle": "Someplice",
+      "description": "Immediately mark today's next pending intention done.",
+      "mode": "no-view"
+    },
+    {
+      "name": "focus-timer",
+      "title": "Focus Timer",
+      "subtitle": "Someplice",
+      "description": "Start, pause, resume, adjust, or stop Pomodoro, Hourglass, and Break timers.",
+      "mode": "view"
+    },
+    {
+      "name": "menu-bar",
+      "title": "Menu Bar Status",
+      "subtitle": "Someplice",
+      "description": "Shows active timer countdown or next action in the macOS menu bar.",
+      "mode": "menu-bar",
+      "interval": "1m"
+    }
+  ],
+  "dependencies": {
+    "@raycast/api": "^1.87.0",
+    "@raycast/utils": "^1.18.0"
+  },
+  "devDependencies": {
+    "@types/node": "^26.0.0",
+    "@types/react": "^18.3.0",
+    "typescript": "^5.7.0"
+  },
+  "scripts": {
+    "build": "ray build -e dist",
+    "dev": "ray develop",
+    "lint": "ray lint"
+  }
+}

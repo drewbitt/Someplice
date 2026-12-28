@@ -62,3 +62,51 @@ export function classifyHighlightLine(line: string, goals: Goal[]): HighlightLin
 	const goal = goals.find((g) => g.orderNumber === goalOrderNumber);
 	return goal ? { kind: 'goal', goal } : { kind: 'unknown' };
 }
+
+/**
+ * Render saved intention drafts as `N) text` shorthand lines against active goals.
+ * Drafts referencing archived/inactive or missing goals are omitted so invalid `0)` lines are never emitted.
+ */
+export function formatDraftsAsText(
+	drafts: ReadonlyArray<{ goalId: number; text: string; subIntentionQualifier: string | null }>,
+	goals: ReadonlyArray<Goal>
+): string {
+	const activeOrderById = new Map(
+		goals
+			.filter((g) => g.active === 1 && g.orderNumber > 0 && g.id !== null)
+			.map((g) => [g.id!, g.orderNumber])
+	);
+	const lines: string[] = [];
+	for (const draft of drafts) {
+		const orderNumber = activeOrderById.get(draft.goalId);
+		if (orderNumber === undefined) continue;
+		lines.push(`${orderNumber}${draft.subIntentionQualifier ?? ''}) ${draft.text}`);
+	}
+	return lines.join('\n');
+}
+
+// Everything interpolated into highlight output lands in an innerHTML write, so escape
+// text content and only allow injection-proof CSS color forms inline.
+const escapeHtml = (text: string) =>
+	text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+const SAFE_CSS_COLOR = /^#[0-9a-fA-F]{3,8}$|^[a-zA-Z]+$|^[a-zA-Z]+\([^"'<>;{}\\]{1,64}\)$/;
+
+export function highlightIntentions(value: string, goals: Goal[]): string {
+	return value
+		.split('\n')
+		.map((line) => {
+			const escaped = escapeHtml(line);
+			const result = classifyHighlightLine(line, goals);
+			if (result.kind === 'goal') {
+				const style = SAFE_CSS_COLOR.test(result.goal.color)
+					? ` style="--goal-color: ${result.goal.color}"`
+					: '';
+				return `<span class="goal__editor__span goal-text"${style}>${escaped}</span>`;
+			}
+			if (result.kind === 'unknown') {
+				return `<span class="border-b-2 border-dashed border-blue-600">${escaped}</span>`;
+			}
+			return escaped;
+		})
+		.join('\n');
+}

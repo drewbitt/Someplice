@@ -13,7 +13,10 @@ export const API_SCOPES = [
 	'focus:write',
 	'outcomes:read',
 	'outcomes:write',
-	'journey:read'
+	'journey:read',
+	'export:read',
+	'settings:read',
+	'settings:write'
 ] as const;
 
 export type ApiScope = (typeof API_SCOPES)[number];

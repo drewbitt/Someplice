@@ -2,6 +2,8 @@ import { describe, expect, it } from 'vite-plus/test';
 import type { Goal } from '#lib/orpc/types.js';
 import {
 	classifyHighlightLine,
+	formatDraftsAsText,
+	highlightIntentions,
 	parseIntentionDraft,
 	parseIntentionLine
 } from './intentions-parser.js';
@@ -114,6 +116,52 @@ describe('intentions-parser', () => {
 			expect(classifyHighlightLine('1abcd) Too long', goals)).toEqual({ kind: 'plain' });
 			expect(classifyHighlightLine('1)foo', goals)).toEqual({ kind: 'plain' });
 			expect(classifyHighlightLine('plain text', goals)).toEqual({ kind: 'plain' });
+		});
+	});
+
+	describe('formatDraftsAsText', () => {
+		it('formats active-goal drafts and skips archived or missing goals', () => {
+			const withArchived: Goal[] = [
+				...goals,
+				{ id: 30, active: 0, orderNumber: 0, title: 'Archived', description: null, color: '#999' }
+			];
+			expect(
+				formatDraftsAsText(
+					[
+						{ goalId: 10, text: 'Run 5k', subIntentionQualifier: null },
+						{ goalId: 30, text: 'Should skip archived', subIntentionQualifier: null },
+						{ goalId: 99, text: 'Should skip missing', subIntentionQualifier: null },
+						{ goalId: 20, text: 'Write tests', subIntentionQualifier: 'a' }
+					],
+					withArchived
+				)
+			).toBe('1) Run 5k\n2a) Write tests');
+			expect(formatDraftsAsText([], goals)).toBe('');
+		});
+	});
+
+	describe('highlightIntentions', () => {
+		it('escapes HTML and guards CSS color values', () => {
+			const unsafeGoals: Goal[] = [
+				{
+					id: 1,
+					active: 1,
+					orderNumber: 1,
+					title: 'Unsafe',
+					description: null,
+					color: 'red;background:url(x)'
+				}
+			];
+			const html = highlightIntentions('1) <script>\n3) Unknown\nPlain & text', [
+				...unsafeGoals,
+				goals[1]
+			]);
+			expect(html).toContain('<span class="goal__editor__span goal-text">1) &lt;script&gt;</span>');
+			expect(html).not.toContain('background:url');
+			expect(html).toContain(
+				'<span class="border-b-2 border-dashed border-blue-600">3) Unknown</span>'
+			);
+			expect(html).toContain('Plain &amp; text');
 		});
 	});
 });

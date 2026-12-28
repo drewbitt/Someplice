@@ -381,8 +381,9 @@
 	{#if timerState.totals.seconds > 0}
 		<p class="mt-5 border-t border-base-300 pt-4 text-sm text-base-content/75">
 			{timerState.totals.pomodoros}
-			{timerState.totals.pomodoros === 1 ? 'Pomodoro' : 'Pomodoros'} ·
-			{Math.floor(timerState.totals.seconds / 60)} min recorded today
+			{timerState.totals.pomodoros === 1 ? 'Pomodoro' : 'Pomodoros'}{' · '}{Math.floor(
+				timerState.totals.seconds / 60
+			)}{' min recorded today'}
 		</p>
 	{/if}
 	{#if timerState.recent.length > 0}
@@ -399,8 +400,7 @@
 						<span class="min-w-0 break-words">
 							{session.kind === 'break' ? 'Break' : (session.intentionText ?? 'Unassigned')}
 							<span class="text-base-content/75">
-								·
-								{session.kind === 'pomodoro'
+								{'· '}{session.kind === 'pomodoro'
 									? 'Pomodoro'
 									: session.kind === 'hourglass'
 										? 'Hourglass'

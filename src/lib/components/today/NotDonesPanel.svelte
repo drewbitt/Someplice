@@ -160,8 +160,9 @@
 								{group.representative.text}
 							</p>
 							<p class="mt-1 text-xs text-base-content/60">
-								{dayFor(group.representative)} ·
-								{group.representative.status === 'not_today' ? 'Deferred' : 'Unfinished'}
+								{dayFor(group.representative)}{' · '}{group.representative.status === 'not_today'
+									? 'Deferred'
+									: 'Unfinished'}
 								{#if group.missCount >= 2}
 									· {group.missCount} unfinished days
 								{/if}

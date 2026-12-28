@@ -298,8 +298,9 @@
 			Finish reviewing {reviewHeadingFormatter.format(intentionDate)}
 		</h1>
 		<p class="mb-5 text-center text-lg">
-			Reflect on what you did towards your goals
-			{daysAgo === 1 ? 'yesterday' : `${daysAgo} days ago`}:
+			Reflect on what you did towards your goals{' '}{daysAgo === 1
+				? 'yesterday'
+				: `${daysAgo} days ago`}:
 		</p>
 		{#if showPageLoadingSpinner}
 			<div class="flex justify-center" role="status" aria-label="Loading review">

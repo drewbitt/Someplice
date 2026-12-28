@@ -167,3 +167,66 @@ test.each([
 		);
 	}
 );
+
+test('returns saved drafts without auto-inserting them into today intentions', async () => {
+	setDb(createDb(':memory:'));
+	const db = getDb();
+	await runMigrations(db);
+	await seedTestUser(db);
+	vi.useFakeTimers({ toFake: ['Date'] });
+	vi.setSystemTime(new Date('2026-10-20T12:00:00.000Z'));
+	await db
+		.insertInto('goals')
+		.values({
+			id: 1,
+			userId: DEFAULT_USER_ID,
+			title: 'Ship',
+			description: '',
+			color: 'navy',
+			active: 1,
+			orderNumber: 1
+		})
+		.execute();
+	await db
+		.insertInto('intention_drafts')
+		.values({
+			userId: DEFAULT_USER_ID,
+			goalId: 1,
+			orderNumber: 1,
+			text: 'Draft task for tomorrow',
+			subIntentionQualifier: 'a',
+			createdAt: '2026-10-19T23:00:00.000Z',
+			updatedAt: '2026-10-19T23:00:00.000Z'
+		})
+		.execute();
+
+	const event = mockEvent();
+	const emptyDay = await load(event);
+	expect(emptyDay.intentions).toEqual([]);
+	expect(emptyDay.drafts).toMatchObject([
+		{
+			goalId: 1,
+			orderNumber: 1,
+			text: 'Draft task for tomorrow',
+			subIntentionQualifier: 'a'
+		}
+	]);
+
+	await db
+		.insertInto('intentions')
+		.values({
+			userId: DEFAULT_USER_ID,
+			goalId: 1,
+			orderNumber: 1,
+			status: 'pending',
+			text: 'Already set today',
+			day: '2026-10-20',
+			date: '2026-10-20T12:00:00.000Z'
+		})
+		.execute();
+
+	const setDay = await load(event);
+	expect(setDay.intentions.map((i) => i.text)).toEqual(['Already set today']);
+	expect(setDay.drafts).toHaveLength(1);
+	expect(setDay.drafts[0].text).toBe('Draft task for tomorrow');
+});

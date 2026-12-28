@@ -1,6 +1,5 @@
 import { ORPCError } from '@orpc/server';
 import { RPCHandler } from '@orpc/server/fetch';
-import { CORSPlugin } from '@orpc/server/plugins';
 import { OpenAPIHandler } from '@orpc/openapi/fetch';
 import { OpenAPIReferencePlugin } from '@orpc/openapi/plugins';
 import { ZodToJsonSchemaConverter } from '@orpc/zod/zod4';
@@ -8,34 +7,85 @@ import { getDb } from '#lib/db/db.js';
 import { authenticateBearerToken } from '#lib/server/auth/api-token.js';
 import { getPublicOrigin } from '#lib/server/auth/config.js';
 import { createV1Client, router, v1Router } from './router.js';
-import { formatTodayPlainText } from './routes/v1.js';
+import {
+	DraftRowSchema,
+	FocusStateOutputSchema,
+	formatTodayPlainText,
+	PublicGoalSchema,
+	PublicIntentionSchema,
+	PublicPrioritySchema,
+	TodayOutputSchema,
+	UserExportSchema
+} from './routes/v1.js';
 import { customJsonSerializers } from './serializers.js';
 
 const NO_STORE_HEADERS = { 'cache-control': 'no-store' } as const;
 const PUBLIC_V1_PATHS = new Set(['/api/v1/openapi.json', '/api/v1/docs', '/api/v1/docs/']);
 
-function allowedCorsOrigin(requestOrigin: string): string | undefined {
+function configuredCorsOrigins(): string[] {
 	const raw = process.env.SOMEPLICE_API_CORS_ORIGIN?.trim();
-	if (!raw) return undefined;
-	const allowed = raw
+	if (!raw) return [];
+	return raw
 		.split(',')
 		.map((s) => s.trim())
 		.filter(Boolean);
-	if (allowed.includes('*')) return '*';
-	return allowed.includes(requestOrigin) ? requestOrigin : undefined;
 }
 
 function corsHeaders(request: Request): Record<string, string> {
 	const origin = request.headers.get('origin');
-	if (!origin) return {};
-	const allowed = allowedCorsOrigin(origin);
-	if (!allowed) return {};
-	return allowed === '*'
-		? { 'access-control-allow-origin': '*' }
-		: { 'access-control-allow-origin': allowed, vary: 'Origin' };
+	const allowed = configuredCorsOrigins();
+	if (!origin || allowed.length === 0) return {};
+	if (allowed.includes('*')) return { 'access-control-allow-origin': '*' };
+	return allowed.includes(origin) ? { 'access-control-allow-origin': origin, vary: 'Origin' } : {};
+}
+
+/**
+ * CORS headers for publicly cacheable docs (`/llms.txt`, `/SKILL.md`, OpenAPI).
+ * Always emits `Vary: Origin` when specific origins are configured so a non-CORS cache hit
+ * cannot poison subsequent cross-origin requests.
+ */
+export function publicDocCorsHeaders(request: Request): Record<string, string> {
+	const configured = configuredCorsOrigins();
+	if (configured.length === 0) return {};
+	if (configured.includes('*')) return { 'access-control-allow-origin': '*' };
+	return { ...corsHeaders(request), vary: 'Origin' };
+}
+
+export function publicDocCacheControl(): string {
+	const hasConfiguredOrigin = Boolean(
+		process.env.ORIGIN?.trim() || process.env.SOMEPLICE_PUBLIC_ORIGIN?.trim()
+	);
+	return hasConfiguredOrigin ? 'public, max-age=300' : 'private, max-age=300';
+}
+
+function applyResponseHeaders(
+	request: Request,
+	response: Response,
+	isPublicDoc: boolean
+): Response {
+	const headers = new Headers(response.headers);
+	headers.set('cache-control', isPublicDoc ? publicDocCacheControl() : 'no-store');
+	const cors = isPublicDoc ? publicDocCorsHeaders(request) : corsHeaders(request);
+	for (const [key, value] of Object.entries(cors)) {
+		if (key === 'vary') {
+			const existing = headers.get('vary');
+			if (!existing) headers.set('vary', value);
+			else if (!existing.toLowerCase().includes(value.toLowerCase())) {
+				headers.set('vary', `${existing}, ${value}`);
+			}
+		} else {
+			headers.set(key, value);
+		}
+	}
+	return new Response(response.body, {
+		status: response.status,
+		statusText: response.statusText,
+		headers
+	});
 }
 
 function jsonError(
+	request: Request,
 	code: string,
 	status: number,
 	message: string,
@@ -46,6 +96,7 @@ function jsonError(
 		headers: {
 			...NO_STORE_HEADERS,
 			'content-type': 'application/json',
+			...corsHeaders(request),
 			...extraHeaders
 		}
 	});
@@ -55,27 +106,45 @@ export const rpcHandler = new RPCHandler(router, { customJsonSerializers });
 
 export const openApiHandler = new OpenAPIHandler(v1Router, {
 	plugins: [
-		new CORSPlugin({
-			origin: (origin) => allowedCorsOrigin(origin),
-			allowMethods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
-			allowHeaders: ['Authorization', 'Content-Type']
-		}),
 		new OpenAPIReferencePlugin({
 			docsPath: '/docs',
 			specPath: '/openapi.json',
 			docsTitle: 'Someplice API Reference',
 			schemaConverters: [new ZodToJsonSchemaConverter()],
+			docsConfig: {
+				defaultHttpClient: { targetKey: 'shell', clientKey: 'curl' },
+				authentication: { preferredSecurityScheme: 'bearerAuth' }
+			},
 			specGenerateOptions: ({ request }) => {
 				const origin = getPublicOrigin(new URL(request.url).origin).replace(/\/+$/, '');
 				return {
 					info: {
 						title: 'Someplice API',
 						version: '1.0.0',
-						description:
-							'Self-hosted goals, daily intentions, focus timer, outcomes, and journey REST API. Authenticate with a per-user scoped Bearer token created in /settings.'
+						description: [
+							'Self-hosted goals, daily intentions, tomorrow drafts, focus timer, outcomes, journey, settings, and JSON export REST API.',
+							'',
+							'Authenticate with a per-user scoped Bearer token (`spl_...`) created in `/settings`.',
+							'',
+							'- **Shorthand**: `1) Task` or `2a) Subtask` targets active goal slots `1`–`9`.',
+							'- **NotDones**: Repeating `)` (e.g. `2))`, `2)))`) indicates consecutive unfinished days.',
+							'- **Drafts**: `/drafts` holds a dateless one-day-ahead buffer that prefills the Today box and never auto-commits.',
+							'- **Day rollover**: Days roll over at the user timezone and `dayStartHour` (0–11, via `/settings`).',
+							`- **Agent skill**: ${origin}/SKILL.md · **Summary**: ${origin}/llms.txt`
+						].join('\n')
 					},
 					servers: [{ url: `${origin}/api/v1` }],
 					security: [{ bearerAuth: [] }],
+					commonSchemas: {
+						Goal: { schema: PublicGoalSchema, strategy: 'output' },
+						Intention: { schema: PublicIntentionSchema, strategy: 'output' },
+						Priority: { schema: PublicPrioritySchema, strategy: 'output' },
+						Draft: { schema: DraftRowSchema, strategy: 'output' },
+						TodaySnapshot: { schema: TodayOutputSchema, strategy: 'output' },
+						FocusState: { schema: FocusStateOutputSchema, strategy: 'output' },
+						UserExport: { schema: UserExportSchema, strategy: 'output' },
+						UndefinedError: { error: 'UndefinedError' }
+					},
 					components: {
 						securitySchemes: {
 							bearerAuth: {
@@ -91,21 +160,33 @@ export const openApiHandler = new OpenAPIHandler(v1Router, {
 	]
 });
 
-/** Handles any `/api/v1/*` HTTP request (OpenAPI spec/docs, CORS preflight, plain-text `/today`, or oRPC OpenAPIHandler). */
+/** Handles any `/api/v1/*` HTTP request (CORS preflight, OpenAPI spec/docs, plain-text `/today`, or oRPC OpenAPIHandler). */
 export async function handleApiV1Request(request: Request, url: URL): Promise<Response> {
-	const isPublicDoc = request.method === 'GET' && PUBLIC_V1_PATHS.has(url.pathname);
-	const isCorsPreflight =
-		request.method === 'OPTIONS' && Boolean(process.env.SOMEPLICE_API_CORS_ORIGIN?.trim());
-	const bypassAuth = isPublicDoc || isCorsPreflight;
+	if (request.method === 'OPTIONS') {
+		const cors = corsHeaders(request);
+		return new Response(null, {
+			status: 204,
+			headers: {
+				...NO_STORE_HEADERS,
+				...cors,
+				...(Object.keys(cors).length > 0
+					? {
+							'access-control-allow-methods': 'GET, POST, PUT, PATCH, DELETE, OPTIONS',
+							'access-control-allow-headers': 'Authorization, Content-Type'
+						}
+					: {})
+			}
+		});
+	}
 
-	const apiAuth = bypassAuth
+	const isPublicDoc = request.method === 'GET' && PUBLIC_V1_PATHS.has(url.pathname);
+	const apiAuth = isPublicDoc
 		? null
 		: await authenticateBearerToken(getDb(), request.headers.get('authorization'));
 
-	if (!bypassAuth && !apiAuth) {
-		return jsonError('UNAUTHORIZED', 401, 'Missing or invalid Bearer token.', {
-			'www-authenticate': 'Bearer',
-			...corsHeaders(request)
+	if (!isPublicDoc && !apiAuth) {
+		return jsonError(request, 'UNAUTHORIZED', 401, 'Missing or invalid Bearer token.', {
+			'www-authenticate': 'Bearer'
 		});
 	}
 
@@ -125,20 +206,20 @@ export async function handleApiV1Request(request: Request, url: URL): Promise<Re
 		if (wantsText) {
 			try {
 				const snapshot = await createV1Client(context).today();
-				return new Response(formatTodayPlainText(snapshot), {
-					status: 200,
-					headers: {
-						...NO_STORE_HEADERS,
-						'content-type': 'text/plain; charset=utf-8',
-						...corsHeaders(request)
-					}
-				});
+				return applyResponseHeaders(
+					request,
+					new Response(formatTodayPlainText(snapshot), {
+						status: 200,
+						headers: { 'content-type': 'text/plain; charset=utf-8' }
+					}),
+					false
+				);
 			} catch (err) {
 				const status = err instanceof ORPCError ? err.status : 500;
 				const code = err instanceof ORPCError ? err.code : 'INTERNAL_SERVER_ERROR';
 				const message =
 					err instanceof ORPCError && status < 500 ? err.message : 'Internal server error';
-				return jsonError(code, status, message, corsHeaders(request));
+				return jsonError(request, code, status, message);
 			}
 		}
 	}
@@ -149,24 +230,8 @@ export async function handleApiV1Request(request: Request, url: URL): Promise<Re
 	});
 
 	if (!matched) {
-		return jsonError('NOT_FOUND', 404, 'Endpoint not found.', corsHeaders(request));
+		return jsonError(request, 'NOT_FOUND', 404, 'Endpoint not found.');
 	}
 
-	const headers = new Headers(response.headers);
-	const hasConfiguredOrigin = Boolean(
-		process.env.ORIGIN?.trim() || process.env.SOMEPLICE_PUBLIC_ORIGIN?.trim()
-	);
-	headers.set(
-		'cache-control',
-		isPublicDoc
-			? hasConfiguredOrigin
-				? 'public, max-age=300'
-				: 'private, max-age=300'
-			: 'no-store'
-	);
-	return new Response(response.body, {
-		status: response.status,
-		statusText: response.statusText,
-		headers
-	});
+	return applyResponseHeaders(request, response, isPublicDoc);
 }
