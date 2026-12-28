@@ -1,3 +1,4 @@
+import { traverseContractProcedures } from '@orpc/server';
 import { v1 } from '#lib/orpc/routes/v1.js';
 
 interface EndpointMeta {
@@ -9,33 +10,21 @@ interface EndpointMeta {
 
 function listV1Endpoints(): EndpointMeta[] {
 	const entries: EndpointMeta[] = [];
-	for (const proc of Object.values(v1)) {
-		const route = (
-			proc as unknown as {
-				'~orpc'?: {
-					route?: {
-						method?: string;
-						path?: string;
-						summary?: string;
-						spec?: (op: Record<string, unknown>) => { 'x-scopes'?: string[] };
-					};
-				};
-			}
-		)['~orpc']?.route;
-		if (!route) continue;
-		const method = typeof route.method === 'string' ? route.method.toUpperCase() : 'POST';
-		const path = typeof route.path === 'string' ? route.path : '';
-		const summary = typeof route.summary === 'string' ? route.summary : '';
-		const specFn = route.spec;
-		let scope = 'any token';
-		if (typeof specFn === 'function') {
-			const spec = specFn({});
-			if (Array.isArray(spec['x-scopes']) && spec['x-scopes'].length > 0) {
-				scope = spec['x-scopes'].map((s) => `\`${s}\``).join(', ');
-			}
-		}
-		entries.push({ method, path: `/api/v1${path}`, summary, scope });
-	}
+	traverseContractProcedures({ router: v1, path: [] }, ({ contract }) => {
+		const route = contract['~orpc'].route;
+		const spec = typeof route.spec === 'function' ? route.spec({}) : undefined;
+		const scopes = spec && 'x-scopes' in spec ? spec['x-scopes'] : undefined;
+		const scope =
+			Array.isArray(scopes) && scopes.length > 0
+				? scopes.map((s) => `\`${s}\``).join(', ')
+				: 'any token';
+		entries.push({
+			method: (route.method ?? 'POST').toUpperCase(),
+			path: `/api/v1${route.path ?? ''}`,
+			summary: route.summary ?? '',
+			scope
+		});
+	});
 	return entries;
 }
 

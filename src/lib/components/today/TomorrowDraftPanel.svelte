@@ -75,11 +75,17 @@
 		errorMessage = '';
 		saving = true;
 		try {
-			const updated = await orpc().drafts.replaceAll({ items: rows });
+			const items = rows.map((row, idx) => ({
+				goalId: row.goalId,
+				orderNumber: idx + 1,
+				text: row.text,
+				subIntentionQualifier: row.subIntentionQualifier
+			}));
+			const updated = await orpc().drafts.replaceAll({ items });
 			const nextText = formatDraftsAsText(updated, goals);
 			lastSyncedSavedText = nextText;
 			draftText = nextText;
-			feedback = rows.length === 0 ? 'Tomorrow draft cleared.' : 'Draft saved for tomorrow.';
+			feedback = items.length === 0 ? 'Tomorrow draft cleared.' : 'Draft saved for tomorrow.';
 			await refreshAll();
 		} catch (error) {
 			appLogger.error('Error saving tomorrow draft', error);
@@ -95,7 +101,7 @@
 		feedback = '';
 		saving = true;
 		try {
-			await orpc().drafts.replaceAll({ items: [] });
+			await orpc().drafts.clear();
 			lastSyncedSavedText = '';
 			draftText = '';
 			feedback = 'Tomorrow draft cleared.';

@@ -74,12 +74,13 @@ export const v1Authed = authed.errors({
 	CONFLICT: { status: 409, message: 'Request conflicts with current state.' }
 });
 
-export const scoped = (requiredScope: ApiScope) =>
+export const scoped = (requiredScope: ApiScope, tag: string) =>
 	v1Authed
 		.errors({
 			FORBIDDEN: { status: 403, message: `Token requires the "${requiredScope}" scope.` }
 		})
 		.route({
+			tags: [tag],
 			spec: (spec) => ({
 				...spec,
 				'x-scopes': [requiredScope]

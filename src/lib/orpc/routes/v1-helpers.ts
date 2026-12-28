@@ -18,15 +18,7 @@ export const PUBLIC_GOAL_COLUMNS = [
 	'color'
 ] as const;
 
-export const PUBLIC_INTENTION_COLUMNS = [
-	'id',
-	'goalId',
-	'orderNumber',
-	'status',
-	'text',
-	'subIntentionQualifier',
-	'date'
-] as const;
+export { intentionColumns as PUBLIC_INTENTION_COLUMNS } from './intentions.js';
 
 export const PUBLIC_PRIORITY_COLUMNS = [
 	'id',
@@ -88,32 +80,18 @@ JSON_SCHEMA_REGISTRY.add(OptionalShorthandTextInputSchema, {
 	examples: [{ text: '1) Prep demo\n2a) Stretch' }]
 });
 
-export const BatchCreateIntentionsInputSchema = z.union([
-	ShorthandTextInputSchema,
-	z
-		.object({
-			items: z.array(StructuredIntentionItemSchema).min(1).max(50)
-		})
-		.strict()
-]);
+const textOrItems = <T extends z.ZodType>(text: T, min: number) =>
+	z.union([
+		text,
+		z.object({ items: z.array(StructuredIntentionItemSchema).min(min).max(50) }).strict()
+	]);
 
+export const BatchCreateIntentionsInputSchema = textOrItems(ShorthandTextInputSchema, 1);
 export const ReplaceDraftsInputSchema = z.union([
 	OptionalShorthandTextInputSchema,
-	z
-		.object({
-			items: z.array(StructuredIntentionItemSchema).max(50)
-		})
-		.strict()
+	z.object({ items: z.array(StructuredIntentionItemSchema).max(50) }).strict()
 ]);
-
-export const AppendDraftsInputSchema = z.union([
-	ShorthandTextInputSchema,
-	z
-		.object({
-			items: z.array(StructuredIntentionItemSchema).min(1).max(50)
-		})
-		.strict()
-]);
+export const AppendDraftsInputSchema = textOrItems(ShorthandTextInputSchema, 1);
 
 export function withId<T extends { id: number | null }>(row: T): Omit<T, 'id'> & { id: number } {
 	return { ...row, id: row.id! };

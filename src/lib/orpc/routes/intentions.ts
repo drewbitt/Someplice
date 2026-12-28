@@ -15,7 +15,7 @@ import {
 import { adjustToUTCStartAndEndOfDay } from '#lib/utils/index.js';
 import { INTENTION_STATUSES } from '../enums.js';
 
-const intentionColumns = [
+export const intentionColumns = [
 	'id',
 	'goalId',
 	'orderNumber',

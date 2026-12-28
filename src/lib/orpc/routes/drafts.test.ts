@@ -49,28 +49,34 @@ describe('drafts router', () => {
 		expect(await bobCaller.drafts.list()).toEqual([]);
 
 		// Bob clearing drafts does not affect Alice
-		expect(await bobCaller.drafts.replaceAll({ items: [] })).toEqual([]);
+		expect(await bobCaller.drafts.clear()).toEqual({ cleared: 0 });
 		expect(await aliceCaller.drafts.list()).toHaveLength(2);
 
 		// Empty replaceAll clears Alice's drafts
 		expect(await aliceCaller.drafts.replaceAll({ items: [] })).toEqual([]);
 		expect(await aliceCaller.drafts.list()).toEqual([]);
+
+		await aliceCaller.drafts.replaceAll({
+			items: [{ goalId: aliceGoal1, orderNumber: 1, text: 'Clear me', subIntentionQualifier: null }]
+		});
+		expect(await aliceCaller.drafts.clear()).toEqual({ cleared: 1 });
+		expect(await aliceCaller.drafts.list()).toEqual([]);
 	});
 
 	it('rejects cross-tenant or nonexistent goalIds with NOT_FOUND without wiping existing drafts', async () => {
 		await aliceCaller.drafts.replaceAll({
-			items: [{ goalId: aliceGoal1, text: 'Keep me' }]
+			items: [{ goalId: aliceGoal1, orderNumber: 1, text: 'Keep me', subIntentionQualifier: null }]
 		});
 
 		await expect(
 			aliceCaller.drafts.replaceAll({
-				items: [{ goalId: bobGoal, text: 'Steal' }]
+				items: [{ goalId: bobGoal, orderNumber: 1, text: 'Steal', subIntentionQualifier: null }]
 			})
 		).rejects.toMatchObject({ code: 'NOT_FOUND' });
 
 		await expect(
 			aliceCaller.drafts.replaceAll({
-				items: [{ goalId: 9999, text: 'Missing' }]
+				items: [{ goalId: 9999, orderNumber: 1, text: 'Missing', subIntentionQualifier: null }]
 			})
 		).rejects.toMatchObject({ code: 'NOT_FOUND' });
 

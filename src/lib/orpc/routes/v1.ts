@@ -19,7 +19,7 @@ import type { JourneyWindow } from '#lib/components/journey/windows.js';
 import { buildUserExport, UserExportSchema } from '#lib/server/export.js';
 import { formatDraftsAsText } from '#lib/utils/intentions-parser.js';
 import { groupNotDones, intentionMatchKey } from '#lib/utils/notDones.js';
-import { drafts, DraftRowSchema, PUBLIC_DRAFT_COLUMNS } from './drafts.js';
+import { drafts, DraftRowSchema, PUBLIC_DRAFT_COLUMNS, type DraftRow } from './drafts.js';
 import { focus, loadTimerPreferences, TimerPreferences } from './focus.js';
 import { goals } from './goals.js';
 import { intentions, IntentionsSchema } from './intentions.js';
@@ -151,15 +151,7 @@ const PublicJourneyWindowSchema = z.object({
 });
 
 function toPublicIntention<
-	T extends {
-		id: number | null;
-		goalId: number;
-		orderNumber: number;
-		status: (typeof INTENTION_STATUSES)[number];
-		text: string;
-		subIntentionQualifier: string | null;
-		date: string;
-	}
+	T extends Omit<z.output<typeof IntentionsSchema>, 'id'> & { id: number | null; date: string }
 >(row: T) {
 	return { ...withId(row), day: row.date.slice(0, 10) };
 }
@@ -267,6 +259,15 @@ export const MeOutputSchema = SettingsOutputSchema.extend({
 	scopes: z.array(z.string())
 });
 
+const TodayIntentionSchema = z.object({
+	id: PersistedId,
+	goalId: PersistedId,
+	text: z.string(),
+	status: z.enum(INTENTION_STATUSES),
+	orderNumber: z.number().int(),
+	subIntentionQualifier: z.string().nullable()
+});
+
 export const TodayOutputSchema = z.object({
 	day: z.string().describe('Current calendar day in the user timezone (YYYY-MM-DD).'),
 	goals: z.array(
@@ -277,27 +278,10 @@ export const TodayOutputSchema = z.object({
 			orderNumber: z.number().int()
 		})
 	),
-	intentions: z.array(
-		z.object({
-			id: PersistedId,
-			goalId: PersistedId,
-			text: z.string(),
-			status: z.enum(INTENTION_STATUSES),
-			orderNumber: z.number().int(),
-			subIntentionQualifier: z.string().nullable()
-		})
+	intentions: z.array(TodayIntentionSchema),
+	nextAction: TodayIntentionSchema.nullable().describe(
+		'First pending intention for today, or null if none.'
 	),
-	nextAction: z
-		.object({
-			id: PersistedId,
-			goalId: PersistedId,
-			text: z.string(),
-			status: z.enum(INTENTION_STATUSES),
-			orderNumber: z.number().int(),
-			subIntentionQualifier: z.string().nullable()
-		})
-		.nullable()
-		.describe('First pending intention for today, or null if none.'),
 	timer: z
 		.object({
 			kind: z.enum(FOCUS_KINDS),
@@ -318,11 +302,7 @@ export const TodayOutputSchema = z.object({
 		.describe('YYYY-MM-DD date awaiting review, or null.'),
 	notDones: z
 		.array(
-			z.object({
-				id: PersistedId,
-				goalId: PersistedId,
-				text: z.string(),
-				status: z.enum(INTENTION_STATUSES),
+			TodayIntentionSchema.omit({ orderNumber: true, subIntentionQualifier: true }).extend({
 				day: z.string(),
 				subIntentionQualifier: z.string().nullable(),
 				missCount: z
@@ -422,6 +402,10 @@ export function formatTodayPlainText(data: TodaySnapshot): string {
 }
 
 const DraftsOutputSchema = z.object({ drafts: z.array(DraftRowSchema), text: z.string() });
+const draftsOut = (drafts: DraftRow[], goals: Parameters<typeof formatDraftsAsText>[1]) => ({
+	drafts,
+	text: formatDraftsAsText(drafts, goals)
+});
 const DayParamSchema = z.object({ date: z.iso.date() });
 const IdParamSchema = z.object({ id: z.coerce.number().int().positive() });
 
@@ -448,7 +432,7 @@ export const v1 = {
 			};
 		}),
 
-	today: scoped('today:read')
+	today: scoped('today:read', 'Today')
 		.route({
 			operationId: 'getToday',
 			method: 'GET',
@@ -456,8 +440,7 @@ export const v1 = {
 			summary:
 				"Get today's active goals, intentions, nextAction, focus timer, review status, and NotDones",
 			description:
-				'Supports Accept: text/plain or ?format=text for compact status-bar and terminal output.',
-			tags: ['Today']
+				'Supports Accept: text/plain or ?format=text for compact status-bar and terminal output.'
 		})
 		.input(z.object({ format: z.enum(['json', 'text']).optional() }).optional())
 		.output(TodayOutputSchema)
@@ -600,13 +583,12 @@ export const v1 = {
 				});
 		}),
 
-	listGoals: scoped('goals:read')
+	listGoals: scoped('goals:read', 'Goals')
 		.route({
 			operationId: 'listGoals',
 			method: 'GET',
 			path: '/goals',
-			summary: 'List goals with their active priority',
-			tags: ['Goals']
+			summary: 'List goals with their active priority'
 		})
 		.input(z.object({ active: z.stringbool().optional().default(true) }).optional())
 		.output(z.object({ goals: z.array(GoalWithPrioritySchema) }))
@@ -626,13 +608,12 @@ export const v1 = {
 			};
 		}),
 
-	createGoal: scoped('goals:write')
+	createGoal: scoped('goals:write', 'Goals')
 		.route({
 			operationId: 'createGoal',
 			method: 'POST',
 			path: '/goals',
 			summary: 'Create a new active goal',
-			tags: ['Goals'],
 			successStatus: 201
 		})
 		.input(
@@ -659,13 +640,12 @@ export const v1 = {
 			return { goal: withId(goal) };
 		}),
 
-	patchGoal: scoped('goals:write')
+	patchGoal: scoped('goals:write', 'Goals')
 		.route({
 			operationId: 'updateGoal',
 			method: 'PATCH',
 			path: '/goals/{id}',
-			summary: 'Update a goal title, description, or color',
-			tags: ['Goals']
+			summary: 'Update a goal title, description, or color'
 		})
 		.input(
 			IdParamSchema.extend({
@@ -698,14 +678,13 @@ export const v1 = {
 			return { goal: withId(updated) };
 		}),
 
-	archiveGoal: scoped('goals:write')
+	archiveGoal: scoped('goals:write', 'Goals')
 		.route({
 			operationId: 'archiveGoal',
 			method: 'POST',
 			path: '/goals/{id}/archive',
 			summary: 'Archive an active goal while preserving its history',
-			description: 'Compacts remaining active goal slot numbers (1–9) and records an end log.',
-			tags: ['Goals']
+			description: 'Compacts remaining active goal slot numbers (1–9) and records an end log.'
 		})
 		.input(IdParamSchema)
 		.output(z.object({ goal: PublicGoalSchema }))
@@ -720,14 +699,13 @@ export const v1 = {
 			return { goal: withId(goal) };
 		}),
 
-	restoreGoal: scoped('goals:write')
+	restoreGoal: scoped('goals:write', 'Goals')
 		.route({
 			operationId: 'restoreGoal',
 			method: 'POST',
 			path: '/goals/{id}/restore',
 			summary: 'Restore an archived goal to the next open active slot',
-			description: 'Fails with 400 if 9 active goals already exist or the goal is already active.',
-			tags: ['Goals']
+			description: 'Fails with 400 if 9 active goals already exist or the goal is already active.'
 		})
 		.input(IdParamSchema)
 		.output(z.object({ goal: PublicGoalSchema }))
@@ -742,14 +720,13 @@ export const v1 = {
 			return { goal: withId(goal) };
 		}),
 
-	deleteGoal: scoped('goals:write')
+	deleteGoal: scoped('goals:write', 'Goals')
 		.route({
 			operationId: 'deleteGoal',
 			method: 'DELETE',
 			path: '/goals/{id}',
 			summary: 'Permanently delete a goal and cascade-delete its history',
 			description: 'Irreversible. Prefer POST /goals/{id}/archive to retire a goal safely.',
-			tags: ['Goals'],
 			successStatus: 204
 		})
 		.input(IdParamSchema)
@@ -757,14 +734,13 @@ export const v1 = {
 			await internal(context).goals.delete(input.id);
 		}),
 
-	reorderGoals: scoped('goals:write')
+	reorderGoals: scoped('goals:write', 'Goals')
 		.route({
 			operationId: 'reorderGoals',
 			method: 'POST',
 			path: '/goals/reorder',
 			summary: 'Reorder all active goals',
-			description: 'Must include every active goal ID exactly once in the desired slot order.',
-			tags: ['Goals']
+			description: 'Must include every active goal ID exactly once in the desired slot order.'
 		})
 		.input(
 			z.object({
@@ -780,13 +756,12 @@ export const v1 = {
 			goals: (await internal(context).goals.reorder(input.goalIds)).map(withId)
 		})),
 
-	upsertGoalPriority: scoped('goals:write')
+	upsertGoalPriority: scoped('goals:write', 'Goals')
 		.route({
 			operationId: 'upsertGoalPriority',
 			method: 'PUT',
 			path: '/goals/{id}/priority',
-			summary: 'Set or update the active top priority for a goal',
-			tags: ['Goals']
+			summary: 'Set or update the active top priority for a goal'
 		})
 		.input(
 			IdParamSchema.extend({
@@ -811,13 +786,12 @@ export const v1 = {
 			return { priority: withId(row) };
 		}),
 
-	completeGoalPriority: scoped('goals:write')
+	completeGoalPriority: scoped('goals:write', 'Goals')
 		.route({
 			operationId: 'completeGoalPriority',
 			method: 'POST',
 			path: '/goals/{id}/priority/complete',
-			summary: 'Complete the active top priority for a goal with an optional reflection',
-			tags: ['Goals']
+			summary: 'Complete the active top priority for a goal with an optional reflection'
 		})
 		.input(
 			IdParamSchema.extend({
@@ -853,13 +827,12 @@ export const v1 = {
 			return { priority: withId(updated) };
 		}),
 
-	clearGoalPriority: scoped('goals:write')
+	clearGoalPriority: scoped('goals:write', 'Goals')
 		.route({
 			operationId: 'clearGoalPriority',
 			method: 'DELETE',
 			path: '/goals/{id}/priority',
 			summary: 'Clear the active top priority for a goal without completing it',
-			tags: ['Goals'],
 			successStatus: 204
 		})
 		.input(IdParamSchema)
@@ -876,13 +849,12 @@ export const v1 = {
 			await internal(context).priorities.clear({ goalId: input.id });
 		}),
 
-	listIntentions: scoped('intentions:read')
+	listIntentions: scoped('intentions:read', 'Intentions')
 		.route({
 			operationId: 'listIntentions',
 			method: 'GET',
 			path: '/intentions',
-			summary: 'List intentions for a day (defaults to today in user timezone)',
-			tags: ['Intentions']
+			summary: 'List intentions for a day (defaults to today in user timezone)'
 		})
 		.input(z.object({ date: z.iso.date().optional() }).optional())
 		.output(z.object({ day: z.string(), intentions: z.array(PublicIntentionSchema) }))
@@ -900,13 +872,12 @@ export const v1 = {
 			};
 		}),
 
-	createIntention: scoped('intentions:write')
+	createIntention: scoped('intentions:write', 'Intentions')
 		.route({
 			operationId: 'createIntention',
 			method: 'POST',
 			path: '/intentions',
 			summary: "Add an intention to today's list",
-			tags: ['Intentions'],
 			successStatus: 201
 		})
 		.input(
@@ -956,7 +927,7 @@ export const v1 = {
 			return { intention: toPublicIntention(created) };
 		}),
 
-	batchCreateIntentions: scoped('intentions:write')
+	batchCreateIntentions: scoped('intentions:write', 'Intentions')
 		.route({
 			operationId: 'batchCreateIntentions',
 			method: 'POST',
@@ -964,7 +935,6 @@ export const v1 = {
 			summary: "Add multiple intentions to today's list atomically",
 			description:
 				'Accepts either multi-line Intend shorthand (`{ text: "1) Ship PR\\n2a) Run 5k" }`) or structured `{ items: [...] }`.',
-			tags: ['Intentions'],
 			successStatus: 201
 		})
 		.input(BatchCreateIntentionsInputSchema)
@@ -1020,13 +990,12 @@ export const v1 = {
 				});
 		}),
 
-	patchIntention: scoped('intentions:write')
+	patchIntention: scoped('intentions:write', 'Intentions')
 		.route({
 			operationId: 'updateIntention',
 			method: 'PATCH',
 			path: '/intentions/{id}',
-			summary: 'Update an intention status or text',
-			tags: ['Intentions']
+			summary: 'Update an intention status or text'
 		})
 		.input(
 			IdParamSchema.extend({
@@ -1056,13 +1025,12 @@ export const v1 = {
 			return { intention: toPublicIntention(updated) };
 		}),
 
-	appendIntention: scoped('intentions:write')
+	appendIntention: scoped('intentions:write', 'Intentions')
 		.route({
 			operationId: 'appendIntention',
 			method: 'POST',
 			path: '/intentions/{id}/append',
-			summary: 'Append text to an existing intention',
-			tags: ['Intentions']
+			summary: 'Append text to an existing intention'
 		})
 		.input(
 			IdParamSchema.extend({
@@ -1081,14 +1049,13 @@ export const v1 = {
 			return { intention: toPublicIntention(updated) };
 		}),
 
-	reorderIntentions: scoped('intentions:write')
+	reorderIntentions: scoped('intentions:write', 'Intentions')
 		.route({
 			operationId: 'reorderIntentions',
 			method: 'POST',
 			path: '/intentions/reorder',
 			summary: 'Reorder all intentions for a single day',
-			description: 'Must include every intention ID for that calendar day exactly once.',
-			tags: ['Intentions']
+			description: 'Must include every intention ID for that calendar day exactly once.'
 		})
 		.input(
 			z.object({
@@ -1106,13 +1073,12 @@ export const v1 = {
 			return { intentions: rows.map(toPublicIntention) };
 		}),
 
-	deleteIntention: scoped('intentions:write')
+	deleteIntention: scoped('intentions:write', 'Intentions')
 		.route({
 			operationId: 'deleteIntention',
 			method: 'DELETE',
 			path: '/intentions/{id}',
 			summary: 'Delete an intention by ID',
-			tags: ['Intentions'],
 			successStatus: 204
 		})
 		.input(IdParamSchema)
@@ -1120,15 +1086,14 @@ export const v1 = {
 			await internal(context).intentions.delete(input.id);
 		}),
 
-	listDrafts: scoped('intentions:read')
+	listDrafts: scoped('intentions:read', 'Drafts')
 		.route({
 			operationId: 'listDrafts',
 			method: 'GET',
 			path: '/drafts',
 			summary: "Get saved draft intentions for the next day's list",
 			description:
-				'Drafts have no date and act as a one-day buffer that prefills the Today intentions box when the day starts empty.',
-			tags: ['Drafts']
+				'Drafts have no date and act as a one-day buffer that prefills the Today intentions box when the day starts empty.'
 		})
 		.output(DraftsOutputSchema)
 		.handler(async ({ context }) => {
@@ -1153,14 +1118,11 @@ export const v1 = {
 							.execute()
 					]);
 					const normalizedDrafts = draftRows.map(withId);
-					return {
-						drafts: normalizedDrafts,
-						text: formatDraftsAsText(normalizedDrafts, goalRows)
-					};
+					return draftsOut(normalizedDrafts, goalRows);
 				});
 		}),
 
-	appendDrafts: scoped('intentions:write')
+	appendDrafts: scoped('intentions:write', 'Drafts')
 		.route({
 			operationId: 'appendDrafts',
 			method: 'POST',
@@ -1168,7 +1130,6 @@ export const v1 = {
 			summary: "Append draft intentions for the next day's list without dropping existing drafts",
 			description:
 				'Accepts `{ text }` shorthand or structured `{ items }`. Safe when existing drafts reference archived goals.',
-			tags: ['Drafts'],
 			successStatus: 201
 		})
 		.input(AppendDraftsInputSchema)
@@ -1227,22 +1188,18 @@ export const v1 = {
 						.orderBy('orderNumber', 'asc')
 						.execute();
 					const normalizedDrafts = allRows.map(withId);
-					return {
-						drafts: normalizedDrafts,
-						text: formatDraftsAsText(normalizedDrafts, activeGoals)
-					};
+					return draftsOut(normalizedDrafts, activeGoals);
 				});
 		}),
 
-	replaceDrafts: scoped('intentions:write')
+	replaceDrafts: scoped('intentions:write', 'Drafts')
 		.route({
 			operationId: 'replaceDrafts',
 			method: 'PUT',
 			path: '/drafts',
 			summary: "Replace saved draft intentions for the next day's list",
 			description:
-				'Accepts either `{ text: "1) Ship PR\\n2a) Run 5k" }` (empty string clears) or structured `{ items: [...] }` (empty array clears).',
-			tags: ['Drafts']
+				'Accepts either `{ text: "1) Ship PR\\n2a) Run 5k" }` (empty string clears) or structured `{ items: [...] }` (empty array clears).'
 		})
 		.input(ReplaceDraftsInputSchema)
 		.output(DraftsOutputSchema)
@@ -1261,44 +1218,45 @@ export const v1 = {
 					: input.items.length === 0
 						? []
 						: await resolveGoalIds(getDb(), userId, input.items, userGoals);
-			const normalizedDrafts = await internal(context).drafts.replaceAll({ items: rowsToInsert });
-			return {
-				drafts: normalizedDrafts,
-				text: formatDraftsAsText(normalizedDrafts, activeGoals)
-			};
+			const normalizedDrafts = await internal(context).drafts.replaceAll({
+				items: rowsToInsert.map((row, idx) => ({
+					goalId: row.goalId,
+					orderNumber: idx + 1,
+					text: row.text,
+					subIntentionQualifier: row.subIntentionQualifier
+				}))
+			});
+			return draftsOut(normalizedDrafts, activeGoals);
 		}),
 
-	clearDrafts: scoped('intentions:write')
+	clearDrafts: scoped('intentions:write', 'Drafts')
 		.route({
 			operationId: 'clearDrafts',
 			method: 'DELETE',
 			path: '/drafts',
 			summary: "Clear all saved draft intentions for the next day's list",
-			tags: ['Drafts'],
 			successStatus: 204
 		})
 		.handler(async ({ context }) => {
-			await internal(context).drafts.replaceAll({ items: [] });
+			await internal(context).drafts.clear();
 		}),
 
-	getFocus: scoped('focus:read')
+	getFocus: scoped('focus:read', 'Focus')
 		.route({
 			operationId: 'getFocus',
 			method: 'GET',
 			path: '/focus',
-			summary: 'Get current focus timer status and today totals',
-			tags: ['Focus']
+			summary: 'Get current focus timer status and today totals'
 		})
 		.output(FocusStateOutputSchema)
 		.handler(async ({ context }) => formatFocusState(await internal(context).focus.state())),
 
-	controlFocus: scoped('focus:write')
+	controlFocus: scoped('focus:write', 'Focus')
 		.route({
 			operationId: 'controlFocus',
 			method: 'POST',
 			path: '/focus',
-			summary: 'Start, pause, resume, adjust, stop, or cancel a focus timer',
-			tags: ['Focus']
+			summary: 'Start, pause, resume, adjust, stop, or cancel a focus timer'
 		})
 		.input(
 			z.discriminatedUnion('action', [
@@ -1341,37 +1299,26 @@ export const v1 = {
 					minutes: input.minutes ?? defaultMinutes ?? FOCUS_DEFAULTS.workMinutes,
 					preferences
 				});
-			} else if (input.action === 'adjust') {
-				const current = await client.focus.activity();
-				if (!current.active) {
-					throw new ORPCError('CONFLICT', { message: 'No active focus timer.' });
-				}
-				state = await client.focus.adjust({
-					id: current.active.id,
-					revision: current.active.revision,
-					deltaMinutes: input.deltaMinutes
-				});
 			} else {
 				const current = await client.focus.activity();
 				if (!current.active) {
 					throw new ORPCError('CONFLICT', { message: 'No active focus timer.' });
 				}
-				state = await client.focus.control({
-					id: current.active.id,
-					revision: current.active.revision,
-					action: input.action
-				});
+				const target = { id: current.active.id, revision: current.active.revision };
+				state =
+					input.action === 'adjust'
+						? await client.focus.adjust({ ...target, deltaMinutes: input.deltaMinutes })
+						: await client.focus.control({ ...target, action: input.action });
 			}
 			return formatFocusState(state);
 		}),
 
-	listOutcomes: scoped('outcomes:read')
+	listOutcomes: scoped('outcomes:read', 'Outcomes')
 		.route({
 			operationId: 'listOutcomes',
 			method: 'GET',
 			path: '/outcomes',
-			summary: 'List daily outcomes and goal verdicts, newest first',
-			tags: ['Outcomes']
+			summary: 'List daily outcomes and goal verdicts, newest first'
 		})
 		.input(
 			z
@@ -1410,13 +1357,12 @@ export const v1 = {
 			};
 		}),
 
-	saveOutcomeReview: scoped('outcomes:write')
+	saveOutcomeReview: scoped('outcomes:write', 'Outcomes')
 		.route({
 			operationId: 'saveOutcomeReview',
 			method: 'PUT',
 			path: '/outcomes/{date}',
-			summary: 'Save or update a daily outcome review, intention statuses, and goal verdicts',
-			tags: ['Outcomes']
+			summary: 'Save or update a daily outcome review, intention statuses, and goal verdicts'
 		})
 		.input(
 			DayParamSchema.extend({
@@ -1464,13 +1410,12 @@ export const v1 = {
 			};
 		}),
 
-	listJourney: scoped('journey:read')
+	listJourney: scoped('journey:read', 'Journey')
 		.route({
 			operationId: 'listJourney',
 			method: 'GET',
 			path: '/journey',
-			summary: 'Get a paginated window of Journey day history',
-			tags: ['Journey']
+			summary: 'Get a paginated window of Journey day history'
 		})
 		.input(z.object({ before: z.iso.date().optional() }).optional())
 		.output(
@@ -1491,13 +1436,12 @@ export const v1 = {
 			};
 		}),
 
-	getJourneyDay: scoped('journey:read')
+	getJourneyDay: scoped('journey:read', 'Journey')
 		.route({
 			operationId: 'getJourneyDay',
 			method: 'GET',
 			path: '/journey/{date}',
-			summary: 'Get Journey history for a single calendar date (YYYY-MM-DD)',
-			tags: ['Journey']
+			summary: 'Get Journey history for a single calendar date (YYYY-MM-DD)'
 		})
 		.input(DayParamSchema)
 		.output(z.object({ day: z.string(), window: PublicJourneyWindowSchema }))
@@ -1506,24 +1450,22 @@ export const v1 = {
 			window: toPublicJourneyWindow(await internal(context).journey.day(input.date))
 		})),
 
-	getSettings: scoped('settings:read')
+	getSettings: scoped('settings:read', 'Settings')
 		.route({
 			operationId: 'getSettings',
 			method: 'GET',
 			path: '/settings',
-			summary: 'Get user timezone, day-start rollover hour, and current logical day',
-			tags: ['Settings']
+			summary: 'Get user timezone, day-start rollover hour, and current logical day'
 		})
 		.output(SettingsOutputSchema)
 		.handler(async ({ context }) => getDaySettingsSummary(getDb(), context.user.id)),
 
-	patchSettings: scoped('settings:write')
+	patchSettings: scoped('settings:write', 'Settings')
 		.route({
 			operationId: 'updateSettings',
 			method: 'PATCH',
 			path: '/settings',
-			summary: 'Update user timezone and/or day-start rollover hour',
-			tags: ['Settings']
+			summary: 'Update user timezone and/or day-start rollover hour'
 		})
 		.input(
 			z
@@ -1556,15 +1498,14 @@ export const v1 = {
 				});
 		}),
 
-	exportData: scoped('export:read')
+	exportData: scoped('export:read', 'Export')
 		.route({
 			operationId: 'exportData',
 			method: 'GET',
 			path: '/export',
 			summary: 'Export all authenticated user data as portable JSON',
 			description:
-				'Includes goals, goal logs, intentions, outcomes, verdicts, priorities, focus sessions, intention drafts, timer preferences, and timezone settings. Excludes sessions, API tokens, and OAuth links.',
-			tags: ['Export']
+				'Includes goals, goal logs, intentions, outcomes, verdicts, priorities, focus sessions, intention drafts, timer preferences, and timezone settings. Excludes sessions, API tokens, and OAuth links.'
 		})
 		.output(UserExportSchema)
 		.handler(async ({ context }) => buildUserExport(getDb(), context.user))

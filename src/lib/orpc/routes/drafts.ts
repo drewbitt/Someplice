@@ -15,7 +15,7 @@ export const PUBLIC_DRAFT_COLUMNS = [
 
 export const DraftItemInputSchema = z.object({
 	goalId: z.number().int().positive(),
-	orderNumber: z.number().int().positive().optional(),
+	orderNumber: z.number().int().positive(),
 	text: z.string().trim().min(1).max(1000),
 	subIntentionQualifier: z
 		.string()
@@ -94,5 +94,13 @@ export const drafts = {
 						.map((row) => ({ ...row, id: row.id! }))
 						.toSorted((a, b) => a.orderNumber - b.orderNumber);
 				});
-		})
+		}),
+
+	clear: authed.handler(async ({ context }): Promise<{ cleared: number }> => {
+		const result = await getDb()
+			.deleteFrom('intention_drafts')
+			.where('userId', '=', context.user.id)
+			.executeTakeFirst();
+		return { cleared: Number(result.numDeletedRows) };
+	})
 };
