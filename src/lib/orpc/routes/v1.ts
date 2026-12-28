@@ -21,6 +21,9 @@ import { journey } from './journey.js';
 import { outcomes } from './outcomes.js';
 import { priorities, PrioritySchema } from './priorities.js';
 import { focus, loadTimerPreferences, TimerPreferences } from './focus.js';
+import { buildUserExport, UserExportSchema } from '#lib/server/export.js';
+import { parseIntentionDraft } from '#lib/utils/intentions-parser.js';
+import { groupNotDones, intentionMatchKey } from '#lib/utils/notDones.js';
 
 const internalRouter = { goals, intentions, priorities, focus, outcomes, journey };
 const internal = (context: Context) => createRouterClient(internalRouter, { context });
@@ -224,7 +227,7 @@ export const MeOutputSchema = z.object({
 });
 
 export const TodayOutputSchema = z.object({
-	day: z.string(),
+	day: z.string().describe('Current calendar day in the user timezone (YYYY-MM-DD).'),
 	goals: z.array(
 		z.object({
 			id: PersistedId,
@@ -252,7 +255,8 @@ export const TodayOutputSchema = z.object({
 			orderNumber: z.number().int(),
 			subIntentionQualifier: z.string().nullable()
 		})
-		.nullable(),
+		.nullable()
+		.describe('First pending intention for today, or null if none.'),
 	timer: z
 		.object({
 			kind: z.enum(FOCUS_KINDS),
@@ -263,7 +267,31 @@ export const TodayOutputSchema = z.object({
 			remainingSeconds: z.number().int(),
 			endsAt: z.string().nullable()
 		})
+		.nullable(),
+	hasOutstandingReview: z
+		.boolean()
+		.describe('True when the most recent prior day with intentions has not been reviewed yet.'),
+	outstandingReviewDate: z
+		.string()
 		.nullable()
+		.describe('YYYY-MM-DD date awaiting review, or null.'),
+	notDones: z
+		.array(
+			z.object({
+				id: PersistedId,
+				goalId: PersistedId,
+				text: z.string(),
+				status: z.enum(INTENTION_STATUSES),
+				day: z.string(),
+				subIntentionQualifier: z.string().nullable(),
+				missCount: z
+					.number()
+					.int()
+					.nonnegative()
+					.describe('Consecutive unfinished days (pending only; deferred items do not increment).')
+			})
+		)
+		.describe('Unfinished or deferred intentions from the prior 3 days not yet added today.')
 });
 
 export type TodaySnapshot = z.output<typeof TodayOutputSchema>;
@@ -271,6 +299,10 @@ export type TodaySnapshot = z.output<typeof TodayOutputSchema>;
 export function formatTodayPlainText(data: TodaySnapshot): string {
 	const goalOrder = new Map(data.goals.map((g) => [g.id, g.orderNumber]));
 	const lines: string[] = [`Today (${data.day})`];
+
+	if (data.hasOutstandingReview && data.outstandingReviewDate) {
+		lines.push(`Review due: ${data.outstandingReviewDate}`);
+	}
 
 	if (data.timer) {
 		const mins = Math.floor(data.timer.remainingSeconds / 60);
@@ -290,8 +322,18 @@ export function formatTodayPlainText(data: TodaySnapshot): string {
 		for (const item of data.intentions) {
 			const mark = item.status === 'done' ? '[x]' : item.status === 'not_today' ? '[-]' : '[ ]';
 			const slot = goalOrder.get(item.goalId);
-			const prefix = slot ? `${slot}) ` : '';
+			const prefix = slot ? `${slot}${item.subIntentionQualifier ?? ''}) ` : '';
 			lines.push(`- ${mark} ${prefix}${item.text}`);
+		}
+	}
+
+	if (data.notDones.length > 0) {
+		lines.push('', 'NotDones:');
+		for (const item of data.notDones) {
+			const slot = goalOrder.get(item.goalId);
+			const parens = ')'.repeat(1 + item.missCount);
+			const prefix = slot ? `${slot}${item.subIntentionQualifier ?? ''}${parens} ` : '';
+			lines.push(`- ${prefix}${item.text}`);
 		}
 	}
 
@@ -313,6 +355,7 @@ export const v1 = {
 			method: 'GET',
 			path: '/me',
 			summary: 'Get authenticated user profile, timezone, and token scopes',
+			description: 'Works with any valid Bearer token regardless of scopes.',
 			tags: ['Auth']
 		})
 		.output(MeOutputSchema)
@@ -336,7 +379,9 @@ export const v1 = {
 			method: 'GET',
 			path: '/today',
 			summary:
-				"Get today's active goals, intentions, nextAction, and focus timer (supports Accept: text/plain or ?format=text)",
+				"Get today's active goals, intentions, nextAction, focus timer, review status, and NotDones",
+			description:
+				'Supports Accept: text/plain or ?format=text for compact status-bar and terminal output.',
 			tags: ['Today']
 		})
 		.input(z.object({ format: z.enum(['json', 'text']).optional() }).optional())
@@ -349,7 +394,9 @@ export const v1 = {
 				.execute(async (db) => {
 					const now = Date.now();
 					const day = await getConfiguredDayKey(db, userId, new Date(now));
-					const [goalRows, intentionRows, active] = await Promise.all([
+					const [year, month, dom] = day.split('-').map(Number);
+					const dayMinus3 = new Date(Date.UTC(year, month - 1, dom - 3)).toISOString().slice(0, 10);
+					const [goalRows, intentionRows, active, recentRows, latestPriorDay] = await Promise.all([
 						db
 							.selectFrom('goals')
 							.select(['id', 'title', 'color', 'orderNumber'])
@@ -378,8 +425,43 @@ export const v1 = {
 							])
 							.where('userId', '=', userId)
 							.where('status', 'in', ['running', 'paused'])
+							.executeTakeFirst(),
+						db
+							.selectFrom('intentions')
+							.select([
+								'id',
+								'goalId',
+								'orderNumber',
+								'status',
+								'text',
+								'subIntentionQualifier',
+								'date'
+							])
+							.where('userId', '=', userId)
+							.where('day', '>=', dayMinus3)
+							.where('day', '<', day)
+							.orderBy('day', 'asc')
+							.orderBy('orderNumber', 'asc')
+							.execute(),
+						db
+							.selectFrom('intentions')
+							.select('day')
+							.where('userId', '=', userId)
+							.where('day', '<', day)
+							.orderBy('day', 'desc')
+							.limit(1)
 							.executeTakeFirst()
 					]);
+					const latestOutcome = latestPriorDay
+						? await db
+								.selectFrom('outcomes')
+								.select('reviewed')
+								.where('userId', '=', userId)
+								.where('date', '=', latestPriorDay.day)
+								.executeTakeFirst()
+						: undefined;
+					const hasOutstandingReview = Boolean(latestPriorDay && !latestOutcome?.reviewed);
+					const outstandingReviewDate = hasOutstandingReview ? latestPriorDay!.day : null;
 					const remaining = active ? active.plannedSeconds - elapsedSeconds(active, now) : 0;
 					const timer =
 						active && remaining > 0
@@ -400,9 +482,45 @@ export const v1 = {
 								}
 							: null;
 					const goals = goalRows.map((g) => ({ ...g, id: g.id! }));
+					const activeGoalOrder = new Map(
+						goals.filter((g) => g.orderNumber > 0).map((g) => [g.id, g.orderNumber])
+					);
 					const intentions = intentionRows.map((i) => ({ ...i, id: i.id! }));
+					const plannedKeys = new Set(intentions.map((i) => intentionMatchKey(i.goalId, i.text)));
+					const notDones = groupNotDones(recentRows)
+						.filter(
+							(group) =>
+								activeGoalOrder.has(group.representative.goalId) &&
+								!plannedKeys.has(
+									intentionMatchKey(group.representative.goalId, group.representative.text)
+								)
+						)
+						.sort(
+							(a, b) =>
+								b.representative.date.localeCompare(a.representative.date) ||
+								(activeGoalOrder.get(a.representative.goalId) ?? 0) -
+									(activeGoalOrder.get(b.representative.goalId) ?? 0)
+						)
+						.map((group) => ({
+							id: group.representative.id!,
+							goalId: group.representative.goalId,
+							text: group.representative.text,
+							status: group.representative.status,
+							day: group.representative.date.slice(0, 10),
+							subIntentionQualifier: group.representative.subIntentionQualifier,
+							missCount: group.missCount
+						}));
 					const nextAction = intentions.find((i) => i.status === 'pending') ?? null;
-					return { day, goals, intentions, nextAction, timer };
+					return {
+						day,
+						goals,
+						intentions,
+						nextAction,
+						timer,
+						hasOutstandingReview,
+						outstandingReviewDate,
+						notDones
+					};
 				});
 		}),
 
@@ -811,7 +929,7 @@ export const v1 = {
 				.updateTable('priorities')
 				.set({
 					completedAt,
-					reflection: input.reflection ?? null
+					reflection: input.reflection?.trim() || null
 				})
 				.where('goalId', '=', input.id)
 				.where('completedAt', 'is', null)
@@ -976,5 +1094,327 @@ export const v1 = {
 				day: input.date,
 				window: toPublicJourneyWindow(window)
 			};
+		}),
+
+	archiveGoal: scoped('goals:write')
+		.route({
+			method: 'POST',
+			path: '/goals/{id}/archive',
+			summary: 'Archive an active goal while preserving its history',
+			description: 'Compacts remaining active goal slot numbers (1–9) and records an end log.',
+			tags: ['Goals']
 		})
+		.input(z.object({ id: z.coerce.number().int().positive() }))
+		.output(z.object({ goal: PublicGoalSchema }))
+		.handler(async ({ context, input }) => {
+			await internal(context).goals.archive(input.id);
+			const goal = await getDb()
+				.selectFrom('goals')
+				.select(['id', 'active', 'orderNumber', 'title', 'description', 'color'])
+				.where('id', '=', input.id)
+				.where('userId', '=', context.user.id)
+				.executeTakeFirstOrThrow();
+			return { goal: { ...goal, id: goal.id! } };
+		}),
+
+	restoreGoal: scoped('goals:write')
+		.route({
+			method: 'POST',
+			path: '/goals/{id}/restore',
+			summary: 'Restore an archived goal to the next open active slot',
+			description: 'Fails with 400 if 9 active goals already exist or the goal is already active.',
+			tags: ['Goals']
+		})
+		.input(z.object({ id: z.coerce.number().int().positive() }))
+		.output(z.object({ goal: PublicGoalSchema }))
+		.handler(async ({ context, input }) => {
+			await internal(context).goals.restore(input.id);
+			const goal = await getDb()
+				.selectFrom('goals')
+				.select(['id', 'active', 'orderNumber', 'title', 'description', 'color'])
+				.where('id', '=', input.id)
+				.where('userId', '=', context.user.id)
+				.executeTakeFirstOrThrow();
+			return { goal: { ...goal, id: goal.id! } };
+		}),
+
+	deleteGoal: scoped('goals:write')
+		.route({
+			method: 'DELETE',
+			path: '/goals/{id}',
+			summary: 'Permanently delete a goal and cascade-delete its history',
+			description: 'Irreversible. Prefer POST /goals/{id}/archive to retire a goal safely.',
+			tags: ['Goals'],
+			successStatus: 204
+		})
+		.input(z.object({ id: z.coerce.number().int().positive() }))
+		.handler(async ({ context, input }) => {
+			await internal(context).goals.delete(input.id);
+		}),
+
+	reorderGoals: scoped('goals:write')
+		.route({
+			method: 'POST',
+			path: '/goals/reorder',
+			summary: 'Reorder all active goals',
+			description: 'Must include every active goal ID exactly once in the desired slot order.',
+			tags: ['Goals']
+		})
+		.input(
+			z.object({
+				goalIds: z
+					.array(PersistedId)
+					.min(1)
+					.max(9)
+					.describe('Complete ordered list of active goal IDs.')
+			})
+		)
+		.output(z.object({ goals: z.array(PublicGoalSchema) }))
+		.handler(async ({ context, input }) => {
+			const reordered = await internal(context).goals.reorder(input.goalIds);
+			return { goals: reordered.map((g) => ({ ...g, id: g.id! })) };
+		}),
+
+	clearGoalPriority: scoped('goals:write')
+		.route({
+			method: 'DELETE',
+			path: '/goals/{id}/priority',
+			summary: 'Clear the active top priority for a goal without completing it',
+			tags: ['Goals'],
+			successStatus: 204
+		})
+		.input(z.object({ id: z.coerce.number().int().positive() }))
+		.handler(async ({ context, input }) => {
+			const goal = await getDb()
+				.selectFrom('goals')
+				.select('id')
+				.where('id', '=', input.id)
+				.where('userId', '=', context.user.id)
+				.executeTakeFirst();
+			if (!goal) {
+				throw new ORPCError('NOT_FOUND', { message: 'Goal not found.' });
+			}
+			await internal(context).priorities.clear({ goalId: input.id });
+		}),
+
+	batchCreateIntentions: scoped('intentions:write')
+		.route({
+			method: 'POST',
+			path: '/intentions/batch',
+			summary: "Add multiple intentions to today's list atomically",
+			description:
+				'Accepts either multi-line Intend shorthand (`{ text: "1) Ship PR\\n2a) Run 5k" }`) or structured `{ items: [...] }`.',
+			tags: ['Intentions'],
+			successStatus: 201
+		})
+		.input(
+			z.union([
+				z
+					.object({
+						text: z
+							.string()
+							.trim()
+							.min(1)
+							.max(8000)
+							.describe('Multi-line Intend shorthand, e.g. "1) Ship PR\\n2a) Run 5k"')
+					})
+					.strict(),
+				z
+					.object({
+						items: z
+							.array(
+								z
+									.object({
+										goalId: z.number().int().positive().optional(),
+										goalOrderNumber: z.number().int().min(1).max(9).optional(),
+										text: z.string().trim().min(1).max(1000),
+										subIntentionQualifier: z
+											.string()
+											.regex(/^[a-z]{0,3}$/)
+											.nullable()
+											.optional()
+											.default(null)
+									})
+									.strict()
+									.refine((v) => v.goalId !== undefined || v.goalOrderNumber !== undefined, {
+										message: 'Provide either goalId or goalOrderNumber.'
+									})
+							)
+							.min(1)
+							.max(50)
+					})
+					.strict()
+			])
+		)
+		.output(z.object({ day: z.string(), intentions: z.array(PublicIntentionSchema) }))
+		.handler(async ({ context, input }) => {
+			const userId = context.user.id;
+			const created = await getDb()
+				.transaction()
+				.execute(async (trx) => {
+					const now = await configuredZoneNow(trx, userId);
+					const nowIso = now.toISOString();
+					const day = nowIso.slice(0, 10);
+					const maxRow = await trx
+						.selectFrom('intentions')
+						.select(sql<number>`COALESCE(MAX("orderNumber"), 0)`.as('maxOrder'))
+						.where('userId', '=', userId)
+						.where('day', '=', day)
+						.executeTakeFirst();
+					const maxOrder = maxRow?.maxOrder ?? 0;
+
+					let rowsToInsert: Array<{
+						goalId: number;
+						orderNumber: number;
+						text: string;
+						subIntentionQualifier: string | null;
+					}>;
+
+					if ('text' in input) {
+						const activeGoals = await trx
+							.selectFrom('goals')
+							.select(['id', 'active', 'orderNumber', 'title', 'description', 'color'])
+							.where('userId', '=', userId)
+							.where('active', '=', 1)
+							.orderBy('orderNumber', 'asc')
+							.execute();
+						const parsed = parseIntentionDraft(input.text, activeGoals, maxOrder, nowIso);
+						if (!parsed.valid || parsed.rows.length === 0) {
+							throw new ORPCError('BAD_REQUEST', {
+								message:
+									'Invalid intention shorthand. Use lines like "1) Task" or "2a) Subtask" matching active goal numbers.'
+							});
+						}
+						if (parsed.rows.length > 50) {
+							throw new ORPCError('BAD_REQUEST', {
+								message: 'Batch create supports at most 50 intentions per request.'
+							});
+						}
+						if (parsed.rows.some((r) => r.text.length > 1000)) {
+							throw new ORPCError('BAD_REQUEST', {
+								message: 'Each intention text must be at most 1000 characters.'
+							});
+						}
+						rowsToInsert = parsed.rows.map((r) => ({
+							goalId: r.goalId,
+							orderNumber: r.orderNumber,
+							text: r.text,
+							subIntentionQualifier: r.subIntentionQualifier
+						}));
+					} else {
+						const userGoals = await trx
+							.selectFrom('goals')
+							.select(['id', 'active', 'orderNumber'])
+							.where('userId', '=', userId)
+							.execute();
+						const ownedGoalIds = new Set(userGoals.flatMap((g) => (g.id === null ? [] : [g.id])));
+						const activeByOrder = new Map(
+							userGoals
+								.filter((g) => g.active === 1 && g.id !== null)
+								.map((g) => [g.orderNumber, g.id!])
+						);
+						rowsToInsert = input.items.map((item, idx) => {
+							let goalId = item.goalId;
+							if (goalId !== undefined) {
+								if (!ownedGoalIds.has(goalId)) {
+									throw new ORPCError('NOT_FOUND', { message: 'Goal not found.' });
+								}
+							} else {
+								goalId = activeByOrder.get(item.goalOrderNumber!);
+								if (goalId === undefined) {
+									throw new ORPCError('NOT_FOUND', {
+										message: `No active goal found at orderNumber ${item.goalOrderNumber}.`
+									});
+								}
+							}
+							return {
+								goalId,
+								orderNumber: maxOrder + idx + 1,
+								text: item.text,
+								subIntentionQualifier: item.subIntentionQualifier || null
+							};
+						});
+					}
+
+					const inserted = await trx
+						.insertInto('intentions')
+						.values(
+							rowsToInsert.map((row) => ({
+								userId,
+								goalId: row.goalId,
+								orderNumber: row.orderNumber,
+								status: 'pending' as const,
+								text: row.text,
+								subIntentionQualifier: row.subIntentionQualifier,
+								date: nowIso,
+								day
+							}))
+						)
+						.returning(PUBLIC_INTENTION_COLUMNS)
+						.execute();
+					return { day, intentions: inserted.map(toPublicIntention) };
+				});
+			return created;
+		}),
+
+	appendIntention: scoped('intentions:write')
+		.route({
+			method: 'POST',
+			path: '/intentions/{id}/append',
+			summary: 'Append text to an existing intention',
+			tags: ['Intentions']
+		})
+		.input(
+			z.object({
+				id: z.coerce.number().int().positive(),
+				text: z.string().trim().min(1).max(1000)
+			})
+		)
+		.output(z.object({ intention: PublicIntentionSchema }))
+		.handler(async ({ context, input }) => {
+			await internal(context).intentions.appendText({ id: input.id, text: input.text });
+			const updated = await getDb()
+				.selectFrom('intentions')
+				.select(PUBLIC_INTENTION_COLUMNS)
+				.where('id', '=', input.id)
+				.where('userId', '=', context.user.id)
+				.executeTakeFirstOrThrow();
+			return { intention: toPublicIntention(updated) };
+		}),
+
+	reorderIntentions: scoped('intentions:write')
+		.route({
+			method: 'POST',
+			path: '/intentions/reorder',
+			summary: 'Reorder all intentions for a single day',
+			description: 'Must include every intention ID for that calendar day exactly once.',
+			tags: ['Intentions']
+		})
+		.input(
+			z.object({
+				intentionIds: z
+					.array(PersistedId)
+					.min(1)
+					.describe('Complete ordered list of intention IDs for one day.')
+			})
+		)
+		.output(z.object({ intentions: z.array(PublicIntentionSchema) }))
+		.handler(async ({ context, input }) => {
+			const rows = await internal(context).intentions.reorder(
+				input.intentionIds.map((id, i) => ({ id, orderNumber: i + 1 }))
+			);
+			return { intentions: rows.map(toPublicIntention) };
+		}),
+
+	exportData: scoped('export:read')
+		.route({
+			method: 'GET',
+			path: '/export',
+			summary: 'Export all authenticated user data as portable JSON',
+			description:
+				'Includes goals, goal logs, intentions, outcomes, verdicts, priorities, focus sessions, and timezone settings. Excludes sessions, API tokens, and OAuth links.',
+			tags: ['Export']
+		})
+		.output(UserExportSchema)
+		.handler(async ({ context }) => buildUserExport(getDb(), context.user))
 };

@@ -12,3 +12,6 @@ vite.config.ts.timestamp-*
 playwright-report
 test-results
 .vitest
+integrations/alfred/dist
+__pycache__/
+*.pyc

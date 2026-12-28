@@ -23,6 +23,7 @@ export default defineConfig({
 		options: {
 			typeAware: true
 		},
+		ignorePatterns: ['integrations/**'],
 		categories: {
 			correctness: 'error'
 		},
@@ -54,7 +55,8 @@ export default defineConfig({
 			'*.md',
 			'pnpm-lock.yaml',
 			'src/lib/types/data.d.ts',
-			'.release-please-manifest.json'
+			'.release-please-manifest.json',
+			'integrations/**'
 		]
 	},
 	staged: {

@@ -186,16 +186,16 @@
 	</section>
 
 	<section class="flex flex-col gap-4 surface-card">
-		<div class="flex items-center justify-between gap-2">
+		<div class="flex flex-wrap items-center justify-between gap-2">
 			<h2 id="tokens-heading" class="text-lg font-semibold">API Tokens</h2>
-			<div class="flex items-center gap-3 text-xs">
+			<div class="flex flex-wrap items-center gap-3 text-xs">
 				<a
 					href="/api/v1/docs"
 					target="_blank"
 					rel="noopener"
 					class="text-primary underline-offset-2 hover:underline"
 				>
-					API Docs
+					API Docs<span class="sr-only"> (opens in new tab)</span>
 				</a>
 				<a
 					href="/api/v1/openapi.json"
@@ -203,7 +203,23 @@
 					rel="noopener"
 					class="text-primary underline-offset-2 hover:underline"
 				>
-					OpenAPI 3.1
+					OpenAPI 3.1<span class="sr-only"> (opens in new tab)</span>
+				</a>
+				<a
+					href="/llms.txt"
+					target="_blank"
+					rel="noopener"
+					class="text-primary underline-offset-2 hover:underline"
+				>
+					llms.txt<span class="sr-only"> (opens in new tab)</span>
+				</a>
+				<a
+					href="/SKILL.md"
+					target="_blank"
+					rel="noopener"
+					class="text-primary underline-offset-2 hover:underline"
+				>
+					SKILL.md<span class="sr-only"> (opens in new tab)</span>
 				</a>
 			</div>
 		</div>
@@ -271,6 +287,50 @@
 					</select>
 				</div>
 			</div>
+			<div class="flex flex-wrap items-center gap-1.5">
+				<span class="mr-1 text-xs text-base-content/60">Presets:</span>
+				<button
+					type="button"
+					class="btn btn-ghost btn-xs"
+					onclick={() => {
+						selectedScopes = [
+							'today:read',
+							'goals:read',
+							'intentions:read',
+							'focus:read',
+							'outcomes:read',
+							'journey:read'
+						];
+					}}
+				>
+					Read-only
+				</button>
+				<button
+					type="button"
+					class="btn btn-ghost btn-xs"
+					onclick={() => {
+						selectedScopes = [
+							'today:read',
+							'goals:read',
+							'intentions:read',
+							'intentions:write',
+							'focus:read',
+							'focus:write'
+						];
+					}}
+				>
+					Raycast / Alfred
+				</button>
+				<button
+					type="button"
+					class="btn btn-ghost btn-xs"
+					onclick={() => {
+						selectedScopes = [...data.availableScopes];
+					}}
+				>
+					Full access
+				</button>
+			</div>
 			<fieldset class="flex flex-wrap gap-2">
 				<legend class="mb-1 text-xs font-semibold text-base-content/70">Scopes</legend>
 				{#each data.availableScopes as scope (scope)}
@@ -300,7 +360,7 @@
 						<li
 							class="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-base-200/50 px-3.5 py-2.5 text-sm"
 						>
-							<div class="flex flex-col gap-0.5">
+							<div class="flex min-w-0 flex-col gap-0.5 break-words">
 								<div class="font-medium">
 									{token.name}
 									<code class="ml-1 text-xs text-base-content/60">{token.tokenPrefix}…</code>
@@ -328,6 +388,18 @@
 					No personal API tokens yet. Create one above to access <code>/api/v1/*</code>.
 				</p>
 			{/if}
+		</div>
+	</section>
+
+	<section class="flex flex-col gap-3 surface-card">
+		<h2 id="backup-heading" class="text-lg font-semibold">Data &amp; Backup</h2>
+		<p class="text-sm text-base-content/70">
+			Download a portable JSON backup of your goals, goal logs, intentions, outcomes, verdicts,
+			priorities, focus sessions, and timezone settings. Sessions, API tokens, and OAuth account
+			links are excluded.
+		</p>
+		<div>
+			<a href="/settings/export" download class="btn btn-soft btn-sm">Download JSON backup</a>
 		</div>
 	</section>
 

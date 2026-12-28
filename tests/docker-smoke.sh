@@ -48,6 +48,8 @@ check() {
   curl --fail --silent --show-error "$url/api/rpc/goals/list" | grep -q container-persistence-marker
   curl --fail --silent --show-error "$url/api/v1/openapi.json" | grep -q '"openapi"'
   test "$(curl --silent --show-error --output /dev/null --write-out '%{http_code}' "$url/api/v1/docs")" = 200
+  curl --fail --silent --show-error "$url/llms.txt" | grep -q '# Someplice'
+  curl --fail --silent --show-error "$url/SKILL.md" | grep -q 'name: someplice'
   test "$(curl --silent --show-error --output /dev/null --write-out '%{http_code}' "$url/auth/oidc/login")" = 303
   if [ -n "${2:-}" ]; then
     test "$(curl --silent --show-error --output /dev/null --write-out '%{http_code}' "$url/api/v1/today")" = 401

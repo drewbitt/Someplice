@@ -274,11 +274,40 @@ export const intentions = {
 			})
 		)
 		.handler(async ({ context, input }) => {
+			const trimmed = input.text.trimStart();
+			if (trimmed === '') {
+				const existing = await getDb()
+					.selectFrom('intentions')
+					.select('id')
+					.where('id', '=', input.id)
+					.where('userId', '=', context.user.id)
+					.executeTakeFirstOrThrow();
+				return { numUpdatedRows: existing ? 1n : 0n };
+			}
+			const existing = await getDb()
+				.selectFrom('intentions')
+				.select(['id', 'text'])
+				.where('id', '=', input.id)
+				.where('userId', '=', context.user.id)
+				.executeTakeFirst();
+			if (!existing) {
+				const missingQuery = getDb()
+					.updateTable('intentions')
+					.set({ text: '' })
+					.where('id', '=', input.id)
+					.where('userId', '=', context.user.id);
+				throw new NoResultError(missingQuery.toOperationNode());
+			}
+			const base = existing.text.trimEnd();
+			const combined = base === '' ? trimmed : `${base} ${trimmed}`;
+			if (combined.length > 1000) {
+				throw new ORPCError('BAD_REQUEST', {
+					message: 'Appended intention text exceeds 1000 characters.'
+				});
+			}
 			const query = getDb()
 				.updateTable('intentions')
-				.set({
-					text: sql`CASE WHEN ltrim(${input.text}) = '' THEN text WHEN rtrim(text) = '' THEN ltrim(${input.text}) ELSE rtrim(text) || ' ' || ltrim(${input.text}) END`
-				})
+				.set({ text: combined })
 				.where('id', '=', input.id)
 				.where('userId', '=', context.user.id);
 			const result = await query.executeTakeFirst();
