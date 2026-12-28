@@ -753,7 +753,7 @@ test('controlled worker serves assets offline but never dynamic pages, data or A
 			(path) => path.startsWith('/_app/immutable/') && path.endsWith('.js')
 		);
 		expect(script).toBeDefined();
-		const dynamicPaths = ['/today', '/today/__data.json', '/api/rpc/settings/getTimeZone'];
+		const dynamicPaths = ['/today', '/today/__data.json', '/api/rpc/goals/list'];
 		const statuses = await page.evaluate(
 			async (paths) =>
 				Promise.all(paths.map(async (path) => (await fetch(path, { cache: 'no-store' })).status)),

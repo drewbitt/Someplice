@@ -1261,14 +1261,7 @@ export const v1 = {
 					: input.items.length === 0
 						? []
 						: await resolveGoalIds(getDb(), userId, input.items, userGoals);
-			const normalizedDrafts = await internal(context).drafts.replaceAll({
-				items: rowsToInsert.map((row, idx) => ({
-					goalId: row.goalId,
-					orderNumber: idx + 1,
-					text: row.text,
-					subIntentionQualifier: row.subIntentionQualifier
-				}))
-			});
+			const normalizedDrafts = await internal(context).drafts.replaceAll({ items: rowsToInsert });
 			return {
 				drafts: normalizedDrafts,
 				text: formatDraftsAsText(normalizedDrafts, activeGoals)
@@ -1285,7 +1278,7 @@ export const v1 = {
 			successStatus: 204
 		})
 		.handler(async ({ context }) => {
-			await internal(context).drafts.clear();
+			await internal(context).drafts.replaceAll({ items: [] });
 		}),
 
 	getFocus: scoped('focus:read')

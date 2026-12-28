@@ -124,7 +124,7 @@
 			}
 			if (shouldClearPromotedDrafts) {
 				try {
-					await orpc().drafts.clear();
+					await orpc().drafts.replaceAll({ items: [] });
 				} catch (clearError) {
 					appLogger.error('Error clearing promoted drafts', clearError);
 					todayPageErrorStore.setError('Intentions saved, but failed to clear your draft.');
@@ -159,7 +159,7 @@
 		if (discardingDraft) return;
 		discardingDraft = true;
 		try {
-			await orpc().drafts.clear();
+			await orpc().drafts.replaceAll({ items: [] });
 			if (prefilledFromDraft) {
 				draft = '';
 				todaysIntentions.current = null;
