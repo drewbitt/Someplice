@@ -14,8 +14,7 @@ import {
 	getOidcConfig,
 	getPublicOrigin,
 	isSignupAllowed,
-	isSignupExplicitlyDisabled,
-	type OidcEnvConfig
+	isSignupExplicitlyDisabled
 } from './config.js';
 
 export const OIDC_STATE_COOKIE = 'someplice_oidc_state';
@@ -81,17 +80,17 @@ function allowInsecureIssuer(issuerUrl: URL): boolean {
 	);
 }
 
-export async function getOidcClientConfig(): Promise<
-	OidcEnvConfig & { config: client.Configuration }
-> {
+export async function getOidcClientConfig() {
 	const env = getOidcConfig();
 	if (!env) {
 		throw new OidcAuthError('not_configured', 'OIDC is not configured.');
 	}
 	const result = (config: client.Configuration) => ({
-		...env,
 		config,
-		issuer: config.serverMetadata().issuer
+		issuer: config.serverMetadata().issuer || env.issuer,
+		scopes: env.scopes,
+		allowedGroup: env.allowedGroup,
+		adminGroup: env.adminGroup
 	});
 	const key = `${env.issuer}|${env.clientId}|${env.clientSecret ?? ''}`;
 	if (cachedDiscovery && cachedDiscovery.key === key && Date.now() < cachedDiscovery.expiresAt) {

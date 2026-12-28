@@ -332,13 +332,7 @@ describe('intentions', () => {
 		await seedIntentions(TEST_INTENTION);
 
 		const editedIntention = { ...TEST_INTENTION, id: 9999 }; // Invalid id
-		let error;
-		try {
-			(await caller.intentions.edit(editedIntention)) as UpdateResult;
-		} catch (e) {
-			error = e;
-		}
-		expect(error).toBeDefined();
+		await expect(caller.intentions.edit(editedIntention)).rejects.toThrow();
 	});
 
 	it('appendText', async () => {
@@ -371,13 +365,7 @@ describe('intentions', () => {
 		await seedIntentions(TEST_INTENTION);
 
 		const appendText = '';
-		let error;
-		try {
-			(await caller.intentions.appendText({ id: 9999, text: appendText })) as UpdateResult; // Invalid id
-		} catch (e) {
-			error = e;
-		}
-		expect(error).toBeDefined();
+		await expect(caller.intentions.appendText({ id: 9999, text: appendText })).rejects.toThrow();
 	});
 
 	it('creates an intention when its ID is null', async () => {
@@ -567,52 +555,34 @@ describe('intentions', () => {
 		]);
 	});
 
-	it('delete a non-existent intention errors', async () => {
-		let error;
-		try {
-			await caller.intentions.delete(9999);
-		} catch (e) {
-			error = e;
-		}
-		expect(error).toBeDefined();
+	it('appendText on a non-existent intention returns NOT_FOUND', async () => {
+		await expect(caller.intentions.appendText({ id: 9999, text: 'x' })).rejects.toMatchObject({
+			code: 'NOT_FOUND'
+		});
 	});
 
 	it('delete a non-existent intention returns NOT_FOUND', async () => {
-		let error: { code?: string } | undefined;
-		try {
-			await caller.intentions.delete(9999);
-		} catch (e) {
-			error = e as { code?: string };
-		}
-		expect(error?.code).toEqual('NOT_FOUND');
+		await expect(caller.intentions.delete(9999)).rejects.toMatchObject({ code: 'NOT_FOUND' });
 	});
 
 	it('updateIntentions rejects moving an intention to a different date', async () => {
 		await seedIntentions(TEST_INTENTION);
 
-		let error: { code?: string } | undefined;
-		try {
-			await caller.intentions.updateIntentions({
+		await expect(
+			caller.intentions.updateIntentions({
 				intentions: [{ ...TEST_INTENTION, date: '2023-07-02T00:01:00.000Z' }]
-			});
-		} catch (e) {
-			error = e as { code?: string };
-		}
-		expect(error?.code).toEqual('BAD_REQUEST');
+			})
+		).rejects.toMatchObject({ code: 'BAD_REQUEST' });
 	});
 
 	it.each(['2023-02-30T00:01:00.000Z', '2023-07-01T24:00:00.000Z'])(
 		'updateIntentions rejects the rollover date %s',
 		async (date) => {
-			let error: { code?: string } | undefined;
-			try {
-				await caller.intentions.updateIntentions({
+			await expect(
+				caller.intentions.updateIntentions({
 					intentions: [{ ...TEST_INTENTION, date }]
-				});
-			} catch (e) {
-				error = e as { code?: string };
-			}
-			expect(error?.code).toEqual('BAD_REQUEST');
+				})
+			).rejects.toMatchObject({ code: 'BAD_REQUEST' });
 		}
 	);
 
@@ -621,15 +591,11 @@ describe('intentions', () => {
 		async (date) => {
 			// These shapes pass the regex but produce Invalid Date; a bare
 			// toISOString() call would throw RangeError and surface as a 500.
-			let error: { code?: string } | undefined;
-			try {
-				await caller.intentions.updateIntentions({
+			await expect(
+				caller.intentions.updateIntentions({
 					intentions: [{ ...TEST_INTENTION, date }]
-				});
-			} catch (e) {
-				error = e as { code?: string };
-			}
-			expect(error?.code).toEqual('BAD_REQUEST');
+				})
+			).rejects.toMatchObject({ code: 'BAD_REQUEST' });
 		}
 	);
 });

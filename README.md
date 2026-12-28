@@ -39,6 +39,7 @@ Create scoped `spl_...` tokens in `/settings` → **API Tokens** and send `Autho
 
 ```bash
 curl -H "Authorization: Bearer $TOKEN" http://localhost:3000/api/v1/today
+curl -H "Authorization: Bearer $TOKEN" -H "Accept: text/plain" http://localhost:3000/api/v1/today
 ```
 
 ## Development
@@ -50,7 +51,7 @@ pnpm install
 pnpm dev
 ```
 
-`pnpm check` runs full TypeScript, `.svelte`, and service-worker type checks through Vite+'s bundled `tsrs` with strict template syntax parsing. `pnpm lint` runs format and Oxlint; `lint.typeCheck` stays off until Oxlint supports TS content mappers (`oxc-project/oxc#31011`).
+`pnpm check` runs full TypeScript, `.svelte` (`contentMappers`), and service-worker checks through Vite+'s bundled `tsrs` with strict template diagnostics. `pnpm lint` runs format and Oxlint; `lint.options.typeCheck` stays off until Oxlint supports TS content mappers (`oxc-project/oxc#31011`).
 
 For a local production server, run `pnpm build && NODE_ENV=production node build/index.js`. Database scripts: `pnpm db:reset`, `pnpm db:seed`, and `pnpm db:codegen` (after adding a migration). See [package.json](package.json) for all scripts and [CI](.github/workflows/test.yml) for validation.
 

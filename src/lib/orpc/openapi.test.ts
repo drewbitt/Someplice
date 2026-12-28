@@ -15,6 +15,16 @@ function getToday(authorization?: string) {
 	return handleApiV1Request(request, url);
 }
 
+const call = (path: string, token: string, init?: RequestInit) => {
+	const url = new URL(`http://localhost/api/v1${path}`);
+	const headers = new Headers(init?.headers);
+	headers.set('authorization', `Bearer ${token}`);
+	if (init?.body && !headers.has('content-type')) {
+		headers.set('content-type', 'application/json');
+	}
+	return handleApiV1Request(new Request(url, { ...init, headers }), url);
+};
+
 it('serves JSON for the configured day and running timer via Bearer token', async () => {
 	const db = createDb(':memory:');
 	setDb(db);
@@ -356,16 +366,6 @@ it('supports scoped priorities, outcomes review, and journey endpoints with tena
 			name: 'bob',
 			scopes: ['goals:write', 'outcomes:read', 'outcomes:write', 'journey:read']
 		});
-
-		const call = (path: string, token: string, init?: RequestInit) => {
-			const url = new URL(`http://localhost/api/v1${path}`);
-			const headers = new Headers(init?.headers);
-			headers.set('authorization', `Bearer ${token}`);
-			if (init?.body && !headers.has('content-type')) {
-				headers.set('content-type', 'application/json');
-			}
-			return handleApiV1Request(new Request(url, { ...init, headers }), url);
-		};
 
 		// Scope enforcement on read & write endpoints
 		const todayOnly = await createApiToken(db, alice.id, {
@@ -752,16 +752,6 @@ it('supports goal lifecycle, batch/append/reorder intentions, and scoped export 
 			scopes: ['goals:read', 'goals:write', 'intentions:read', 'intentions:write', 'export:read']
 		});
 
-		const call = (path: string, token: string, init?: RequestInit) => {
-			const url = new URL(`http://localhost/api/v1${path}`);
-			const headers = new Headers(init?.headers);
-			headers.set('authorization', `Bearer ${token}`);
-			if (init?.body && !headers.has('content-type')) {
-				headers.set('content-type', 'application/json');
-			}
-			return handleApiV1Request(new Request(url, { ...init, headers }), url);
-		};
-
 		// Create two active goals for Alice and one for Bob
 		const g1 = (
 			(await (
@@ -1007,16 +997,6 @@ it('supports scoped /settings and /drafts endpoints with validation and tenant i
 				'settings:write'
 			]
 		});
-
-		const call = (path: string, token: string, init?: RequestInit) => {
-			const url = new URL(`http://localhost/api/v1${path}`);
-			const headers = new Headers(init?.headers);
-			headers.set('authorization', `Bearer ${token}`);
-			if (init?.body && !headers.has('content-type')) {
-				headers.set('content-type', 'application/json');
-			}
-			return handleApiV1Request(new Request(url, { ...init, headers }), url);
-		};
 
 		// Scope enforcement on /settings and /drafts
 		expect((await call('/settings', aliceNoSettings.token)).status).toBe(403);
