@@ -5,6 +5,7 @@ import { OpenAPIHandler } from '@orpc/openapi/fetch';
 import { OpenAPIReferencePlugin } from '@orpc/openapi/plugins';
 import { ZodToJsonSchemaConverter } from '@orpc/zod/zod4';
 import { getDb } from '#lib/db/db.js';
+import { renderLlmsTxt, renderSkillMd } from '#lib/server/agent-docs.js';
 import { authenticateBearerToken } from '#lib/server/auth/api-token.js';
 import { getPublicOrigin } from '#lib/server/auth/config.js';
 import { createV1Client, router, v1Router } from './router.js';
@@ -12,15 +13,26 @@ import { formatTodayPlainText } from './routes/v1.js';
 import { customJsonSerializers } from './serializers.js';
 
 const NO_STORE_HEADERS = { 'cache-control': 'no-store' } as const;
-const PUBLIC_V1_PATHS = new Set(['/api/v1/openapi.json', '/api/v1/docs', '/api/v1/docs/']);
+const PUBLIC_V1_PATHS = new Set([
+	'/api/v1/openapi.json',
+	'/api/v1/docs',
+	'/api/v1/docs/',
+	'/api/v1/llms.txt',
+	'/api/v1/skill.md'
+]);
 
-function allowedCorsOrigin(requestOrigin: string): string | undefined {
+function configuredCorsOrigins(): string[] {
 	const raw = process.env.SOMEPLICE_API_CORS_ORIGIN?.trim();
-	if (!raw) return undefined;
-	const allowed = raw
+	if (!raw) return [];
+	return raw
 		.split(',')
 		.map((s) => s.trim())
 		.filter(Boolean);
+}
+
+function allowedCorsOrigin(requestOrigin: string): string | undefined {
+	const allowed = configuredCorsOrigins();
+	if (allowed.length === 0) return undefined;
 	if (allowed.includes('*')) return '*';
 	return allowed.includes(requestOrigin) ? requestOrigin : undefined;
 }
@@ -33,6 +45,19 @@ function corsHeaders(request: Request): Record<string, string> {
 	return allowed === '*'
 		? { 'access-control-allow-origin': '*' }
 		: { 'access-control-allow-origin': allowed, vary: 'Origin' };
+}
+
+/**
+ * CORS headers for publicly cacheable doc responses (`/llms.txt`, `/SKILL.md`, OpenAPI).
+ * Always emits `Vary: Origin` when specific origins are configured so a non-CORS cache hit
+ * cannot poison subsequent cross-origin requests.
+ */
+export function publicDocCorsHeaders(request: Request): Record<string, string> {
+	const configured = configuredCorsOrigins();
+	if (configured.length === 0) return {};
+	if (configured.includes('*')) return { 'access-control-allow-origin': '*' };
+	const headers = corsHeaders(request);
+	return { ...headers, vary: 'Origin' };
 }
 
 function jsonError(
@@ -49,6 +74,13 @@ function jsonError(
 			...extraHeaders
 		}
 	});
+}
+
+export function publicDocCacheControl(): string {
+	const hasConfiguredOrigin = Boolean(
+		process.env.ORIGIN?.trim() || process.env.SOMEPLICE_PUBLIC_ORIGIN?.trim()
+	);
+	return hasConfiguredOrigin ? 'public, max-age=300' : 'private, max-age=300';
 }
 
 export const rpcHandler = new RPCHandler(router, { customJsonSerializers });
@@ -71,8 +103,7 @@ export const openApiHandler = new OpenAPIHandler(v1Router, {
 					info: {
 						title: 'Someplice API',
 						version: '1.0.0',
-						description:
-							'Self-hosted goals, daily intentions, focus timer, outcomes, and journey REST API. Authenticate with a per-user scoped Bearer token created in /settings.'
+						description: `Self-hosted goals, daily intentions, focus timer, outcomes, journey, and JSON export REST API. Authenticate with a per-user scoped Bearer token created in /settings. Agent docs: ${origin}/llms.txt and ${origin}/SKILL.md.`
 					},
 					servers: [{ url: `${origin}/api/v1` }],
 					security: [{ bearerAuth: [] }],
@@ -91,8 +122,25 @@ export const openApiHandler = new OpenAPIHandler(v1Router, {
 	]
 });
 
-/** Handles any `/api/v1/*` HTTP request (OpenAPI spec/docs, CORS preflight, plain-text `/today`, or oRPC OpenAPIHandler). */
+/** Handles any `/api/v1/*` HTTP request (OpenAPI spec/docs, agent markdown docs, CORS preflight, plain-text `/today`, or oRPC OpenAPIHandler). */
 export async function handleApiV1Request(request: Request, url: URL): Promise<Response> {
+	if (
+		request.method === 'GET' &&
+		(url.pathname === '/api/v1/llms.txt' || url.pathname === '/api/v1/skill.md')
+	) {
+		const origin = getPublicOrigin(url.origin);
+		const body =
+			url.pathname === '/api/v1/llms.txt' ? renderLlmsTxt(origin) : renderSkillMd(origin);
+		return new Response(body, {
+			status: 200,
+			headers: {
+				'content-type': 'text/markdown; charset=utf-8',
+				'cache-control': publicDocCacheControl(),
+				...publicDocCorsHeaders(request)
+			}
+		});
+	}
+
 	const isPublicDoc = request.method === 'GET' && PUBLIC_V1_PATHS.has(url.pathname);
 	const isCorsPreflight =
 		request.method === 'OPTIONS' && Boolean(process.env.SOMEPLICE_API_CORS_ORIGIN?.trim());
@@ -153,17 +201,20 @@ export async function handleApiV1Request(request: Request, url: URL): Promise<Re
 	}
 
 	const headers = new Headers(response.headers);
-	const hasConfiguredOrigin = Boolean(
-		process.env.ORIGIN?.trim() || process.env.SOMEPLICE_PUBLIC_ORIGIN?.trim()
-	);
-	headers.set(
-		'cache-control',
-		isPublicDoc
-			? hasConfiguredOrigin
-				? 'public, max-age=300'
-				: 'private, max-age=300'
-			: 'no-store'
-	);
+	headers.set('cache-control', isPublicDoc ? publicDocCacheControl() : 'no-store');
+	if (isPublicDoc) {
+		for (const [k, v] of Object.entries(publicDocCorsHeaders(request))) {
+			if (k === 'vary') {
+				const existing = headers.get('vary');
+				if (!existing) headers.set('vary', v);
+				else if (!existing.toLowerCase().includes(v.toLowerCase())) {
+					headers.set('vary', `${existing}, ${v}`);
+				}
+			} else {
+				headers.set(k, v);
+			}
+		}
+	}
 	return new Response(response.body, {
 		status: response.status,
 		statusText: response.statusText,

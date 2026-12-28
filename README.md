@@ -36,9 +36,16 @@ Pass environment variables with Docker's `-e`, or set them before starting the N
 
 The database initializes and migrates automatically on startup.
 
-## REST API
+## REST API, Agents & Companions
 
-Create per-user scoped Bearer tokens (`spl_...`) in `/settings` to access `/api/v1/*` (`me`, `today`, `goals`, `intentions`, `focus`, `outcomes`, `journey`). The OpenAPI 3.1 schema is served at `GET /api/v1/openapi.json` and interactive Scalar API documentation at `GET /api/v1/docs`. (Internal web app calls use oRPC over `/api/rpc/*`.)
+Create per-user scoped Bearer tokens (`spl_...`) in `/settings` (with **Read-only**, **Raycast / Alfred**, and **Full access** presets) to access `/api/v1/*` (`me`, `today`, `goals`, `intentions`, `focus`, `outcomes`, `journey`, `export`).
+
+- **OpenAPI 3.1 spec**: `GET /api/v1/openapi.json`
+- **Interactive Scalar docs**: `GET /api/v1/docs`
+- **Agent discovery**: `GET /llms.txt` and `GET /SKILL.md` (also at `/api/v1/llms.txt` and `/api/v1/skill.md`)
+- **JSON backup**: `/settings` → **Data & Backup** (`GET /settings/export`) or `GET /api/v1/export` (`export:read`)
+- **Guide**: [docs/agent-integration.md](docs/agent-integration.md) (Executor.sh, Code Mode / TypeScript, curl)
+- **Local companions**: [integrations/raycast](integrations/raycast/README.md) (Raycast extension) and [integrations/alfred](integrations/alfred/README.md) (zero-dependency Alfred 5 workflow)
 
 ```bash
 curl -H "Authorization: Bearer $TOKEN" http://localhost:3000/api/v1/today

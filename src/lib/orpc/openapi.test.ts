@@ -101,7 +101,10 @@ it('serves JSON for the configured day and running timer via Bearer token', asyn
 				intentionText: 'Read a chapter',
 				remainingSeconds: 1500,
 				endsAt: '2026-10-20T00:35:00.000Z'
-			}
+			},
+			hasOutstandingReview: false,
+			outstandingReviewDate: null,
+			notDones: []
 		});
 
 		vi.setSystemTime(new Date('2026-10-20T00:35:00.000Z'));
@@ -128,32 +131,62 @@ it('serves OpenAPI 3.1 spec with typed schemas and interactive docs publicly', a
 		expect(specRes.headers.get('cache-control')).toBe('private, max-age=300');
 		const spec = (await specRes.json()) as {
 			openapi: string;
+			info?: { description?: string };
 			paths: Record<
 				string,
 				Record<string, { 'x-scopes'?: string[]; responses?: Record<string, { content?: unknown }> }>
 			>;
 		};
 		expect(spec.openapi).toMatch(/^3\.1\./);
+		expect(spec.info?.description).toContain('/llms.txt');
+		expect(spec.info?.description).toContain('/SKILL.md');
 		expect(spec.paths['/me']?.get?.responses?.['200']?.content).toBeDefined();
 		expect(spec.paths['/me']?.get?.['x-scopes']).toBeUndefined();
 		expect(spec.paths['/today']?.get?.['x-scopes']).toEqual(['today:read']);
 		expect(spec.paths['/goals']?.get?.['x-scopes']).toEqual(['goals:read']);
 		expect(spec.paths['/goals/{id}']?.patch?.['x-scopes']).toEqual(['goals:write']);
+		expect(spec.paths['/goals/{id}']?.delete?.['x-scopes']).toEqual(['goals:write']);
+		expect(spec.paths['/goals/{id}/archive']?.post?.['x-scopes']).toEqual(['goals:write']);
+		expect(spec.paths['/goals/{id}/restore']?.post?.['x-scopes']).toEqual(['goals:write']);
+		expect(spec.paths['/goals/reorder']?.post?.['x-scopes']).toEqual(['goals:write']);
 		expect(spec.paths['/goals/{id}/priority']?.put?.['x-scopes']).toEqual(['goals:write']);
+		expect(spec.paths['/goals/{id}/priority']?.delete?.['x-scopes']).toEqual(['goals:write']);
 		expect(spec.paths['/goals/{id}/priority/complete']?.post?.['x-scopes']).toEqual([
 			'goals:write'
 		]);
 		expect(spec.paths['/intentions']?.get?.['x-scopes']).toEqual(['intentions:read']);
+		expect(spec.paths['/intentions/batch']?.post?.['x-scopes']).toEqual(['intentions:write']);
+		expect(spec.paths['/intentions/{id}/append']?.post?.['x-scopes']).toEqual(['intentions:write']);
+		expect(spec.paths['/intentions/reorder']?.post?.['x-scopes']).toEqual(['intentions:write']);
 		expect(spec.paths['/focus']?.get?.['x-scopes']).toEqual(['focus:read']);
 		expect(spec.paths['/outcomes']?.get?.['x-scopes']).toEqual(['outcomes:read']);
 		expect(spec.paths['/outcomes/{date}']?.put?.['x-scopes']).toEqual(['outcomes:write']);
 		expect(spec.paths['/journey']?.get?.['x-scopes']).toEqual(['journey:read']);
 		expect(spec.paths['/journey/{date}']?.get?.['x-scopes']).toEqual(['journey:read']);
+		expect(spec.paths['/export']?.get?.['x-scopes']).toEqual(['export:read']);
+
+		const llmsUrl = new URL('http://localhost/api/v1/llms.txt');
+		const llmsRes = await handleApiV1Request(new Request(llmsUrl), llmsUrl);
+		expect(llmsRes.status).toBe(200);
+		expect(llmsRes.headers.get('content-type')).toContain('text/markdown');
+		expect(llmsRes.headers.get('cache-control')).toBe('private, max-age=300');
+		expect(await llmsRes.text()).toContain('# Someplice');
+
+		const skillUrl = new URL('http://localhost/api/v1/skill.md');
+		const skillRes = await handleApiV1Request(new Request(skillUrl), skillUrl);
+		expect(skillRes.status).toBe(200);
+		expect(skillRes.headers.get('content-type')).toContain('text/markdown');
+		expect(skillRes.headers.get('cache-control')).toBe('private, max-age=300');
+		expect(await skillRes.text()).toContain('name: someplice');
 
 		vi.stubEnv('ORIGIN', 'https://someplice.example');
 		const publicSpecRes = await handleApiV1Request(new Request(specUrl), specUrl);
 		expect(publicSpecRes.status).toBe(200);
 		expect(publicSpecRes.headers.get('cache-control')).toBe('public, max-age=300');
+
+		const publicLlmsRes = await handleApiV1Request(new Request(llmsUrl), llmsUrl);
+		expect(publicLlmsRes.status).toBe(200);
+		expect(publicLlmsRes.headers.get('cache-control')).toBe('public, max-age=300');
 
 		const docsUrl = new URL('http://localhost/api/v1/docs');
 		const docsRes = await handleApiV1Request(new Request(docsUrl), docsUrl);
@@ -501,6 +534,388 @@ it('supports scoped priorities, outcomes review, and journey endpoints with tena
 			window: { outcomes: [], verdicts: [], intentionsByDate: {} }
 		});
 		expect(bobGoal.id).not.toBeNull();
+	} finally {
+		await db.destroy();
+	}
+});
+
+it('exposes outstanding review status, 3-day notDones, and repeating ) notation in /today JSON and text', async () => {
+	const db = createDb(':memory:');
+	setDb(db);
+	await runMigrations(db);
+	await seedTestUser(db);
+	vi.useFakeTimers({ toFake: ['Date'] });
+	vi.setSystemTime(new Date('2026-10-20T12:00:00.000Z'));
+	try {
+		const token = await createApiToken(db, DEFAULT_USER_ID, {
+			name: 'today-notdones',
+			scopes: ['today:read']
+		});
+		await db
+			.insertInto('goals')
+			.values([
+				{ id: 1, userId: DEFAULT_USER_ID, active: 1, orderNumber: 1, title: 'Ship', color: 'navy' },
+				{ id: 2, userId: DEFAULT_USER_ID, active: 1, orderNumber: 2, title: 'Move', color: 'teal' },
+				{
+					id: 3,
+					userId: DEFAULT_USER_ID,
+					active: 0,
+					orderNumber: 0,
+					title: 'Old',
+					color: 'gray'
+				}
+			])
+			.execute();
+		await db
+			.insertInto('intentions')
+			.values([
+				// Missed twice consecutively (day -2 and day -1) -> missCount = 2, renders "1a)))"
+				{
+					id: 1,
+					userId: DEFAULT_USER_ID,
+					goalId: 1,
+					orderNumber: 1,
+					status: 'pending',
+					text: 'Write docs',
+					subIntentionQualifier: 'a',
+					day: '2026-10-18',
+					date: '2026-10-18T12:00:00.000Z'
+				},
+				{
+					id: 2,
+					userId: DEFAULT_USER_ID,
+					goalId: 1,
+					orderNumber: 1,
+					status: 'pending',
+					text: 'Write docs',
+					subIntentionQualifier: 'a',
+					day: '2026-10-19',
+					date: '2026-10-19T12:00:00.000Z'
+				},
+				// Already planned today -> excluded from notDones
+				{
+					id: 3,
+					userId: DEFAULT_USER_ID,
+					goalId: 2,
+					orderNumber: 2,
+					status: 'pending',
+					text: 'Walk 30m',
+					day: '2026-10-19',
+					date: '2026-10-19T12:00:00.000Z'
+				},
+				{
+					id: 4,
+					userId: DEFAULT_USER_ID,
+					goalId: 2,
+					orderNumber: 1,
+					status: 'pending',
+					text: 'Walk 30m',
+					day: '2026-10-20',
+					date: '2026-10-20T12:00:00.000Z'
+				},
+				// Archived goal -> excluded from notDones
+				{
+					id: 5,
+					userId: DEFAULT_USER_ID,
+					goalId: 3,
+					orderNumber: 3,
+					status: 'pending',
+					text: 'Archived item',
+					day: '2026-10-19',
+					date: '2026-10-19T12:00:00.000Z'
+				},
+				// Deferred yesterday -> missCount = 0
+				{
+					id: 6,
+					userId: DEFAULT_USER_ID,
+					goalId: 2,
+					orderNumber: 4,
+					status: 'not_today',
+					text: 'Stretch',
+					day: '2026-10-19',
+					date: '2026-10-19T12:00:00.000Z'
+				}
+			])
+			.execute();
+
+		const jsonRes = await getToday(`Bearer ${token.token}`);
+		expect(jsonRes.status).toBe(200);
+		expect(await jsonRes.json()).toMatchObject({
+			day: '2026-10-20',
+			hasOutstandingReview: true,
+			outstandingReviewDate: '2026-10-19',
+			notDones: [
+				{
+					id: 2,
+					goalId: 1,
+					text: 'Write docs',
+					status: 'pending',
+					day: '2026-10-19',
+					subIntentionQualifier: 'a',
+					missCount: 2
+				},
+				{
+					id: 6,
+					goalId: 2,
+					text: 'Stretch',
+					status: 'not_today',
+					day: '2026-10-19',
+					subIntentionQualifier: null,
+					missCount: 0
+				}
+			]
+		});
+
+		const textUrl = new URL('http://localhost/api/v1/today?format=text');
+		const textRes = await handleApiV1Request(
+			new Request(textUrl, { headers: { authorization: `Bearer ${token.token}` } }),
+			textUrl
+		);
+		expect(textRes.status).toBe(200);
+		const text = await textRes.text();
+		expect(text).toContain('Review due: 2026-10-19');
+		expect(text).toContain('NotDones:');
+		expect(text).toContain('- 1a))) Write docs');
+		expect(text).toContain('- 2) Stretch');
+	} finally {
+		vi.useRealTimers();
+		await db.destroy();
+	}
+});
+
+it('supports goal lifecycle, batch/append/reorder intentions, and scoped export with tenant isolation', async () => {
+	const db = createDb(':memory:');
+	setDb(db);
+	await runMigrations(db);
+	try {
+		const alice = await seedTestUser(db, createTestUser('alice-m08', 'alice'));
+		const bob = await seedTestUser(db, createTestUser('bob-m08', 'bob'));
+
+		const aliceToken = await createApiToken(db, alice.id, {
+			name: 'alice-full',
+			scopes: ['goals:read', 'goals:write', 'intentions:read', 'intentions:write', 'export:read']
+		});
+		const aliceReadOnly = await createApiToken(db, alice.id, {
+			name: 'alice-ro',
+			scopes: ['goals:read', 'intentions:read']
+		});
+		const bobToken = await createApiToken(db, bob.id, {
+			name: 'bob-full',
+			scopes: ['goals:read', 'goals:write', 'intentions:read', 'intentions:write', 'export:read']
+		});
+
+		const call = (path: string, token: string, init?: RequestInit) => {
+			const url = new URL(`http://localhost/api/v1${path}`);
+			const headers = new Headers(init?.headers);
+			headers.set('authorization', `Bearer ${token}`);
+			if (init?.body && !headers.has('content-type')) {
+				headers.set('content-type', 'application/json');
+			}
+			return handleApiV1Request(new Request(url, { ...init, headers }), url);
+		};
+
+		// Create two active goals for Alice and one for Bob
+		const g1 = (
+			(await (
+				await call('/goals', aliceToken.token, {
+					method: 'POST',
+					body: JSON.stringify({ title: 'First', color: 'navy' })
+				})
+			).json()) as { goal: { id: number; orderNumber: number } }
+		).goal;
+		const g2 = (
+			(await (
+				await call('/goals', aliceToken.token, {
+					method: 'POST',
+					body: JSON.stringify({ title: 'Second', color: 'teal' })
+				})
+			).json()) as { goal: { id: number; orderNumber: number } }
+		).goal;
+		await call('/goals', bobToken.token, {
+			method: 'POST',
+			body: JSON.stringify({ title: 'Bob Private Goal', color: 'amber' })
+		});
+
+		// Scope enforcement
+		expect(
+			(await call(`/goals/${g1.id}/archive`, aliceReadOnly.token, { method: 'POST' })).status
+		).toBe(403);
+		expect(
+			(await call(`/goals/${g1.id}/restore`, aliceReadOnly.token, { method: 'POST' })).status
+		).toBe(403);
+		expect(
+			(
+				await call('/goals/reorder', aliceReadOnly.token, {
+					method: 'POST',
+					body: JSON.stringify({ goalIds: [g2.id, g1.id] })
+				})
+			).status
+		).toBe(403);
+		expect(
+			(await call(`/goals/${g1.id}/priority`, aliceReadOnly.token, { method: 'DELETE' })).status
+		).toBe(403);
+		expect((await call(`/goals/${g1.id}`, aliceReadOnly.token, { method: 'DELETE' })).status).toBe(
+			403
+		);
+		expect(
+			(
+				await call('/intentions/batch', aliceReadOnly.token, {
+					method: 'POST',
+					body: JSON.stringify({ text: '1) Blocked' })
+				})
+			).status
+		).toBe(403);
+		expect((await call('/export', aliceReadOnly.token)).status).toBe(403);
+
+		// Cross-tenant isolation (Bob gets 404 on Alice's goals)
+		expect((await call(`/goals/${g1.id}/archive`, bobToken.token, { method: 'POST' })).status).toBe(
+			404
+		);
+		expect(
+			(await call(`/goals/${g1.id}/priority`, bobToken.token, { method: 'DELETE' })).status
+		).toBe(404);
+		expect((await call(`/goals/${g1.id}`, bobToken.token, { method: 'DELETE' })).status).toBe(404);
+
+		// Goal priority set & clear
+		expect(
+			(
+				await call(`/goals/${g1.id}/priority`, aliceToken.token, {
+					method: 'PUT',
+					body: JSON.stringify({ text: 'Temp priority' })
+				})
+			).status
+		).toBe(200);
+		expect(
+			(await call(`/goals/${g1.id}/priority`, aliceToken.token, { method: 'DELETE' })).status
+		).toBe(204);
+		const afterClear = (await (await call('/goals', aliceToken.token)).json()) as {
+			goals: Array<{ id: number; priority: unknown }>;
+		};
+		expect(afterClear.goals.find((g) => g.id === g1.id)?.priority).toBeNull();
+
+		// Reorder goals
+		const reorderRes = await call('/goals/reorder', aliceToken.token, {
+			method: 'POST',
+			body: JSON.stringify({ goalIds: [g2.id, g1.id] })
+		});
+		expect(reorderRes.status).toBe(200);
+		expect(await reorderRes.json()).toMatchObject({
+			goals: [
+				{ id: g2.id, orderNumber: 1 },
+				{ id: g1.id, orderNumber: 2 }
+			]
+		});
+
+		// Batch create intentions (shorthand + invalid shorthand + structured items)
+		const badShorthand = await call('/intentions/batch', aliceToken.token, {
+			method: 'POST',
+			body: JSON.stringify({ text: '9) No such goal' })
+		});
+		expect(badShorthand.status).toBe(400);
+
+		const shorthandRes = await call('/intentions/batch', aliceToken.token, {
+			method: 'POST',
+			body: JSON.stringify({ text: '1) Morning run\n2a) Write specs' })
+		});
+		expect(shorthandRes.status).toBe(201);
+		const shorthandBody = (await shorthandRes.json()) as {
+			intentions: Array<{
+				id: number;
+				goalId: number;
+				text: string;
+				subIntentionQualifier: string | null;
+			}>;
+		};
+		expect(shorthandBody.intentions).toMatchObject([
+			{ goalId: g2.id, text: 'Morning run', subIntentionQualifier: null },
+			{ goalId: g1.id, text: 'Write specs', subIntentionQualifier: 'a' }
+		]);
+
+		const itemsRes = await call('/intentions/batch', aliceToken.token, {
+			method: 'POST',
+			body: JSON.stringify({
+				items: [{ goalOrderNumber: 1, text: 'Stretch afterwards' }]
+			})
+		});
+		expect(itemsRes.status).toBe(201);
+		const itemsBody = (await itemsRes.json()) as {
+			intentions: Array<{ id: number; goalId: number; text: string }>;
+		};
+		const [i1, i2] = shorthandBody.intentions;
+		const [i3] = itemsBody.intentions;
+
+		// Append & reorder intentions (and cross-tenant 404)
+		expect(
+			(
+				await call(`/intentions/${i1.id}/append`, bobToken.token, {
+					method: 'POST',
+					body: JSON.stringify({ text: 'hijack' })
+				})
+			).status
+		).toBe(404);
+		const appendRes = await call(`/intentions/${i1.id}/append`, aliceToken.token, {
+			method: 'POST',
+			body: JSON.stringify({ text: '5k' })
+		});
+		expect(appendRes.status).toBe(200);
+		expect(await appendRes.json()).toMatchObject({
+			intention: { id: i1.id, text: 'Morning run 5k' }
+		});
+
+		const reorderIntRes = await call('/intentions/reorder', aliceToken.token, {
+			method: 'POST',
+			body: JSON.stringify({ intentionIds: [i3.id, i2.id, i1.id] })
+		});
+		expect(reorderIntRes.status).toBe(200);
+		expect(await reorderIntRes.json()).toMatchObject({
+			intentions: [
+				{ id: i3.id, orderNumber: 1 },
+				{ id: i2.id, orderNumber: 2 },
+				{ id: i1.id, orderNumber: 3 }
+			]
+		});
+
+		// Export endpoint returns Alice's data only without token secrets
+		const exportRes = await call('/export', aliceToken.token);
+		expect(exportRes.status).toBe(200);
+		const exportText = await exportRes.text();
+		expect(exportText).not.toContain('Bob Private Goal');
+		expect(exportText).not.toContain(aliceToken.token);
+		const exportJson = JSON.parse(exportText) as {
+			version: number;
+			goals: unknown[];
+			goalLogs: unknown[];
+			intentions: unknown[];
+			outcomes: unknown[];
+			outcomeVerdicts: unknown[];
+			priorities: unknown[];
+			focusSessions: unknown[];
+		};
+		expect(exportJson.version).toBe(1);
+		expect(exportJson.goals).toHaveLength(2);
+		expect(exportJson.intentions).toHaveLength(3);
+		expect(Array.isArray(exportJson.goalLogs)).toBe(true);
+		expect(Array.isArray(exportJson.outcomes)).toBe(true);
+		expect(Array.isArray(exportJson.outcomeVerdicts)).toBe(true);
+		expect(Array.isArray(exportJson.priorities)).toBe(true);
+		expect(Array.isArray(exportJson.focusSessions)).toBe(true);
+
+		// Archive, restore, and delete goal
+		const archiveRes = await call(`/goals/${g1.id}/archive`, aliceToken.token, { method: 'POST' });
+		expect(archiveRes.status).toBe(200);
+		expect(await archiveRes.json()).toMatchObject({ goal: { id: g1.id, active: 0 } });
+
+		const restoreRes = await call(`/goals/${g1.id}/restore`, aliceToken.token, { method: 'POST' });
+		expect(restoreRes.status).toBe(200);
+		expect(await restoreRes.json()).toMatchObject({ goal: { id: g1.id, active: 1 } });
+
+		expect((await call(`/goals/${g1.id}`, aliceToken.token, { method: 'DELETE' })).status).toBe(
+			204
+		);
+		const afterDelete = (await (await call('/goals', aliceToken.token)).json()) as {
+			goals: Array<{ id: number }>;
+		};
+		expect(afterDelete.goals.map((g) => g.id)).toEqual([g2.id]);
 	} finally {
 		await db.destroy();
 	}

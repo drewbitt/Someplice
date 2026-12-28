@@ -43,7 +43,13 @@ function ensureInitialized(): Promise<void> {
 }
 
 function isPublicPage(pathname: string): boolean {
-	return pathname === '/login' || pathname === '/healthz' || pathname.startsWith('/auth/');
+	return (
+		pathname === '/login' ||
+		pathname === '/healthz' ||
+		pathname === '/llms.txt' ||
+		pathname === '/SKILL.md' ||
+		pathname.startsWith('/auth/')
+	);
 }
 
 async function handleRequest(
