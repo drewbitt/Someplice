@@ -149,7 +149,7 @@
 								id="intention-{intention.id}"
 								value={intention.id}
 								checked={intention.status === 'done'}
-								class="mr-2 shrink-0 checkbox-md"
+								class="checkbox mr-2 shrink-0 rounded-xs checkbox-md"
 								onclick={() => handleCheckboxClick(intention.id)}
 							/>
 							<label
@@ -165,7 +165,7 @@
 							</label>
 							{#if onNotTodayToggled}
 								<button
-									class="ml-1 flex opacity-40 transition-opacity hover:opacity-100"
+									class="ml-1 flex opacity-60 transition-opacity hover:opacity-100 focus-visible:opacity-100"
 									title={intention.status === 'not_today' ? 'Mark pending' : 'Not today'}
 									aria-label={
 										intention.status === 'not_today'

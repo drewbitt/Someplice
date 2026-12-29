@@ -1,4 +1,7 @@
+import type { Transaction } from 'kysely';
 import { getDb } from '#lib/db/db.js';
+import type { UserId } from '#lib/types/auth.js';
+import type { DB } from '#lib/types/data.js';
 import { assertOwnedGoals, authed } from '../base.js';
 import { z } from 'zod';
 
@@ -37,6 +40,55 @@ export const DraftRowSchema = z.object({
 
 export type DraftRow = z.output<typeof DraftRowSchema>;
 
+export type ReplaceDraftItem = {
+	goalId: number;
+	text: string;
+	subIntentionQualifier: string | null;
+};
+
+export async function replaceUserDrafts(
+	trx: Transaction<DB>,
+	userId: UserId,
+	items: ReadonlyArray<ReplaceDraftItem>,
+	options?: { skipOwnershipCheck?: boolean }
+): Promise<DraftRow[]> {
+	if (items.length === 0) {
+		await trx.deleteFrom('intention_drafts').where('userId', '=', userId).execute();
+		return [];
+	}
+
+	if (!options?.skipOwnershipCheck) {
+		await assertOwnedGoals(
+			trx,
+			userId,
+			items.map((item) => item.goalId)
+		);
+	}
+
+	await trx.deleteFrom('intention_drafts').where('userId', '=', userId).execute();
+
+	const nowIso = new Date().toISOString();
+	const inserted = await trx
+		.insertInto('intention_drafts')
+		.values(
+			items.map((item, idx) => ({
+				userId,
+				goalId: item.goalId,
+				orderNumber: idx + 1,
+				text: item.text,
+				subIntentionQualifier: item.subIntentionQualifier,
+				createdAt: nowIso,
+				updatedAt: nowIso
+			}))
+		)
+		.returning(PUBLIC_DRAFT_COLUMNS)
+		.execute();
+
+	return inserted
+		.map((row) => ({ ...row, id: row.id! }))
+		.toSorted((a, b) => a.orderNumber - b.orderNumber);
+}
+
 export const drafts = {
 	list: authed.route({ method: 'GET' }).handler(async ({ context }): Promise<DraftRow[]> => {
 		const rows = await getDb()
@@ -55,44 +107,9 @@ export const drafts = {
 			})
 		)
 		.handler(async ({ context, input }): Promise<DraftRow[]> => {
-			const userId = context.user.id;
 			return await getDb()
 				.transaction()
-				.execute(async (trx) => {
-					if (input.items.length === 0) {
-						await trx.deleteFrom('intention_drafts').where('userId', '=', userId).execute();
-						return [];
-					}
-
-					await assertOwnedGoals(
-						trx,
-						userId,
-						input.items.map((item) => item.goalId)
-					);
-
-					await trx.deleteFrom('intention_drafts').where('userId', '=', userId).execute();
-
-					const nowIso = new Date().toISOString();
-					const inserted = await trx
-						.insertInto('intention_drafts')
-						.values(
-							input.items.map((item, idx) => ({
-								userId,
-								goalId: item.goalId,
-								orderNumber: idx + 1,
-								text: item.text,
-								subIntentionQualifier: item.subIntentionQualifier,
-								createdAt: nowIso,
-								updatedAt: nowIso
-							}))
-						)
-						.returning(PUBLIC_DRAFT_COLUMNS)
-						.execute();
-
-					return inserted
-						.map((row) => ({ ...row, id: row.id! }))
-						.toSorted((a, b) => a.orderNumber - b.orderNumber);
-				});
+				.execute((trx) => replaceUserDrafts(trx, context.user.id, input.items));
 		}),
 
 	clear: authed.handler(async ({ context }): Promise<{ cleared: number }> => {

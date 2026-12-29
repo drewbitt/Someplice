@@ -368,6 +368,67 @@ class SomepliceAlfredTest(unittest.TestCase):
         self.assertFalse(out["items"][0]["valid"])
         self.assertIn("Raycast / Alfred", out["items"][0]["subtitle"])
 
+    def test_hardening_and_edge_cases(self) -> None:
+        # 1. URL scheme validation
+        with mock.patch.dict(os.environ, {"SOMEPLICE_URL": "ftp://example.com"}, clear=False):
+            with self.assertRaisesRegex(ValueError, "http:// or https://"):
+                someplice.get_config()
+
+        # 2. Bare prefix in cmd_add_preview and cmd_drafts avoids double prefixing
+        bare_add = json.loads(someplice.cmd_add_preview("1) "))
+        self.assertFalse(bare_add["items"][0]["valid"])
+        self.assertEqual(bare_add["items"][0]["autocomplete"], "1) ")
+        self.assertIn("Keep typing after 1) ", bare_add["items"][0]["title"])
+
+        bare_draft = json.loads(someplice.cmd_drafts("2a)"))
+        self.assertFalse(bare_draft["items"][0]["valid"])
+        self.assertEqual(bare_draft["items"][0]["autocomplete"], "2a) ")
+
+        # 3. cmd_drafts non-shorthand query offers goal-autocomplete draft items
+        draft_picker = json.loads(someplice.cmd_drafts("Write docs"))
+        self.assertEqual(draft_picker["items"][0]["title"], "1) Write docs")
+        self.assertEqual(
+            json.loads(draft_picker["items"][0]["arg"]),
+            {"op": "draft-add", "text": "1) Write docs"},
+        )
+
+        # 4. Empty drafts list skips GET /goals?active=true
+        orig_drafts = STATIC_ROUTES[("GET", "/api/v1/drafts")]
+        STATIC_ROUTES[("GET", "/api/v1/drafts")] = (200, {"drafts": [], "text": ""})
+        try:
+            MockSomepliceHandler.recorded.clear()
+            empty_out = json.loads(someplice.cmd_drafts(""))
+            self.assertEqual(empty_out["items"][0]["title"], "No tomorrow drafts saved")
+            self.assertEqual(self.calls(), [("GET", "/api/v1/drafts")])
+        finally:
+            STATIC_ROUTES[("GET", "/api/v1/drafts")] = orig_drafts
+
+        # 5. Non-JSON 200 response raises clear RuntimeError
+        class HtmlHandler(http.server.BaseHTTPRequestHandler):
+            def log_message(self, format: str, *args: object) -> None:
+                return
+
+            def do_GET(self) -> None:
+                body = b"<html>login page</html>"
+                self.send_response(200)
+                self.send_header("Content-Type", "text/html")
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+
+        html_server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), HtmlHandler)
+        html_port = html_server.server_address[1]
+        threading.Thread(target=html_server.serve_forever, daemon=True).start()
+        try:
+            with mock.patch.dict(
+                os.environ, {"SOMEPLICE_URL": f"http://127.0.0.1:{html_port}"}, clear=False
+            ):
+                with self.assertRaisesRegex(RuntimeError, "non-JSON"):
+                    someplice.api_request("GET", "/today")
+        finally:
+            html_server.shutdown()
+            html_server.server_close()
+
 
 if __name__ == "__main__":
     unittest.main()

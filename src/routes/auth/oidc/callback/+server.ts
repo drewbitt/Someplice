@@ -3,33 +3,31 @@ import { getDb } from '#lib/db/db.js';
 import { getAuthMode, getPublicOrigin, safeRedirectPath } from '#lib/server/auth/config.js';
 import {
 	completeOidcCallback,
+	decodeOidcStateCookie,
 	describeOidcError,
-	OIDC_STATE_COOKIE,
 	OidcAuthError,
-	OidcLoginStateSchema,
-	type OidcLoginState
+	oidcStateCookieName
 } from '#lib/server/auth/oidc.js';
-import { createSession, setSessionCookie } from '#lib/server/auth/session.js';
+import { createSession, invalidateSession, setSessionCookie } from '#lib/server/auth/session.js';
 import { authLogger } from '#lib/utils/logger.js';
 import type { RequestHandler } from './$types';
 
-export const GET: RequestHandler = async ({ url, cookies }) => {
+export const GET: RequestHandler = async ({ url, cookies, locals }) => {
 	if (getAuthMode() !== 'oidc') {
 		redirect(303, '/today');
 	}
 	const isSecure = getPublicOrigin(url.origin).startsWith('https://');
-	const rawCookie = cookies.get(OIDC_STATE_COOKIE);
-	cookies.delete(OIDC_STATE_COOKIE, {
-		path: '/auth/oidc',
+	const cookieName = oidcStateCookieName(isSecure);
+	const rawCookie = cookies.get(cookieName);
+	cookies.delete(cookieName, {
+		path: '/',
 		httpOnly: true,
 		sameSite: 'lax',
 		secure: isSecure
 	});
 
-	let expected: OidcLoginState;
-	try {
-		expected = OidcLoginStateSchema.parse(JSON.parse(rawCookie ?? ''));
-	} catch {
+	const expected = decodeOidcStateCookie(rawCookie);
+	if (!expected) {
 		redirect(303, '/login?error=invalid_state');
 	}
 
@@ -47,6 +45,9 @@ export const GET: RequestHandler = async ({ url, cookies }) => {
 		redirect(303, '/login?error=oidc_failed');
 	}
 
+	if (locals.sessionId) {
+		await invalidateSession(getDb(), locals.sessionId);
+	}
 	const session = await createSession(getDb(), user.id);
 	setSessionCookie(cookies, session.rawToken, session.expiresAt, isSecure);
 

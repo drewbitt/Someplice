@@ -553,6 +553,43 @@ describe('OIDC flow (openid-client v6)', () => {
 			message: 'fetch failed'
 		});
 	});
+
+	it('does not let a non-admin bootstrap or gain admin role on a fresh DB when adminGroup is set', async () => {
+		const mockIdp = await startMockOidcServer({ profileInIdToken: true });
+		const db = createDb(':memory:');
+		await runMigrations(db);
+		try {
+			vi.stubEnv('SOMEPLICE_OIDC_ISSUER', mockIdp.issuer);
+			vi.stubEnv('SOMEPLICE_OIDC_CLIENT_ID', 'someplice-test');
+			vi.stubEnv('SOMEPLICE_ALLOW_SIGNUP', 'false');
+			vi.stubEnv('SOMEPLICE_OIDC_ADMIN_GROUP', 'admins');
+
+			const login1 = await buildOidcLoginRedirect('http://localhost:3000', '/today');
+			mockIdp.setIdentity('sub-nonadmin', 'nonadmin', login1.oidcState.nonce, ['users']);
+			await expect(
+				completeOidcCallback(
+					db,
+					new URL(
+						`http://localhost:3000/auth/oidc/callback?code=c1&state=${login1.oidcState.state}`
+					),
+					login1.oidcState
+				)
+			).rejects.toMatchObject({ code: 'signup_disabled' });
+
+			vi.stubEnv('SOMEPLICE_ALLOW_SIGNUP', 'true');
+			const login2 = await buildOidcLoginRedirect('http://localhost:3000', '/today');
+			mockIdp.setIdentity('sub-nonadmin', 'nonadmin', login2.oidcState.nonce, ['users']);
+			const regular = await completeOidcCallback(
+				db,
+				new URL(`http://localhost:3000/auth/oidc/callback?code=c2&state=${login2.oidcState.state}`),
+				login2.oidcState
+			);
+			expect(regular.role).toBe('user');
+		} finally {
+			await mockIdp.close();
+			await db.destroy();
+		}
+	});
 });
 
 describe('multi-user tenant isolation and REST API v1', () => {
@@ -728,24 +765,28 @@ describe('multi-user tenant isolation and REST API v1', () => {
 });
 
 describe('redirect safety & OIDC state validation', () => {
-	it('blocks open redirects while preserving same-origin relative paths', () => {
+	it('blocks open redirects including dot-segment normalization bypasses', () => {
 		expect(safeRedirectPath('/today?view=focus')).toBe('/today?view=focus');
 		expect(safeRedirectPath('//evil.example/phish')).toBe('/today');
 		expect(safeRedirectPath('/\\evil.example/phish')).toBe('/today');
+		expect(safeRedirectPath('/..//evil.example/phish')).toBe('/today');
+		expect(safeRedirectPath('/.//evil.example/phish')).toBe('/today');
+		expect(safeRedirectPath('/.%2e//evil.example/phish')).toBe('/today');
 		expect(safeRedirectPath('https://evil.example')).toBe('/today');
 		expect(safeRedirectPath('/today\u0000evil')).toBe('/today');
 		expect(safeRedirectPath('/today\n/next')).toBe('/today');
 		expect(safeRedirectPath(null)).toBe('/today');
 	});
 
-	it('rejects malformed OIDC state cookie payloads', () => {
+	it('rejects malformed, tampered, or expired OIDC state cookie payloads', () => {
 		expect(OidcLoginStateSchema.safeParse({ state: 'only-state' }).success).toBe(false);
 		expect(
 			OidcLoginStateSchema.safeParse({
 				codeVerifier: 'v',
 				state: 's',
 				nonce: 'n',
-				next: '/today'
+				next: '/today',
+				expiresAt: Date.now() + 60_000
 			}).success
 		).toBe(true);
 	});

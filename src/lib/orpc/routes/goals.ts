@@ -120,27 +120,34 @@ export async function getGoalsForDates(
 	}
 
 	const db = getDb();
-	const userGoals = await db
-		.selectFrom('goals')
-		.select(['id', 'active', 'orderNumber', 'title', 'description', 'color'])
-		.where('userId', '=', userId)
-		.execute();
+	const [userGoals, logs] = await Promise.all([
+		db
+			.selectFrom('goals')
+			.select(['id', 'active', 'orderNumber', 'title', 'description', 'color'])
+			.where('userId', '=', userId)
+			.execute(),
+		db
+			.selectFrom('goal_logs')
+			.innerJoin('goals', 'goals.id', 'goal_logs.goalId')
+			.select([
+				'goal_logs.id',
+				'goal_logs.goalId',
+				'goal_logs.orderNumber',
+				'goal_logs.type',
+				'goal_logs.date'
+			])
+			.where('goals.userId', '=', userId)
+			.where('goal_logs.date', '<=', maxCutoff)
+			.orderBy('goal_logs.id', 'desc')
+			.execute()
+	]);
 
-	const goalIds = userGoals.flatMap((g) => (g.id === null ? [] : [g.id]));
-	if (goalIds.length === 0) {
+	if (userGoals.every((g) => g.id === null)) {
 		for (const dayKey of cutoffs.keys()) {
 			result.set(dayKey, [[], []]);
 		}
 		return result;
 	}
-
-	const logs = await db
-		.selectFrom('goal_logs')
-		.select(['id', 'goalId', 'orderNumber', 'type', 'date'])
-		.where('goalId', 'in', goalIds)
-		.where('date', '<=', maxCutoff)
-		.orderBy('id', 'desc')
-		.execute();
 
 	const logsByGoal = Map.groupBy(logs, (log) => log.goalId);
 

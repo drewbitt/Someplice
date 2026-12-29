@@ -36,23 +36,47 @@ function intentionListConflict() {
 	});
 }
 
-async function persistIntentionOrder(db: Transaction<DB>, userId: UserId, ids: number[]) {
+async function batchUpdateOrderNumbers(
+	db: Transaction<DB>,
+	userId: UserId,
+	assignments: ReadonlyArray<{ id: number; orderNumber: number }>
+) {
+	if (assignments.length === 0) return;
+	const cases = sql.join(
+		assignments.map(({ id, orderNumber }) => sql`WHEN ${id} THEN ${orderNumber}`),
+		sql` `
+	);
+	await db
+		.updateTable('intentions')
+		.set({ orderNumber: sql`CASE "id" ${cases} END` })
+		.where('userId', '=', userId)
+		.where(
+			'id',
+			'in',
+			assignments.map((a) => a.id)
+		)
+		.execute();
+}
+
+async function persistIntentionOrder(
+	db: Transaction<DB>,
+	userId: UserId,
+	day: string,
+	ids: number[]
+) {
 	await db
 		.updateTable('intentions')
 		.set({
-			orderNumber: sql`orderNumber + (SELECT COALESCE(MAX(orderNumber), 0) + 1 FROM intentions WHERE userId = ${userId})`
+			orderNumber: sql`"orderNumber" + (SELECT COALESCE(MAX("orderNumber"), 0) + 1 FROM "intentions" WHERE "userId" = ${userId} AND "day" = ${day})`
 		})
 		.where('userId', '=', userId)
 		.where('id', 'in', ids)
 		.execute();
-	for (const [index, id] of ids.entries()) {
-		await db
-			.updateTable('intentions')
-			.set({ orderNumber: index + 1 })
-			.where('id', '=', id)
-			.where('userId', '=', userId)
-			.execute();
-	}
+	await batchUpdateOrderNumbers(
+		db,
+		userId,
+		ids.map((id, index) => ({ id, orderNumber: index + 1 }))
+	);
 }
 
 export const intentions = {
@@ -240,6 +264,7 @@ export const intentions = {
 						await persistIntentionOrder(
 							trx,
 							userId,
+							target.day,
 							ordered.map((row) => row.id!)
 						);
 						return ordered.map((row, index) => ({ ...row, orderNumber: index + 1 }));
@@ -273,28 +298,31 @@ export const intentions = {
 		)
 		.handler(async ({ context, input }) => {
 			const trimmed = input.text.trimStart();
-			const existing = await getDb()
-				.selectFrom('intentions')
-				.select('text')
-				.where('id', '=', input.id)
-				.where('userId', '=', context.user.id)
-				.executeTakeFirstOrThrow();
-			if (trimmed === '') return { numUpdatedRows: 1n };
-			const base = existing.text.trimEnd();
-			const combined = base === '' ? trimmed : `${base} ${trimmed}`;
-			if (combined.length > 1000) {
-				throw new ORPCError('BAD_REQUEST', {
-					message: 'Appended intention text exceeds 1000 characters.'
+			return await getDb()
+				.transaction()
+				.execute(async (trx) => {
+					const existing = await trx
+						.selectFrom('intentions')
+						.select(intentionColumns)
+						.where('id', '=', input.id)
+						.where('userId', '=', context.user.id)
+						.executeTakeFirstOrThrow();
+					if (trimmed === '') return existing;
+					const base = existing.text.trimEnd();
+					const combined = base === '' ? trimmed : `${base} ${trimmed}`;
+					if (combined.length > 1000) {
+						throw new ORPCError('BAD_REQUEST', {
+							message: 'Appended intention text exceeds 1000 characters.'
+						});
+					}
+					return await trx
+						.updateTable('intentions')
+						.set({ text: combined })
+						.where('id', '=', input.id)
+						.where('userId', '=', context.user.id)
+						.returning(intentionColumns)
+						.executeTakeFirstOrThrow();
 				});
-			}
-			const query = getDb()
-				.updateTable('intentions')
-				.set({ text: combined })
-				.where('id', '=', input.id)
-				.where('userId', '=', context.user.id);
-			const result = await query.executeTakeFirst();
-			if (Number(result?.numUpdatedRows) === 0) throw new NoResultError(query.toOperationNode());
-			return result;
 		}),
 
 	reorder: authed
@@ -345,6 +373,7 @@ export const intentions = {
 					await persistIntentionOrder(
 						trx,
 						userId,
+						day!,
 						ordered.map((row) => row.id)
 					);
 					return trx
@@ -442,7 +471,7 @@ export const intentions = {
 						await trx
 							.updateTable('intentions')
 							.set({
-								orderNumber: sql`"orderNumber" + ((SELECT COALESCE(MAX("orderNumber"), 0) FROM "intentions" WHERE "userId" = ${userId}) + 1)`
+								orderNumber: sql`"orderNumber" + ((SELECT COALESCE(MAX("orderNumber"), 0) FROM "intentions" WHERE "userId" = ${userId} AND "day" = ${dateKey}) + 1)`
 							})
 							.where('userId', '=', userId)
 							.$if(reordersOmitted, (qb) => qb.where('day', '=', dateKey))
@@ -491,15 +520,15 @@ export const intentions = {
 							leftoverQuery = leftoverQuery.where('id', 'not in', [...persistedIds]);
 						}
 						const leftovers = await leftoverQuery.execute();
-						let orderNumber = maxInputOrderNumber + 1;
-						for (const leftover of leftovers) {
-							await trx
-								.updateTable('intentions')
-								.set({ orderNumber: orderNumber++ })
-								.where('id', '=', leftover.id)
-								.where('userId', '=', userId)
-								.execute();
-						}
+						await batchUpdateOrderNumbers(
+							trx,
+							userId,
+							leftovers.flatMap((leftover, index) =>
+								leftover.id === null
+									? []
+									: [{ id: leftover.id, orderNumber: maxInputOrderNumber + index + 1 }]
+							)
+						);
 					}
 
 					return results;

@@ -8,7 +8,7 @@ import {
   showToast,
 } from "@raycast/api";
 import { usePromise } from "@raycast/utils";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   appendDrafts,
   batchCreateIntentions,
@@ -17,37 +17,63 @@ import {
 } from "./api";
 import { failToast } from "./utils";
 
+const SHORTHAND_PREFIX_RE = /^[1-9][a-z]{0,3}\)/;
+
 export default function QuickAddCommand(
   props: LaunchProps<{ arguments: { text?: string } }>,
 ) {
-  const { data, isLoading } = usePromise(listGoals);
+  const { data, isLoading, error } = usePromise(listGoals);
   const [goalId, setGoalId] = useState("");
   const [text, setText] = useState(props.arguments?.text ?? "");
   const [saveAsDraft, setSaveAsDraft] = useState(false);
+  const submittingRef = useRef(false);
+
+  useEffect(() => {
+    if (error) {
+      void failToast(error, "Could not load goals");
+    }
+  }, [error]);
 
   async function handleSubmit() {
+    if (submittingRef.current) return;
     const trimmed = text.trim();
     if (!trimmed) {
       await showToast(Toast.Style.Failure, "Enter an intention first");
       return;
     }
+    const lines = trimmed
+      .split(/\r?\n/)
+      .map((l) => l.trim())
+      .filter(Boolean);
+    submittingRef.current = true;
     try {
       let toastTitle: string;
       if (saveAsDraft) {
         const selectedGoal = data?.goals.find((g) => String(g.id) === goalId);
         const addition = selectedGoal
-          ? trimmed
-              .split(/\r?\n/)
-              .map((l) => l.trim())
-              .filter(Boolean)
-              .map((l) => `${selectedGoal.orderNumber}) ${l}`)
+          ? lines
+              .map((l) =>
+                SHORTHAND_PREFIX_RE.test(l)
+                  ? l
+                  : `${selectedGoal.orderNumber}) ${l}`,
+              )
               .join("\n")
           : trimmed;
         const res = await appendDrafts(addition);
         toastTitle = `Saved tomorrow draft (${res.drafts.length} total)`;
       } else if (goalId) {
-        await createIntention({ goalId: Number(goalId), text: trimmed });
-        toastTitle = "Intention added";
+        if (lines.length > 1) {
+          const res = await batchCreateIntentions({
+            items: lines.map((line) => ({
+              goalId: Number(goalId),
+              text: line,
+            })),
+          });
+          toastTitle = `Added ${res.intentions.length} intentions`;
+        } else {
+          await createIntention({ goalId: Number(goalId), text: lines[0] });
+          toastTitle = "Intention added";
+        }
       } else {
         const res = await batchCreateIntentions(trimmed);
         toastTitle = `Added ${res.intentions.length} intention${res.intentions.length === 1 ? "" : "s"}`;
@@ -60,6 +86,8 @@ export default function QuickAddCommand(
         error,
         saveAsDraft ? "Could not save draft" : "Could not add intention",
       );
+    } finally {
+      submittingRef.current = false;
     }
   }
 

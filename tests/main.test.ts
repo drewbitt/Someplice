@@ -128,6 +128,9 @@ test('Tailwind and DaisyUI layout keeps pages and modals within the viewport', a
 	try {
 		const today = new Date().toISOString().slice(0, 10);
 		db.prepare(
+			"INSERT INTO user_settings(userId,key,value) VALUES('default','timezone','UTC') ON CONFLICT(userId,key) DO UPDATE SET value='UTC'"
+		).run();
+		db.prepare(
 			"INSERT INTO goals(id,userId,active,orderNumber,title,color) VALUES(1,'default',1,1,'Read','navy')"
 		).run();
 		db.prepare(
@@ -906,4 +909,83 @@ test('NotDones is server rendered and hydrates persisted skips without a client 
 	).toBeVisible();
 	expect(historyRequests).toEqual([]);
 	expect(hydrationErrors).toEqual([]);
+});
+
+test('Tomorrow drafts save via Shift+I, survive adding today items, and prefill the next empty day', async ({
+	page
+}) => {
+	const today = new Date().toISOString().slice(0, 10);
+	const db = openTestDb();
+	try {
+		db.prepare(
+			"INSERT INTO user_settings(userId,key,value) VALUES('default','timezone','UTC') ON CONFLICT(userId,key) DO UPDATE SET value='UTC'"
+		).run();
+		db.prepare(
+			"INSERT INTO goals(id,userId,active,orderNumber,title,color) VALUES(1,'default',1,1,'Ship','navy')"
+		).run();
+		db.prepare(
+			"INSERT INTO intentions(id,userId,goalId,orderNumber,status,text,day,date) VALUES(1,'default',1,1,'pending','Existing today item',?,?)"
+		).run(today, `${today}T12:00:00.000Z`);
+	} finally {
+		db.close();
+	}
+
+	await page.goto('/today');
+	await page.keyboard.press('Shift+I');
+	const draftPanel = page.getByRole('region', { name: 'Draft intentions for tomorrow' });
+	await expect(draftPanel).toBeVisible();
+
+	const draftEditor = draftPanel.locator('.goal__editor__textarea');
+	await draftEditor.fill('1) Tomorrow task');
+	await draftPanel.getByRole('button', { name: 'Save draft', exact: true }).click();
+	await expect(draftPanel.getByRole('status')).toHaveText('Draft saved for tomorrow.');
+
+	await page.reload();
+	const draftToggle = page.getByRole('button', { name: /Draft for .*\b1\b/ });
+	await expect(draftToggle).toBeVisible();
+
+	// Adding an item to today's already-set list must preserve tomorrow's draft
+	await page.getByRole('button', { name: /Add more .* intentions/ }).click();
+	const todayEditor = page.locator('.goal__editor__textarea').first();
+	await todayEditor.fill('1) Second today item');
+	await page.getByRole('button', { name: /Set .* intentions/ }).click();
+	await expect(page.getByText('1) Second today item')).toBeVisible();
+	await expect(draftToggle).toBeVisible();
+
+	// Simulate starting a fresh empty day: draft prefills the editor without auto-committing
+	const db2 = openTestDb();
+	try {
+		db2.prepare('DELETE FROM intentions').run();
+	} finally {
+		db2.close();
+	}
+	await page.reload();
+	await expect(
+		page.getByText('Prefilled from your draft for today — review or edit before setting.')
+	).toBeVisible();
+	await expect(page.locator('.goal__editor__textarea')).toHaveValue('1) Tomorrow task');
+	await page.getByRole('button', { name: /Set .* intentions/ }).click();
+	await expect(page.getByText('1) Tomorrow task')).toBeVisible();
+
+	const db3 = openTestDb();
+	try {
+		expect(db3.prepare('SELECT COUNT(*) AS count FROM intention_drafts').get()).toEqual({
+			count: 0
+		});
+	} finally {
+		db3.close();
+	}
+});
+
+test('Settings dayStartHour persists across reload', async ({ page }) => {
+	await page.goto('/settings');
+	await page.locator('#timezone-input').fill('UTC');
+	await page.locator('#day-start-select').selectOption('5');
+	await page.getByRole('button', { name: 'Save', exact: true }).click();
+	await expect(page.getByRole('status').filter({ hasText: 'Saved UTC' })).toContainText(
+		'day starts at 5:00 AM.'
+	);
+
+	await page.reload();
+	await expect(page.locator('#day-start-select')).toHaveValue('5');
 });

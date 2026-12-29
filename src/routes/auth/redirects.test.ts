@@ -3,7 +3,7 @@ import { GET as loginGet } from './oidc/login/+server.js';
 import { GET as callbackGet } from './oidc/callback/+server.js';
 import { POST as logoutPost } from './logout/+server.js';
 import { load as loginPageLoad } from '../login/+page.server.js';
-import { OidcAuthError, OidcLoginStateSchema } from '#lib/server/auth/oidc.js';
+import { encodeOidcStateCookie, OidcAuthError, OIDC_STATE_TTL_MS } from '#lib/server/auth/oidc.js';
 
 const mocks = vi.hoisted(() => ({
 	authMode: 'oidc',
@@ -57,19 +57,29 @@ vi.mock('#lib/utils/logger.js', () => ({
 
 vi.mock('#lib/db/db.js', () => ({ getDb: () => ({}) }));
 
+const validState = (next = '/today') => ({
+	codeVerifier: 'v',
+	state: 's',
+	nonce: 'n',
+	next,
+	expiresAt: Date.now() + OIDC_STATE_TTL_MS
+});
+
 function eventFor(path: string, sessionId: string | null = null, stateCookie?: string) {
 	const set = vi.fn();
 	const del = vi.fn();
 	const cookies = {
 		set,
-		get: vi.fn((name: string) => (name === 'someplice_oidc_state' ? stateCookie : undefined)),
+		get: vi.fn((name: string) =>
+			name === '__Host-someplice_oidc_state' ? stateCookie : undefined
+		),
 		delete: del,
 		serialize: vi.fn()
 	};
 	const event = {
 		url: new URL(`https://app.example.com${path}`),
 		cookies,
-		locals: { user: null, sessionId, authMode: 'oidc' }
+		locals: { user: null, sessionId, authMode: mocks.authMode }
 	} as unknown as Parameters<typeof loginGet>[0];
 	return { event, set, del };
 }
@@ -81,15 +91,19 @@ beforeEach(() => {
 		authorizationUrl: new URL(
 			'https://id.example.com/api/oidc/authorization?client_id=someplice&code_challenge_method=S256'
 		),
-		oidcState: { codeVerifier: 'verifier', state: 'state', nonce: 'nonce', next: '/today' }
+		oidcState: validState('/today')
 	});
 	mocks.logoutUrl.mockResolvedValue(
 		new URL('https://id.example.com/api/oidc/end-session?client_id=someplice')
 	);
+	mocks.createSession.mockResolvedValue({
+		rawToken: 'new-session-token',
+		expiresAt: new Date(Date.now() + 3_600_000)
+	});
 });
 
 describe('OIDC HTTP route redirects and error logging', () => {
-	test('login route emits a real SvelteKit redirect to the external authorization endpoint', async () => {
+	test('login route emits a real SvelteKit redirect and sets signed __Host- state cookie', async () => {
 		const { event, set } = eventFor('/auth/oidc/login?next=%2Ftoday');
 		await expect(loginGet(event)).rejects.toMatchObject({
 			status: 302,
@@ -97,9 +111,9 @@ describe('OIDC HTTP route redirects and error logging', () => {
 				'https://id.example.com/api/oidc/authorization?client_id=someplice&code_challenge_method=S256'
 		});
 		expect(set).toHaveBeenCalledWith(
-			'someplice_oidc_state',
-			expect.stringContaining('codeVerifier'),
-			expect.objectContaining({ httpOnly: true, secure: true, path: '/auth/oidc' })
+			'__Host-someplice_oidc_state',
+			expect.stringMatching(/^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/),
+			expect.objectContaining({ httpOnly: true, secure: true, path: '/' })
 		);
 	});
 
@@ -126,27 +140,46 @@ describe('OIDC HTTP route redirects and error logging', () => {
 		);
 	});
 
-	test.each([undefined, '{bad', '{"state":"only"}'])(
-		'callback rejects invalid state cookie %j before token exchange',
+	test.each([
+		undefined,
+		'{bad',
+		'{"state":"only"}',
+		encodeOidcStateCookie(validState('/today')).slice(0, -1) + 'X',
+		encodeOidcStateCookie({ ...validState('/today'), expiresAt: Date.now() - 1000 })
+	])(
+		'callback rejects invalid/tampered/expired state cookie %j before token exchange',
 		async (stateCookie) => {
 			const { event, del } = eventFor('/auth/oidc/callback?code=abc&state=s', null, stateCookie);
 			await expect(
 				callbackGet(event as unknown as Parameters<typeof callbackGet>[0])
 			).rejects.toMatchObject({ status: 303, location: '/login?error=invalid_state' });
-			expect(del).toHaveBeenCalledOnce();
+			expect(del).toHaveBeenCalledWith(
+				'__Host-someplice_oidc_state',
+				expect.objectContaining({ httpOnly: true, secure: true, path: '/' })
+			);
 			expect(mocks.completeCallback).not.toHaveBeenCalled();
 		}
 	);
 
+	test('callback invalidates a pre-existing session when re-authenticating', async () => {
+		const stateCookie = encodeOidcStateCookie(validState('/journey'));
+		mocks.completeCallback.mockResolvedValue({
+			id: 'u1',
+			username: 'alice',
+			displayName: 'Alice',
+			role: 'admin'
+		});
+		const { event } = eventFor('/auth/oidc/callback?code=abc&state=s', 'old-session', stateCookie);
+		await expect(
+			callbackGet(event as unknown as Parameters<typeof callbackGet>[0])
+		).rejects.toMatchObject({ status: 303, location: '/journey' });
+		expect(mocks.invalidateSession).toHaveBeenCalledWith({}, 'old-session');
+		expect(mocks.createSession).toHaveBeenCalledOnce();
+		expect(mocks.setSessionCookie).toHaveBeenCalledOnce();
+	});
+
 	test('callback route warns on OidcAuthError and redirects with error code', async () => {
-		const stateCookie = JSON.stringify(
-			OidcLoginStateSchema.parse({
-				codeVerifier: 'v',
-				state: 's',
-				nonce: 'n',
-				next: '/journey'
-			})
-		);
+		const stateCookie = encodeOidcStateCookie(validState('/journey'));
 		mocks.completeCallback.mockRejectedValue(
 			new OidcAuthError('group_denied', 'Your account is not in an allowed group.')
 		);
@@ -166,12 +199,7 @@ describe('OIDC HTTP route redirects and error logging', () => {
 	});
 
 	test('callback route logs sanitized error on unexpected failure and redirects to oidc_failed', async () => {
-		const stateCookie = JSON.stringify({
-			codeVerifier: 'v',
-			state: 's',
-			nonce: 'n',
-			next: '/today'
-		});
+		const stateCookie = encodeOidcStateCookie(validState('/today'));
 		const err = Object.assign(new Error('token exchange failed'), {
 			error: 'invalid_client',
 			status: 401,
@@ -202,6 +230,16 @@ describe('OIDC HTTP route redirects and error logging', () => {
 			status: 303,
 			location: 'https://id.example.com/api/oidc/end-session?client_id=someplice'
 		});
+		expect(mocks.invalidateSession).toHaveBeenCalledOnce();
+	});
+
+	test('logout route stays local in single-user mode even if OIDC env vars remain set', async () => {
+		mocks.authMode = 'none';
+		const { event } = eventFor('/auth/logout', 'session-1');
+		await expect(
+			logoutPost(event as unknown as Parameters<typeof logoutPost>[0])
+		).rejects.toMatchObject({ status: 303, location: '/today' });
+		expect(mocks.logoutUrl).not.toHaveBeenCalled();
 		expect(mocks.invalidateSession).toHaveBeenCalledOnce();
 	});
 

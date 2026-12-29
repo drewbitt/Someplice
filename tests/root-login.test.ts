@@ -212,4 +212,17 @@ test.describe('OIDC root and login experience', () => {
 		await page.locator('header a[href="/"]').click();
 		await expect(page).toHaveURL(`${origin}/today`);
 	});
+
+	test('public discovery docs return 200 while logged out in OIDC mode and /api/v1/today returns 401 JSON', async ({
+		request
+	}) => {
+		for (const path of ['/api/v1/openapi.json', '/api/v1/docs', '/llms.txt', '/SKILL.md']) {
+			const res = await request.get(`${origin}${path}`);
+			expect(res.status(), path).toBe(200);
+		}
+		const apiRes = await request.get(`${origin}/api/v1/today`);
+		expect(apiRes.status()).toBe(401);
+		expect(apiRes.headers()['content-type']).toContain('application/json');
+		expect(apiRes.headers()['www-authenticate']).toBe('Bearer');
+	});
 });

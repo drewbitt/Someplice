@@ -40,7 +40,7 @@ const StartTimer = z.object({
 	kind: z.enum(FOCUS_KINDS),
 	intentionId: z.number().int().positive().nullable(),
 	minutes,
-	preferences: TimerPreferences
+	preferences: TimerPreferences.optional()
 });
 
 export async function loadTimerPreferences(db: Kysely<DB>, userId: UserId) {
@@ -217,6 +217,182 @@ const conflict = () =>
 		message: 'The timer changed elsewhere. Its current state has been refreshed.'
 	});
 
+async function applyAdjustSession(
+	db: Kysely<DB>,
+	userId: UserId,
+	session: FocusSessionRow,
+	deltaMinutes: number,
+	now: number
+): Promise<FocusSessionRow> {
+	if (
+		session.kind !== 'hourglass' ||
+		(session.status !== 'running' && session.status !== 'paused')
+	) {
+		throw new ORPCError('BAD_REQUEST', {
+			message: 'Only an active Hourglass timer can be adjusted.'
+		});
+	}
+	const elapsed = elapsedSeconds(session, now);
+	const minPlanned = Math.max(60, Math.ceil(elapsed) + 1);
+	const maxPlanned = MAX_FOCUS_MINUTES * 60;
+	const nextPlanned = Math.min(
+		maxPlanned,
+		Math.max(minPlanned, session.plannedSeconds + deltaMinutes * 60)
+	);
+	return db
+		.updateTable('focus_sessions')
+		.set({ plannedSeconds: nextPlanned, revision: session.revision + 1 })
+		.where('id', '=', session.id)
+		.where('userId', '=', userId)
+		.returning(focusSessionColumns)
+		.executeTakeFirstOrThrow();
+}
+
+async function applyControlSession(
+	db: Kysely<DB>,
+	userId: UserId,
+	session: FocusSessionRow,
+	action: 'pause' | 'resume' | 'stop' | 'cancel',
+	now: number
+): Promise<FocusSessionRow | null> {
+	const elapsed = Math.floor(elapsedSeconds(session, now));
+	const revision = session.revision + 1;
+	if (action === 'pause' && session.kind === 'hourglass' && session.status === 'running') {
+		return db
+			.updateTable('focus_sessions')
+			.set({ status: 'paused', elapsedSeconds: elapsed, lastStartedAt: null, revision })
+			.where('id', '=', session.id)
+			.where('userId', '=', userId)
+			.returning(focusSessionColumns)
+			.executeTakeFirstOrThrow();
+	}
+	if (action === 'resume' && session.status === 'paused') {
+		return db
+			.updateTable('focus_sessions')
+			.set({ status: 'running', lastStartedAt: now, revision })
+			.where('id', '=', session.id)
+			.where('userId', '=', userId)
+			.returning(focusSessionColumns)
+			.executeTakeFirstOrThrow();
+	}
+	if ((action === 'stop' && session.kind === 'hourglass') || action === 'cancel') {
+		await db
+			.updateTable('focus_sessions')
+			.set({
+				status: action === 'stop' ? 'completed' : 'cancelled',
+				elapsedSeconds: elapsed,
+				lastStartedAt: null,
+				endedAt: now,
+				revision
+			})
+			.where('id', '=', session.id)
+			.where('userId', '=', userId)
+			.execute();
+		return null;
+	}
+	throw new ORPCError('BAD_REQUEST', {
+		message: 'That action is not available for this timer.'
+	});
+}
+
+export async function startFocusInTx(
+	db: Kysely<DB>,
+	userId: UserId,
+	input: {
+		id: string;
+		kind: (typeof FOCUS_KINDS)[number];
+		intentionId: number | null;
+		minutes?: number;
+		preferences?: z.output<typeof TimerPreferences>;
+	}
+) {
+	const now = Date.now();
+	const active = await reconcileFocusSession(db, userId, now);
+	const existing = await db
+		.selectFrom('focus_sessions')
+		.select('id')
+		.where('id', '=', input.id)
+		.where('userId', '=', userId)
+		.executeTakeFirst();
+	if (existing) return buildSnapshot(db, userId, now, active);
+	if (active) throw conflict();
+	const day = await getConfiguredDayKey(db, userId, new Date(now));
+	let plannedMinutes = input.minutes;
+	if (plannedMinutes === undefined) {
+		const preferences = input.preferences ?? (await loadTimerPreferences(db, userId));
+		plannedMinutes =
+			input.kind === 'break'
+				? preferences.shortBreakMinutes
+				: input.kind === 'hourglass'
+					? preferences.hourglassMinutes
+					: preferences.workMinutes;
+	}
+	let intentionText: string | null = null;
+	if (input.kind !== 'break' && input.intentionId !== null) {
+		const intention = await db
+			.selectFrom('intentions')
+			.innerJoin('goals', 'goals.id', 'intentions.goalId')
+			.select('intentions.text')
+			.where('intentions.id', '=', input.intentionId)
+			.where('intentions.userId', '=', userId)
+			.where('intentions.status', '=', 'pending')
+			.where('goals.active', '=', 1)
+			.where('intentions.day', '=', day)
+			.executeTakeFirst();
+		if (!intention)
+			throw new ORPCError('CONFLICT', {
+				message: 'Choose a pending intention for today, or start unassigned.'
+			});
+		intentionText = intention.text;
+	}
+	let created: FocusSessionRow;
+	try {
+		created = await db
+			.insertInto('focus_sessions')
+			.values({
+				id: input.id,
+				userId,
+				kind: input.kind,
+				status: 'running',
+				day,
+				intentionId: input.kind === 'break' ? null : input.intentionId,
+				intentionText,
+				plannedSeconds: plannedMinutes * 60,
+				startedAt: now,
+				lastStartedAt: now,
+				endedAt: null
+			})
+			.returning(focusSessionColumns)
+			.executeTakeFirstOrThrow();
+	} catch (error) {
+		if (isUniqueViolation(error)) throw conflict();
+		throw error;
+	}
+	if (input.preferences !== undefined) {
+		await setUserSetting(db, userId, 'timer.preferences', JSON.stringify(input.preferences));
+	}
+	return buildSnapshot(db, userId, now, created);
+}
+
+export async function controlActiveFocusInTx(
+	db: Kysely<DB>,
+	userId: UserId,
+	input:
+		| { action: 'adjust'; deltaMinutes: number }
+		| { action: 'pause' | 'resume' | 'stop' | 'cancel' }
+) {
+	const now = Date.now();
+	const active = await reconcileFocusSession(db, userId, now);
+	if (!active) {
+		throw new ORPCError('CONFLICT', { message: 'No active focus timer.' });
+	}
+	const nextActive =
+		input.action === 'adjust'
+			? await applyAdjustSession(db, userId, active, input.deltaMinutes, now)
+			: await applyControlSession(db, userId, active, input.action, now);
+	return buildSnapshot(db, userId, now, nextActive);
+}
+
 export const focus = {
 	activity: authed.handler(async ({ context }) => {
 		const userId = context.user.id;
@@ -263,59 +439,10 @@ export const focus = {
 			});
 	}),
 	start: authed.input(StartTimer).handler(async ({ context, input }) => {
-		const userId = context.user.id;
 		try {
 			return await getDb()
 				.transaction()
-				.execute(async (db) => {
-					const now = Date.now();
-					const active = await reconcileFocusSession(db, userId, now);
-					const existing = await db
-						.selectFrom('focus_sessions')
-						.select('id')
-						.where('id', '=', input.id)
-						.where('userId', '=', userId)
-						.executeTakeFirst();
-					if (existing) return snapshot(db, userId, now);
-					if (active) throw conflict();
-					const day = await getConfiguredDayKey(db, userId, new Date(now));
-					let intentionText: string | null = null;
-					if (input.kind !== 'break' && input.intentionId !== null) {
-						const intention = await db
-							.selectFrom('intentions')
-							.innerJoin('goals', 'goals.id', 'intentions.goalId')
-							.select('intentions.text')
-							.where('intentions.id', '=', input.intentionId)
-							.where('intentions.userId', '=', userId)
-							.where('intentions.status', '=', 'pending')
-							.where('goals.active', '=', 1)
-							.where('intentions.day', '=', day)
-							.executeTakeFirst();
-						if (!intention)
-							throw new ORPCError('CONFLICT', {
-								message: 'Choose a pending intention for today, or start unassigned.'
-							});
-						intentionText = intention.text;
-					}
-					await db
-						.insertInto('focus_sessions')
-						.values({
-							id: input.id,
-							userId,
-							kind: input.kind,
-							status: 'running',
-							day,
-							intentionId: input.kind === 'break' ? null : input.intentionId,
-							intentionText,
-							plannedSeconds: input.minutes * 60,
-							startedAt: now,
-							lastStartedAt: now,
-							endedAt: null
-						})
-						.execute();
-					await setUserSetting(db, userId, 'timer.preferences', JSON.stringify(input.preferences));
-					return snapshot(db, userId, now);
-				});
+				.execute((db) => startFocusInTx(db, context.user.id, input));
 		} catch (error) {
 			if (isUniqueViolation(error)) throw conflict();
 			throw error;
@@ -335,7 +462,7 @@ export const focus = {
 				.transaction()
 				.execute(async (db) => {
 					const now = Date.now();
-					await reconcileFocusSession(db, userId, now);
+					const active = await reconcileFocusSession(db, userId, now);
 					const session = await db
 						.selectFrom('focus_sessions')
 						.select(focusSessionColumns)
@@ -351,7 +478,7 @@ export const focus = {
 						session.intentionId === input.intentionId &&
 						(input.intentionId !== null || session.intentionText === null)
 					) {
-						return snapshot(db, userId, now);
+						return buildSnapshot(db, userId, now, active);
 					}
 					if (session.revision !== input.revision) {
 						throw new ORPCError('CONFLICT', {
@@ -380,7 +507,7 @@ export const focus = {
 						.where('id', '=', session.id)
 						.where('userId', '=', userId)
 						.execute();
-					return snapshot(db, userId, now);
+					return buildSnapshot(db, userId, now, active);
 				});
 		}),
 	adjust: authed
@@ -418,20 +545,8 @@ export const focus = {
 						});
 					}
 					if (session.revision !== input.revision) throw conflict();
-					const elapsed = elapsedSeconds(session, now);
-					const minPlanned = Math.max(60, Math.ceil(elapsed) + 1);
-					const maxPlanned = MAX_FOCUS_MINUTES * 60;
-					const nextPlanned = Math.min(
-						maxPlanned,
-						Math.max(minPlanned, session.plannedSeconds + input.deltaMinutes * 60)
-					);
-					await db
-						.updateTable('focus_sessions')
-						.set({ plannedSeconds: nextPlanned, revision: session.revision + 1 })
-						.where('id', '=', session.id)
-						.where('userId', '=', userId)
-						.execute();
-					return snapshot(db, userId, now);
+					const updated = await applyAdjustSession(db, userId, session, input.deltaMinutes, now);
+					return buildSnapshot(db, userId, now, updated);
 				});
 		}),
 	control: authed
@@ -448,7 +563,7 @@ export const focus = {
 				.transaction()
 				.execute(async (db) => {
 					const now = Date.now();
-					await reconcileFocusSession(db, userId, now);
+					const active = await reconcileFocusSession(db, userId, now);
 					const session = await db
 						.selectFrom('focus_sessions')
 						.select(focusSessionColumns)
@@ -456,50 +571,10 @@ export const focus = {
 						.where('userId', '=', userId)
 						.executeTakeFirstOrThrow();
 					if (session.status === 'completed' || session.status === 'cancelled')
-						return snapshot(db, userId, now);
+						return buildSnapshot(db, userId, now, active);
 					if (session.revision !== input.revision) throw conflict();
-					const elapsed = Math.floor(elapsedSeconds(session, now));
-					const revision = session.revision + 1;
-					if (
-						input.action === 'pause' &&
-						session.kind === 'hourglass' &&
-						session.status === 'running'
-					) {
-						await db
-							.updateTable('focus_sessions')
-							.set({ status: 'paused', elapsedSeconds: elapsed, lastStartedAt: null, revision })
-							.where('id', '=', session.id)
-							.where('userId', '=', userId)
-							.execute();
-					} else if (input.action === 'resume' && session.status === 'paused') {
-						await db
-							.updateTable('focus_sessions')
-							.set({ status: 'running', lastStartedAt: now, revision })
-							.where('id', '=', session.id)
-							.where('userId', '=', userId)
-							.execute();
-					} else if (
-						(input.action === 'stop' && session.kind === 'hourglass') ||
-						input.action === 'cancel'
-					) {
-						await db
-							.updateTable('focus_sessions')
-							.set({
-								status: input.action === 'stop' ? 'completed' : 'cancelled',
-								elapsedSeconds: elapsed,
-								lastStartedAt: null,
-								endedAt: now,
-								revision
-							})
-							.where('id', '=', session.id)
-							.where('userId', '=', userId)
-							.execute();
-					} else {
-						throw new ORPCError('BAD_REQUEST', {
-							message: 'That action is not available for this timer.'
-						});
-					}
-					return snapshot(db, userId, now);
+					const nextActive = await applyControlSession(db, userId, session, input.action, now);
+					return buildSnapshot(db, userId, now, nextActive);
 				});
 		})
 };

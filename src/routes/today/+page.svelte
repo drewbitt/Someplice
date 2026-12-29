@@ -20,7 +20,7 @@
 	import { todaysIntentions } from '#lib/stores/todaysIntentions.js';
 	import { todayPageErrorStore } from '#lib/stores/errors.svelte.js';
 	import { formatDraftsAsText, parseIntentionDraft } from '#lib/utils/intentions-parser.js';
-	import { onMount } from 'svelte';
+	import { onMount, untrack } from 'svelte';
 	import { appLogger } from '#lib/utils/app-logger.js';
 	import { ORPCError } from '@orpc/client';
 
@@ -32,6 +32,7 @@
 	let showValidIntentionsNotification = $state(false);
 	let showAdditionalIntentionsTextArea = $state(false);
 	let showTomorrowDraft = $state(false);
+	let tomorrowDraftButtonEl = $state<HTMLButtonElement | null>(null);
 	let hasOutstandingOutcome = $derived(data.hasOutstandingOutcome);
 	let saving = $state(false);
 	let discardingDraft = $state(false);
@@ -50,7 +51,7 @@
 		}
 		if (noIntentions && !noGoals && !hasOutstandingOutcome && prefilledForDay !== data.today) {
 			prefilledForDay = data.today;
-			if (savedDraftText && !draft.trim()) {
+			if (savedDraftText && !untrack(() => draft).trim()) {
 				draft = savedDraftText;
 				prefilledFromDraft = true;
 			} else {
@@ -320,7 +321,10 @@
 				drafts={data.drafts}
 				goals={data.goals}
 				{tomorrowWeekday}
-				onHide={() => (showTomorrowDraft = false)}
+				onHide={() => {
+					showTomorrowDraft = false;
+					tomorrowDraftButtonEl?.focus();
+				}}
 			/>
 		{/if}
 	{/if}
@@ -328,6 +332,7 @@
 
 {#snippet tomorrowDraftButton()}
 	<button
+		bind:this={tomorrowDraftButtonEl}
 		type="button"
 		class="btn btn-ghost text-base-content/70 btn-sm"
 		aria-expanded={showTomorrowDraft}

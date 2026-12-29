@@ -96,6 +96,7 @@ export default function FocusTimerCommand() {
           }}
           baseUrl={baseUrl}
           onAction={run}
+          onExpire={revalidate}
         />
       )}
 

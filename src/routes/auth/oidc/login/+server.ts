@@ -3,7 +3,8 @@ import { getAuthMode, getPublicOrigin, safeRedirectPath } from '#lib/server/auth
 import {
 	buildOidcLoginRedirect,
 	describeOidcError,
-	OIDC_STATE_COOKIE
+	encodeOidcStateCookie,
+	oidcStateCookieName
 } from '#lib/server/auth/oidc.js';
 import { authLogger } from '#lib/utils/logger.js';
 import type { RequestHandler } from './$types';
@@ -24,8 +25,8 @@ export const GET: RequestHandler = async ({ url, cookies }) => {
 		redirect(303, '/login?error=oidc_unavailable');
 	}
 
-	cookies.set(OIDC_STATE_COOKIE, JSON.stringify(oidcState), {
-		path: '/auth/oidc',
+	cookies.set(oidcStateCookieName(isSecure), encodeOidcStateCookie(oidcState), {
+		path: '/',
 		httpOnly: true,
 		sameSite: 'lax',
 		secure: isSecure,

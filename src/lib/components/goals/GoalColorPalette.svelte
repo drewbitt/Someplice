@@ -25,6 +25,7 @@
 <dialog
 	{@attach modalDialog(() => opened, { restoreFocus: true })}
 	class="modal"
+	closedby="any"
 	aria-labelledby={headingId}
 	onclose={() => (opened = false)}
 >

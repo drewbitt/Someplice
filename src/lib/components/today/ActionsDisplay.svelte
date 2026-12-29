@@ -185,7 +185,7 @@
 						? focusCredits.byIntention[intention.id]
 						: undefined
 				)}
-				<span
+				<div
 					role="listitem"
 					aria-label="{code} {intention.text}"
 					aria-current={index === firstIncompleteIntentionIndex ? 'step' : undefined}
@@ -196,9 +196,6 @@
 						{ 'current-intention': index === firstIncompleteIntentionIndex }
 					]}
 				>
-					{#if showIntentionModal && modalIntentionId === intention.id}
-						<IntentionsModal bind:opened={showIntentionModal} {intention} {goals} />
-					{/if}
 					<button
 						type="button"
 						disabled={saving || dragging}
@@ -219,7 +216,9 @@
 						aria-labelledby="intention-text-{intention.id}"
 						type="checkbox"
 						class={
-							index === firstIncompleteIntentionIndex ? 'ml-0.5 checkbox-md' : 'ml-0.5 checkbox-sm'
+							index === firstIncompleteIntentionIndex
+								? 'ml-0.5 checkbox rounded-xs checkbox-md'
+								: 'ml-0.5 checkbox rounded-xs checkbox-sm'
 						}
 						disabled={saving || dragging}
 						checked={intention.status === 'done'}
@@ -271,14 +270,23 @@
 							{#if credit.pomodoros > 0}
 								{credit.pomodoros} {credit.pomodoros === 1 ? 'Pomodoro' : 'Pomodoros'} ·
 							{/if}
-							{formatClock(credit.seconds)}<span class="sr-only">focus time</span>
+							{formatClock(credit.seconds)}<span class="sr-only">{' '}focus time</span>
 						</span>
 					{/if}
-				</span>
+				</div>
 			{/each}
 		</div>
 	</div>
 </div>
+
+{#if showIntentionModal && modalIntentionId !== null}
+	{const activeModalIntention = $derived(
+		knownIntentions.find((item) => item.id === modalIntentionId)
+	)}
+	{#if activeModalIntention}
+		<IntentionsModal bind:opened={showIntentionModal} intention={activeModalIntention} {goals} />
+	{/if}
+{/if}
 
 <style>
 	.current-intention {

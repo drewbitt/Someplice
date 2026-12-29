@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { tick, type Snippet } from 'svelte';
+	import type { Attachment } from 'svelte/attachments';
 	import { invalidate } from '$app/navigation';
 	import { modalDialog } from '#lib/attachments/modal-dialog.js';
 	import FocusTimer, { type WorkPicker } from '../FocusTimer.svelte';
@@ -190,6 +191,26 @@
 			assignmentError = cause instanceof Error ? cause.message : 'Could not assign focus time.';
 		}
 	}
+
+	const detailsLightDismiss: Attachment<HTMLDetailsElement> = (details) => {
+		const onPointerDown = (event: PointerEvent) => {
+			if (details.open && !details.contains(event.target as Node)) {
+				details.open = false;
+			}
+		};
+		const onKeyDown = (event: KeyboardEvent) => {
+			if (details.open && event.key === 'Escape') {
+				details.open = false;
+				details.querySelector('summary')?.focus();
+			}
+		};
+		document.addEventListener('pointerdown', onPointerDown);
+		document.addEventListener('keydown', onKeyDown);
+		return () => {
+			document.removeEventListener('pointerdown', onPointerDown);
+			document.removeEventListener('keydown', onKeyDown);
+		};
+	};
 </script>
 
 {#snippet intentionActions(id: number | null)}
@@ -338,7 +359,7 @@
 				{breakLabel}
 			</button>
 			{#if !longBreakDue}
-				<details class="group relative">
+				<details class="group relative" {@attach detailsLightDismiss}>
 					<summary
 						class="btn min-h-11 w-full list-none rounded-lg border-transparent btn-soft min-[560px]:w-fit [&::-webkit-details-marker]:hidden"
 					>

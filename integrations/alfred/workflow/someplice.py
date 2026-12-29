@@ -17,6 +17,8 @@ def get_config() -> tuple[str, str]:
     token = os.environ.get("SOMEPLICE_TOKEN", "").strip()
     if not base_url:
         raise ValueError("Set SOMEPLICE_URL in Alfred workflow configuration.")
+    if not re.match(r"^https?://", base_url, re.IGNORECASE):
+        raise ValueError("SOMEPLICE_URL must start with http:// or https://.")
     if not token:
         raise ValueError("Set SOMEPLICE_TOKEN in Alfred workflow configuration.")
     return base_url, token
@@ -40,7 +42,14 @@ def api_request(method: str, path: str, body: dict[str, Any] | None = None) -> A
             if resp.status == 204:
                 return None
             raw = resp.read().decode("utf-8")
-            return json.loads(raw) if raw else None
+            if not raw:
+                return None
+            try:
+                return json.loads(raw)
+            except json.JSONDecodeError:
+                raise RuntimeError(
+                    f"Someplice returned non-JSON response (HTTP {resp.status}). Check SOMEPLICE_URL."
+                ) from None
     except urllib.error.HTTPError as exc:
         raw = exc.read().decode("utf-8", errors="replace")
         message = f"HTTP {exc.code}"
@@ -116,6 +125,7 @@ def plural(count: int, noun: str) -> str:
 
 
 SHORTHAND_RE = re.compile(r"^[1-9][a-z]{0,3}\)\s*\S")
+BARE_PREFIX_RE = re.compile(r"^([1-9][a-z]{0,3}\))\s*$")
 
 
 def error_items(title: str, subtitle: str) -> str:
@@ -259,16 +269,22 @@ def draft_mods(text: str) -> dict[str, Any]:
     }
 
 
-def cmd_add_preview(query: str) -> str:
-    trimmed = query.strip()
-    if trimmed and SHORTHAND_RE.match(trimmed):
+def _goal_picker_items(
+    trimmed: str,
+    *,
+    mode: str,
+) -> str:
+    bare_match = BARE_PREFIX_RE.match(trimmed)
+    if bare_match:
+        prefix = f"{bare_match.group(1)} "
+        label = "tomorrow's draft" if mode == "draft" else "today"
         return alfred_output(
             [
                 item(
-                    f"Add to today: {trimmed}",
-                    "Enter: add today (POST /intentions/batch) · ⌘: tomorrow draft (POST /drafts)",
-                    {"op": "add", "text": trimmed},
-                    mods=draft_mods(trimmed),
+                    f"Keep typing after {prefix}",
+                    f"Enter an action for {label}, e.g. {prefix}Write summary",
+                    autocomplete=prefix,
+                    valid=False,
                 )
             ]
         )
@@ -283,15 +299,25 @@ def cmd_add_preview(query: str) -> str:
         prefix = f"{goal['orderNumber']}) "
         if trimmed:
             candidate = f"{prefix}{trimmed}"
-            items.append(
-                item(
-                    candidate,
-                    f"{goal['title']} · Enter: add today · ⌘: save as tomorrow draft",
-                    {"op": "add", "text": candidate},
-                    autocomplete=prefix,
-                    mods=draft_mods(candidate),
+            if mode == "draft":
+                items.append(
+                    item(
+                        candidate,
+                        f"{goal['title']} · Enter: save as tomorrow draft (POST /drafts)",
+                        {"op": "draft-add", "text": candidate},
+                        autocomplete=prefix,
+                    )
                 )
-            )
+            else:
+                items.append(
+                    item(
+                        candidate,
+                        f"{goal['title']} · Enter: add today · ⌘: save as tomorrow draft",
+                        {"op": "add", "text": candidate},
+                        autocomplete=prefix,
+                        mods=draft_mods(candidate),
+                    )
+                )
         else:
             items.append(
                 item(
@@ -305,6 +331,23 @@ def cmd_add_preview(query: str) -> str:
     if not items:
         return error_items("No active goals", "Add a goal in Someplice first.")
     return alfred_output(items, cache={"seconds": 60, "loosereload": True})
+
+
+def cmd_add_preview(query: str) -> str:
+    trimmed = query.strip()
+    if trimmed and SHORTHAND_RE.match(trimmed):
+        return alfred_output(
+            [
+                item(
+                    f"Add to today: {trimmed}",
+                    "Enter: add today (POST /intentions/batch) · ⌘: tomorrow draft (POST /drafts)",
+                    {"op": "add", "text": trimmed},
+                    mods=draft_mods(trimmed),
+                )
+            ]
+        )
+
+    return _goal_picker_items(trimmed, mode="add")
 
 
 def cmd_focus(query: str) -> str:
@@ -402,23 +445,26 @@ def cmd_focus(query: str) -> str:
 def cmd_drafts(query: str) -> str:
     trimmed = query.strip()
     if trimmed:
-        return alfred_output(
-            [
-                item(
-                    f"Add to tomorrow's draft: {trimmed}",
-                    "Appends to saved draft list via POST /api/v1/drafts (prefill-only)",
-                    {"op": "draft-add", "text": trimmed},
-                )
-            ]
-        )
+        if SHORTHAND_RE.match(trimmed):
+            return alfred_output(
+                [
+                    item(
+                        f"Add to tomorrow's draft: {trimmed}",
+                        "Appends to saved draft list via POST /api/v1/drafts (prefill-only)",
+                        {"op": "draft-add", "text": trimmed},
+                    )
+                ]
+            )
+        return _goal_picker_items(trimmed, mode="draft")
+
     try:
         data = api_request("GET", "/drafts") or {}
-        goals_data = api_request("GET", "/goals?active=true") or {}
+        draft_items = data.get("drafts", [])
+        goals_data = api_request("GET", "/goals?active=true") or {} if draft_items else {}
     except Exception as exc:
         return error_items("Someplice Drafts error", str(exc))
 
     goal_order = {g["id"]: g["orderNumber"] for g in goals_data.get("goals", [])}
-    draft_items = data.get("drafts", [])
     items: list[dict[str, Any]] = []
     if draft_items:
         for entry in draft_items:

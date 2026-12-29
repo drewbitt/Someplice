@@ -48,13 +48,24 @@ async function loadWindow(
 			.orderBy('id')
 			.execute()
 	]);
-	const verdicts = await client.outcomes.verdictsByOutcomeIds({
-		outcomeIds: outcomeRows.flatMap((outcome) => (outcome.id === null ? [] : [outcome.id]))
-	});
 	const focusByDate: JourneyWindow['focusByDate'] = {};
 	for (const { day, kind, ...session } of focusRows) {
 		if (kind !== 'break') (focusByDate[day] ??= []).push({ kind, ...session });
 	}
+	const [verdicts, goalsByDay] = await Promise.all([
+		client.outcomes.verdictsByOutcomeIds({
+			outcomeIds: outcomeRows.flatMap((outcome) => (outcome.id === null ? [] : [outcome.id]))
+		}),
+		getGoalsForDates(
+			journeyDates({
+				intentionsByDate,
+				outcomes: outcomeRows,
+				completedPriorities,
+				focusByDate
+			}).map((date) => new Date(date)),
+			userId
+		)
+	]);
 	const rows = {
 		intentionsByDate,
 		outcomes: outcomeRows,
@@ -62,10 +73,6 @@ async function loadWindow(
 		completedPriorities,
 		focusByDate
 	};
-	const goalsByDay = await getGoalsForDates(
-		journeyDates(rows).map((date) => new Date(date)),
-		userId
-	);
 	return {
 		...rows,
 		goalsByDate: await loadJourneyGoals(rows, (date) =>
