@@ -51,16 +51,15 @@
 
 	const handleSave = async () => {
 		const goalId = goal.id;
-		if (!text.trim()) return;
-		await submit(async () => {
-			if (!goalId) return;
-			await orpc().priorities.upsert({
+		if (!goalId || !text.trim()) return;
+		await submit(() =>
+			orpc().priorities.upsert({
 				goalId,
 				text: text.trim(),
 				description: description || null,
 				checkInDate: checkInDate || null
-			});
-		});
+			})
+		);
 	};
 
 	const handleClear = async () => {

@@ -95,7 +95,7 @@ export async function validateSession(
 	if (refreshed || now - row.lastUsedAt > 5 * 60 * 1000) {
 		await db
 			.updateTable('sessions')
-			.set({ expiresAt, lastUsedAt: now })
+			.set(refreshed ? { expiresAt, lastUsedAt: now } : { lastUsedAt: now })
 			.where('id', '=', sessionId)
 			.execute();
 	}

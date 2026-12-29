@@ -1,6 +1,5 @@
 import { getDb } from '#lib/db/db.js';
-import { assertOwnedGoals } from '#lib/db/queries.js';
-import { authed } from '../base.js';
+import { assertOwnedGoals, authed } from '../base.js';
 import { z } from 'zod';
 
 export const PUBLIC_DRAFT_COLUMNS = [

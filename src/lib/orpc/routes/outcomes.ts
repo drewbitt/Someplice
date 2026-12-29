@@ -1,11 +1,10 @@
-import { authed } from '#lib/orpc/base.js';
+import { assertOwnedGoals, authed } from '#lib/orpc/base.js';
 import { ORPCError } from '@orpc/server';
 import { getDb } from '#lib/db/db.js';
 import { z } from 'zod';
 import { PaginationSchema } from '../pagination.js';
 import { INTENTION_STATUSES, VERDICTS } from '../enums.js';
 import { IntentionsSchema } from './intentions.js';
-import { assertOwnedGoals } from '#lib/db/queries.js';
 
 export const OutcomeSchema = z.object({
 	id: z.number().nullable(),

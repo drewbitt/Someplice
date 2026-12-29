@@ -51,9 +51,9 @@ pnpm install
 pnpm dev
 ```
 
-`pnpm check` runs full TypeScript, `.svelte` (`contentMappers`), and service-worker checks through Vite+'s bundled `tsrs` with strict template diagnostics. `pnpm lint` runs format and Oxlint; `lint.options.typeCheck` stays off until Oxlint supports TS content mappers (`oxc-project/oxc#31011`).
+`pnpm check` runs TypeScript, `.svelte`, and service-worker checks; `pnpm lint` runs formatting and Oxlint.
 
-For a local production server, run `pnpm build && NODE_ENV=production node build/index.js`. Database scripts: `pnpm db:reset`, `pnpm db:seed`, and `pnpm db:codegen` (after adding a migration). See [package.json](package.json) for all scripts and [CI](.github/workflows/test.yml) for validation.
+For a local production server, run `pnpm build && NODE_ENV=production pnpm exec node build/index.js`. Database scripts: `pnpm db:reset`, `pnpm db:seed`, and `pnpm db:codegen` (after adding a migration). See [package.json](package.json) for all scripts and [CI](.github/workflows/test.yml) for validation.
 
 ## License
 

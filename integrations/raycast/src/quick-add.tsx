@@ -1,10 +1,25 @@
-import { Action, ActionPanel, Form, type LaunchProps, Toast, popToRoot, showToast } from "@raycast/api";
+import {
+  Action,
+  ActionPanel,
+  Form,
+  type LaunchProps,
+  Toast,
+  popToRoot,
+  showToast,
+} from "@raycast/api";
 import { usePromise } from "@raycast/utils";
 import { useState } from "react";
-import { appendDrafts, batchCreateIntentions, createIntention, listGoals } from "./api";
+import {
+  appendDrafts,
+  batchCreateIntentions,
+  createIntention,
+  listGoals,
+} from "./api";
 import { failToast } from "./utils";
 
-export default function QuickAddCommand(props: LaunchProps<{ arguments: { text?: string } }>) {
+export default function QuickAddCommand(
+  props: LaunchProps<{ arguments: { text?: string } }>,
+) {
   const { data, isLoading } = usePromise(listGoals);
   const [goalId, setGoalId] = useState("");
   const [text, setText] = useState(props.arguments?.text ?? "");
@@ -41,7 +56,10 @@ export default function QuickAddCommand(props: LaunchProps<{ arguments: { text?:
       setText("");
       await popToRoot();
     } catch (error) {
-      await failToast(error, saveAsDraft ? "Could not save draft" : "Could not add intention");
+      await failToast(
+        error,
+        saveAsDraft ? "Could not save draft" : "Could not add intention",
+      );
     }
   }
 
@@ -50,14 +68,24 @@ export default function QuickAddCommand(props: LaunchProps<{ arguments: { text?:
       isLoading={isLoading}
       actions={
         <ActionPanel>
-          <Action.SubmitForm title={saveAsDraft ? "Save to Tomorrow's Draft" : "Add to Today"} onSubmit={handleSubmit} />
+          <Action.SubmitForm
+            title={saveAsDraft ? "Save to Tomorrow's Draft" : "Add to Today"}
+            onSubmit={handleSubmit}
+          />
         </ActionPanel>
       }
     >
       <Form.Dropdown id="goal" title="Goal" value={goalId} onChange={setGoalId}>
-        <Form.Dropdown.Item value="" title="Use Intend shorthand (e.g. 1) Ship PR)" />
+        <Form.Dropdown.Item
+          value=""
+          title="Use Intend shorthand (e.g. 1) Ship PR)"
+        />
         {(data?.goals ?? []).map((goal) => (
-          <Form.Dropdown.Item key={goal.id} value={String(goal.id)} title={`${goal.orderNumber}) ${goal.title}`} />
+          <Form.Dropdown.Item
+            key={goal.id}
+            value={String(goal.id)}
+            title={`${goal.orderNumber}) ${goal.title}`}
+          />
         ))}
       </Form.Dropdown>
       <Form.TextArea
@@ -65,13 +93,20 @@ export default function QuickAddCommand(props: LaunchProps<{ arguments: { text?:
         title="Intention(s)"
         placeholder={
           goalId
-            ? (saveAsDraft ? "Write a draft action for tomorrow" : "Write a clear action for today")
+            ? saveAsDraft
+              ? "Write a draft action for tomorrow"
+              : "Write a clear action for today"
             : "1) Ship release\n2a) Run 5k"
         }
         value={text}
         onChange={setText}
       />
-      <Form.Checkbox id="saveAsDraft" label="Save as draft for tomorrow" value={saveAsDraft} onChange={setSaveAsDraft} />
+      <Form.Checkbox
+        id="saveAsDraft"
+        label="Save as draft for tomorrow"
+        value={saveAsDraft}
+        onChange={setSaveAsDraft}
+      />
     </Form>
   );
 }

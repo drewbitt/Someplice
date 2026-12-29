@@ -1,6 +1,8 @@
 import { ORPCError, os } from '@orpc/server';
-import { NoResultError } from 'kysely';
+import { NoResultError, type Kysely, type Transaction } from 'kysely';
 import type { ApiScope } from '#lib/server/auth/api-token.js';
+import type { UserId } from '#lib/types/auth.js';
+import type { DB } from '#lib/types/data.js';
 import { rpcLogger } from '#lib/utils/logger.js';
 import type { Context } from './context.js';
 
@@ -94,3 +96,20 @@ export const scoped = (requiredScope: ApiScope, tag: string) =>
 			}
 			return next();
 		});
+
+export const assertOwnedGoals = async (
+	db: Kysely<DB> | Transaction<DB>,
+	userId: UserId,
+	ids: number[],
+	message = 'Goal not found.'
+): Promise<void> => {
+	const uniqueIds = [...new Set(ids)];
+	if (uniqueIds.length === 0) return;
+	const owned = await db
+		.selectFrom('goals')
+		.select('id')
+		.where('userId', '=', userId)
+		.where('id', 'in', uniqueIds)
+		.execute();
+	if (owned.length !== uniqueIds.length) throw new ORPCError('NOT_FOUND', { message });
+};

@@ -68,6 +68,10 @@
 		}
 	});
 
+	function startWork(id: number | null, minutes = workMinutes) {
+		if (id !== null) void timer.start(mode, minutes, id);
+	}
+
 	async function chooseFocus(id: number | null) {
 		timer.selections.focus = id;
 		await tick();
@@ -276,7 +280,7 @@
 						? 'border-transparent btn-soft'
 						: 'btn-primary'}"
 					disabled={pending}
-					onclick={() => void timer.start(mode, workMinutes, chosenIntention.id)}
+					onclick={() => startWork(chosenIntention.id)}
 				>
 					<Play class="size-4" aria-hidden="true" />
 					{startLabel}
@@ -286,7 +290,7 @@
 						type="button"
 						class="btn min-h-11 rounded-lg border-transparent btn-soft"
 						disabled={pending}
-						onclick={() => void timer.start(mode, detectedMinutes, chosenIntention.id)}
+						onclick={() => startWork(chosenIntention.id, detectedMinutes)}
 					>
 						<Play class="size-4" aria-hidden="true" />
 						Start {detectedMinutes}m (detected)

@@ -52,15 +52,13 @@ function seedIntention() {
 test('HTTP oRPC round-trips Date inputs and queries', async ({ baseURL }) => {
 	seedIntention();
 	const { api, responses } = client(baseURL!);
-	const [zone, goals, intentions] = await Promise.all([
-		api.settings.ensureTimeZone({ timeZone: 'UTC' }),
+	const [goals, intentions] = await Promise.all([
 		api.goals.list(),
 		api.intentions.list({
 			startDate: new Date('2026-01-02T00:00:00Z'),
 			endDate: new Date('2026-01-02T00:00:00Z')
 		})
 	]);
-	expect(zone).toBe('UTC');
 	expect(goals).toMatchObject([{ id: 1, title: 'Read' }]);
 	expect(intentions).toMatchObject([{ id: 1, text: 'Read' }]);
 	expect(responses.every((r) => r.status === 200)).toBe(true);

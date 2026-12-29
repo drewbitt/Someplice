@@ -209,7 +209,8 @@ export async function completeOidcCallback(
 	const tokens = await client.authorizationCodeGrant(config, currentUrl, {
 		pkceCodeVerifier: expected.codeVerifier,
 		expectedState: expected.state,
-		expectedNonce: expected.nonce
+		expectedNonce: expected.nonce,
+		idTokenExpected: true
 	});
 
 	const idClaims = tokens.claims();

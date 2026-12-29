@@ -1,4 +1,11 @@
-import { Icon, LaunchType, MenuBarExtra, launchCommand, open, showHUD } from "@raycast/api";
+import {
+  Icon,
+  LaunchType,
+  MenuBarExtra,
+  launchCommand,
+  open,
+  showHUD,
+} from "@raycast/api";
 import { usePromise } from "@raycast/utils";
 import { controlFocus, getBaseUrl, getToday, patchIntention } from "./api";
 import { goalPrefix } from "./utils";
@@ -17,7 +24,9 @@ export default function MenuBarCommand() {
       await fn();
       await revalidate();
     } catch (err) {
-      await showHUD(`Someplice error: ${err instanceof Error ? err.message : String(err)}`);
+      await showHUD(
+        `Someplice error: ${err instanceof Error ? err.message : String(err)}`,
+      );
     }
   }
 
@@ -25,29 +34,44 @@ export default function MenuBarCommand() {
     try {
       await launchCommand({ name, type: LaunchType.UserInitiated });
     } catch (err) {
-      await showHUD(`Could not open ${name}: ${err instanceof Error ? err.message : String(err)}`);
+      await showHUD(
+        `Could not open ${name}: ${err instanceof Error ? err.message : String(err)}`,
+      );
     }
   }
 
   const timer = data?.timer;
   const next = data?.nextAction;
-  const pending = (data?.intentions ?? []).filter((item) => item.status === "pending");
-  const goalOrder = new Map((data?.goals ?? []).map((g) => [g.id, g.orderNumber]));
-  const timerMins = timer ? Math.max(1, Math.ceil(timer.remainingSeconds / 60)) : 0;
+  const pending = (data?.intentions ?? []).filter(
+    (item) => item.status === "pending",
+  );
+  const goalOrder = new Map(
+    (data?.goals ?? []).map((g) => [g.id, g.orderNumber]),
+  );
+  const timerMins = timer
+    ? Math.max(1, Math.ceil(timer.remainingSeconds / 60))
+    : 0;
 
   let title = "Someplice";
   if (error) {
     title = "SP!";
   } else if (timer) {
-    const glyph = timer.kind === "break" ? "☕" : timer.kind === "hourglass" ? "⏳" : "🍅";
+    const glyph =
+      timer.kind === "break" ? "☕" : timer.kind === "hourglass" ? "⏳" : "🍅";
     title = `${glyph} ${timerMins}m`;
   } else if (next) {
-    const short = next.text.length > 22 ? `${next.text.slice(0, 21)}…` : next.text;
+    const short =
+      next.text.length > 22 ? `${next.text.slice(0, 21)}…` : next.text;
     title = `${goalPrefix(goalOrder.get(next.goalId))}${short}`;
   }
 
   return (
-    <MenuBarExtra icon={Icon.CheckCircle} title={title} isLoading={isLoading} tooltip="Someplice">
+    <MenuBarExtra
+      icon={Icon.CheckCircle}
+      title={title}
+      isLoading={isLoading}
+      tooltip="Someplice"
+    >
       {error && <MenuBarExtra.Item title={`Error: ${error.message}`} />}
       {timer && (
         <MenuBarExtra.Section title="Active Timer">
@@ -57,20 +81,37 @@ export default function MenuBarCommand() {
           />
           {timer.kind === "hourglass" && (
             <MenuBarExtra.Item
-              title={timer.status === "paused" ? "Resume Hourglass" : "Pause Hourglass"}
-              onAction={() => runAction(() => controlFocus({ action: timer.status === "paused" ? "resume" : "pause" }))}
+              title={
+                timer.status === "paused"
+                  ? "Resume Hourglass"
+                  : "Pause Hourglass"
+              }
+              onAction={() =>
+                runAction(() =>
+                  controlFocus({
+                    action: timer.status === "paused" ? "resume" : "pause",
+                  }),
+                )
+              }
             />
           )}
           {timer.kind === "hourglass" && (
-            <MenuBarExtra.Item title="Save & Stop" onAction={() => runAction(() => controlFocus({ action: "stop" }))} />
+            <MenuBarExtra.Item
+              title="Save & Stop"
+              onAction={() => runAction(() => controlFocus({ action: "stop" }))}
+            />
           )}
-          <MenuBarExtra.Item title="Cancel Timer" onAction={() => runAction(() => controlFocus({ action: "cancel" }))} />
+          <MenuBarExtra.Item
+            title="Cancel Timer"
+            onAction={() => runAction(() => controlFocus({ action: "cancel" }))}
+          />
         </MenuBarExtra.Section>
       )}
 
       {data?.hasOutstandingReview && data.outstandingReviewDate && (
         <MenuBarExtra.Item
-          icon={Icon.Calendar} title={`Review Due: ${data.outstandingReviewDate}`}
+          icon={Icon.Calendar}
+          title={`Review Due: ${data.outstandingReviewDate}`}
           onAction={() => open(`${baseUrl}/today`)}
         />
       )}
@@ -79,8 +120,18 @@ export default function MenuBarCommand() {
         <MenuBarExtra.Section title="Next Action">
           {NEXT_STARTS.map((t) => (
             <MenuBarExtra.Item
-              key={t.kind} icon={t.icon} title={`Start ${t.label} on Next`}
-              onAction={() => runAction(() => controlFocus({ action: "start", kind: t.kind, intentionId: next.id }))}
+              key={t.kind}
+              icon={t.icon}
+              title={`Start ${t.label} on Next`}
+              onAction={() =>
+                runAction(() =>
+                  controlFocus({
+                    action: "start",
+                    kind: t.kind,
+                    intentionId: next.id,
+                  }),
+                )
+              }
             />
           ))}
         </MenuBarExtra.Section>
@@ -90,9 +141,12 @@ export default function MenuBarCommand() {
         <MenuBarExtra.Section title={`Pending (${pending.length})`}>
           {pending.map((item) => (
             <MenuBarExtra.Item
-              key={item.id} icon={Icon.Circle}
+              key={item.id}
+              icon={Icon.Circle}
               title={`${goalPrefix(goalOrder.get(item.goalId), item.subIntentionQualifier)}${item.text}`}
-              onAction={() => runAction(() => patchIntention(item.id, { status: "done" }))}
+              onAction={() =>
+                runAction(() => patchIntention(item.id, { status: "done" }))
+              }
             />
           ))}
         </MenuBarExtra.Section>
@@ -101,22 +155,37 @@ export default function MenuBarCommand() {
       {!timer && !next && (
         <MenuBarExtra.Item
           title="Start Pomodoro"
-          onAction={() => runAction(() => controlFocus({ action: "start", kind: "pomodoro" }))}
+          onAction={() =>
+            runAction(() => controlFocus({ action: "start", kind: "pomodoro" }))
+          }
         />
       )}
 
       {data && data.notDones.length > 0 && (
         <MenuBarExtra.Item
-          icon={Icon.RotateClockwise} title={`NotDones (${data.notDones.length})`}
+          icon={Icon.RotateClockwise}
+          title={`NotDones (${data.notDones.length})`}
           onAction={() => open(`${baseUrl}/today`)}
         />
       )}
 
       <MenuBarExtra.Section>
-        <MenuBarExtra.Item title="Today's Intentions" onAction={() => openCommand("today")} />
-        <MenuBarExtra.Item title="Quick Add" onAction={() => openCommand("quick-add")} />
-        <MenuBarExtra.Item title="Focus Timer" onAction={() => openCommand("focus-timer")} />
-        <MenuBarExtra.Item title="Open in Browser" onAction={() => open(`${baseUrl}/today`)} />
+        <MenuBarExtra.Item
+          title="Today's Intentions"
+          onAction={() => openCommand("today")}
+        />
+        <MenuBarExtra.Item
+          title="Quick Add"
+          onAction={() => openCommand("quick-add")}
+        />
+        <MenuBarExtra.Item
+          title="Focus Timer"
+          onAction={() => openCommand("focus-timer")}
+        />
+        <MenuBarExtra.Item
+          title="Open in Browser"
+          onAction={() => open(`${baseUrl}/today`)}
+        />
       </MenuBarExtra.Section>
     </MenuBarExtra>
   );

@@ -82,7 +82,19 @@ export const dateKeyInZone = (
 	timeZone: string,
 	instant: Date = new Date(),
 	dayStartHour = 0
-): string => wallClockInZone(timeZone, instant, dayStartHour).toISOString().slice(0, 10);
+): string => {
+	if (typeof Temporal !== 'undefined') {
+		const zdt = Temporal.Instant.fromEpochMilliseconds(instant.getTime()).toZonedDateTimeISO(
+			timeZone
+		);
+		const day =
+			dayStartHour > 0 && zdt.hour < dayStartHour
+				? zdt.toPlainDate().subtract({ days: 1 })
+				: zdt.toPlainDate();
+		return day.toString();
+	}
+	return wallClockInZone(timeZone, instant, dayStartHour).toISOString().slice(0, 10);
+};
 
 const shiftDateKey = (dateKey: string, days: number): string => {
 	if (typeof Temporal !== 'undefined') {

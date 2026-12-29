@@ -1,27 +1,9 @@
-import { sql, type Kysely, type Transaction } from 'kysely';
-import { ORPCError } from '@orpc/server';
+import { sql, type Kysely } from 'kysely';
 import type { DB } from '../types/data';
 import { DEFAULT_USER_ID, type UserId } from '../types/auth';
 import { getDb } from './db';
 import { dateKeyInZone, wallClockInZone } from '../utils';
 import { dbLogger } from '../utils/logger';
-
-export const assertOwnedGoals = async (
-	db: Kysely<DB> | Transaction<DB>,
-	userId: UserId,
-	ids: number[],
-	message = 'Goal not found.'
-): Promise<void> => {
-	const uniqueIds = [...new Set(ids)];
-	if (uniqueIds.length === 0) return;
-	const owned = await db
-		.selectFrom('goals')
-		.select('id')
-		.where('userId', '=', userId)
-		.where('id', 'in', uniqueIds)
-		.execute();
-	if (owned.length !== uniqueIds.length) throw new ORPCError('NOT_FOUND', { message });
-};
 
 /**
  * Delete any of the given outcomes (owned by `userId`) that no longer have intentions or verdicts linked.

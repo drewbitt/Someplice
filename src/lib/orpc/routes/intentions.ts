@@ -1,4 +1,4 @@
-import { authed } from '#lib/orpc/base.js';
+import { assertOwnedGoals, authed } from '#lib/orpc/base.js';
 import { ORPCError } from '@orpc/server';
 import { getDb } from '#lib/db/db.js';
 import { NoResultError, sql, type Transaction } from 'kysely';
@@ -6,16 +6,11 @@ import type { DB } from '#lib/types/data.js';
 import type { UserId } from '#lib/types/auth.js';
 import { z } from 'zod';
 import { PaginationSchema } from '../pagination.js';
-import {
-	configuredZoneNow,
-	assertOwnedGoals,
-	deleteOrphanedOutcomes,
-	isUniqueViolation
-} from '#lib/db/queries.js';
+import { configuredZoneNow, deleteOrphanedOutcomes, isUniqueViolation } from '#lib/db/queries.js';
 import { adjustToUTCStartAndEndOfDay } from '#lib/utils/index.js';
 import { INTENTION_STATUSES } from '../enums.js';
 
-export const intentionColumns = [
+const intentionColumns = [
 	'id',
 	'goalId',
 	'orderNumber',

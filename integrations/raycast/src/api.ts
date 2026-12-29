@@ -64,37 +64,62 @@ interface FocusStateResponse {
 }
 
 export type FocusControlInput =
-  | { action: "start"; kind: FocusKind; minutes?: number; intentionId?: number | null }
+  | {
+      action: "start";
+      kind: FocusKind;
+      minutes?: number;
+      intentionId?: number | null;
+    }
   | { action: "adjust"; deltaMinutes: number }
   | { action: "pause" | "resume" | "stop" | "cancel" };
 
+function normalizeBaseUrl(raw: string): string {
+  return raw.trim().replace(/\/+$/, "");
+}
+
 export function getBaseUrl(): string {
-  const { baseUrl } = getPreferenceValues<Preferences>();
-  return baseUrl.trim().replace(/\/+$/, "");
+  return normalizeBaseUrl(getPreferenceValues<Preferences>().baseUrl);
 }
 
 function scopeHintFor(status: number, path: string): string {
-  if (status === 401) return "Check your Someplice API token in Raycast extension preferences.";
+  if (status === 401)
+    return "Check your Someplice API token in Raycast extension preferences.";
   if (status === 403) {
-    if (path.startsWith("/focus")) return "Enable focus:read / focus:write scopes in /settings.";
+    if (path.startsWith("/focus"))
+      return "Enable focus:read / focus:write scopes in /settings.";
     if (path.startsWith("/intentions") || path.startsWith("/drafts"))
       return "Enable intentions:read / intentions:write scopes in /settings.";
-    if (path.startsWith("/goals")) return "Enable goals:read / goals:write scopes in /settings.";
-    if (path.startsWith("/today")) return "Enable today:read scope in /settings.";
+    if (path.startsWith("/goals"))
+      return "Enable goals:read / goals:write scopes in /settings.";
+    if (path.startsWith("/today"))
+      return "Enable today:read scope in /settings.";
     return "Your token is missing a required scope. Use the Raycast / Alfred preset in /settings.";
   }
   return "";
 }
 
-export async function apiRequest<T>(path: string, init: RequestInit = {}): Promise<T> {
+export async function apiRequest<T>(
+  path: string,
+  init: RequestInit = {},
+): Promise<T> {
   const { baseUrl, apiToken } = getPreferenceValues<Preferences>();
   const headers = new Headers(init.headers);
   headers.set("Authorization", `Bearer ${apiToken.trim()}`);
-  if (init.body && !headers.has("Content-Type")) headers.set("Content-Type", "application/json");
+  if (init.body && !headers.has("Content-Type"))
+    headers.set("Content-Type", "application/json");
 
-  const res = await fetch(`${baseUrl.trim().replace(/\/+$/, "")}/api/v1${path}`, { ...init, headers });
+  const res = await fetch(`${normalizeBaseUrl(baseUrl)}/api/v1${path}`, {
+    ...init,
+    headers,
+  });
   if (res.status === 204) return undefined as T;
-  const payload = await res.json().catch(() => null);
+  const text = await res.text();
+  let payload: unknown;
+  try {
+    payload = text ? JSON.parse(text) : null;
+  } catch {
+    payload = null;
+  }
   if (!res.ok) {
     const msg = (payload as { message?: unknown } | null)?.message;
     const message = typeof msg === "string" ? msg : `HTTP ${res.status}`;
@@ -118,33 +143,56 @@ export interface DraftsResponse {
 
 type ReplaceDraftsBody =
   | { text: string }
-  | { items: Array<{ goalId: number; text: string; subIntentionQualifier?: string | null }> };
+  | {
+      items: Array<{
+        goalId: number;
+        text: string;
+        subIntentionQualifier?: string | null;
+      }>;
+    };
 
 const send = <T>(method: string, path: string, body?: unknown) =>
-  apiRequest<T>(path, { method, body: body === undefined ? undefined : JSON.stringify(body) });
+  apiRequest<T>(path, {
+    method,
+    body: body === undefined ? undefined : JSON.stringify(body),
+  });
 
 export const getToday = () => apiRequest<TodayResponse>("/today");
 export const listGoals = (active = true) =>
-  apiRequest<{ goals: Array<{ id: number; orderNumber: number; title: string }> }>(
-    `/goals?active=${active ? "true" : "false"}`
-  );
+  apiRequest<{
+    goals: Array<{ id: number; orderNumber: number; title: string }>;
+  }>(`/goals?active=${active ? "true" : "false"}`);
 export const getDrafts = () => apiRequest<DraftsResponse>("/drafts");
-export const appendDrafts = (text: string) => send<DraftsResponse>("POST", "/drafts", { text });
+export const appendDrafts = (text: string) =>
+  send<DraftsResponse>("POST", "/drafts", { text });
 export const replaceDrafts = (input: string | ReplaceDraftsBody) =>
-  send<DraftsResponse>("PUT", "/drafts", typeof input === "string" ? { text: input } : input);
+  send<DraftsResponse>(
+    "PUT",
+    "/drafts",
+    typeof input === "string" ? { text: input } : input,
+  );
 export const clearDrafts = () => send<void>("DELETE", "/drafts");
 export const createIntention = (input: {
-  goalId?: number; goalOrderNumber?: number; text: string; subIntentionQualifier?: string | null;
+  goalId?: number;
+  goalOrderNumber?: number;
+  text: string;
+  subIntentionQualifier?: string | null;
 }) => send<{ intention: Intention }>("POST", "/intentions", input);
 export const batchCreateIntentions = (text: string) =>
-  send<{ day: string; intentions: Intention[] }>("POST", "/intentions/batch", { text });
-export const patchIntention = (id: number, input: { status?: IntentionStatus; text?: string }) =>
-  send<{ intention: Intention }>("PATCH", `/intentions/${id}`, input);
+  send<{ day: string; intentions: Intention[] }>("POST", "/intentions/batch", {
+    text,
+  });
+export const patchIntention = (
+  id: number,
+  input: { status?: IntentionStatus; text?: string },
+) => send<{ intention: Intention }>("PATCH", `/intentions/${id}`, input);
 export const appendIntention = (id: number, text: string) =>
   send<{ intention: Intention }>("POST", `/intentions/${id}/append`, { text });
-export const deleteIntention = (id: number) => send<void>("DELETE", `/intentions/${id}`);
+export const deleteIntention = (id: number) =>
+  send<void>("DELETE", `/intentions/${id}`);
 export const getFocus = () => apiRequest<FocusStateResponse>("/focus");
-export const controlFocus = (input: FocusControlInput) => send<FocusStateResponse>("POST", "/focus", input);
+export const controlFocus = (input: FocusControlInput) =>
+  send<FocusStateResponse>("POST", "/focus", input);
 
 export function formatRemaining(seconds: number): string {
   const clamped = Math.max(0, Math.round(seconds));

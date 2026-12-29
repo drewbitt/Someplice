@@ -302,7 +302,11 @@ export const TodayOutputSchema = z.object({
 		.describe('YYYY-MM-DD date awaiting review, or null.'),
 	notDones: z
 		.array(
-			TodayIntentionSchema.omit({ orderNumber: true, subIntentionQualifier: true }).extend({
+			z.object({
+				id: PersistedId,
+				goalId: PersistedId,
+				text: z.string(),
+				status: z.enum(INTENTION_STATUSES),
 				day: z.string(),
 				subIntentionQualifier: z.string().nullable(),
 				missCount: z

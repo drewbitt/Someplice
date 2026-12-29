@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vite-plus/test';
 import type { Intention } from '../orpc/types';
-import { groupNotDones, intentionMatchKey } from './notDones.ts';
+import { groupNotDones, intentionMatchKey, pendingMissDays } from './notDones.ts';
 
 const intention = (over: Partial<Intention>): Intention =>
 	({
@@ -23,6 +23,30 @@ describe('NotDones helpers', () => {
 		);
 		expect(intentionMatchKey(1, 'call mom')).toBe(intentionMatchKey(1, 'Call mom'));
 		expect(intentionMatchKey(2, 'call mom')).not.toBe(intentionMatchKey(1, 'call mom'));
+	});
+
+	it('pendingMissDays tracks distinct pending days per key and excludes deferred or completed items', () => {
+		const recent = [
+			intention({ id: 1, date: '2026-09-21T09:00:00.000Z' }),
+			intention({ id: 2, date: '2026-09-21T12:00:00.000Z', text: 'Do the thing ⟶ a strategy' }),
+			intention({ id: 3, date: '2026-09-22T09:00:00.000Z' }),
+			intention({ id: 4, date: '2026-09-23T09:00:00.000Z', status: 'not_today' }),
+			intention({ id: 5, date: '2026-09-23T00:00:00.000Z', status: 'done', text: 'Finished task' }),
+			intention({ id: 6, goalId: 2, text: 'other', date: '2026-09-23T09:00:00.000Z' })
+		];
+		const days = pendingMissDays(recent);
+		expect(days.get(intentionMatchKey(1, 'do the thing'))).toEqual(
+			new Set(['2026-09-21', '2026-09-22'])
+		);
+		expect(days.get(intentionMatchKey(2, 'other'))).toEqual(new Set(['2026-09-23']));
+		expect(days.get(intentionMatchKey(1, 'Finished task'))).toBeUndefined();
+		expect(days.get(intentionMatchKey(2, 'missing'))).toBeUndefined();
+		expect(
+			pendingMissDays([
+				intention({ id: 1, date: '2026-09-21T12:00:00.000Z' }),
+				intention({ id: 2, date: '2026-09-22T09:00:00.000Z', status: 'done' })
+			]).size
+		).toBe(0);
 	});
 
 	it('groupNotDones counts distinct pending days per matched goal+text only', () => {

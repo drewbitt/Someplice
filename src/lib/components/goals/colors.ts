@@ -1,3 +1,5 @@
+// Keep entries in HSL so CSS `hsl(from ...)` in `lightenHSL` can adjust lightness.
+/* @see https://schemist.fglt.fr?preset=1@12@41251,41252,41253,41254,41255,41256,41257,41258,41259,4125a,4125b,6127x14,6127x1e,6127x28,6127x32,6127x3c,6127x46,6127x50,012230123456789abcdefx10x11@clr,,color,5e97d8,anl,steps,l,amount */
 export const colors = [
 	'hsl(212.13 61.297% 60.768%)',
 	'hsl(240.792 56.751% 70.22%)',

@@ -47,8 +47,13 @@ export function getPublicOrigin(fallbackOrigin: string): string {
 }
 
 const PLACEHOLDER_ORIGIN = 'https://someplice.invalid';
-const hasControlChar = (value: string) =>
-	value.split('').some((c) => c.charCodeAt(0) < 32 || c.charCodeAt(0) === 127);
+function hasControlChar(value: string): boolean {
+	for (let i = 0; i < value.length; i++) {
+		const code = value.charCodeAt(i);
+		if (code <= 0x1f || code === 0x7f) return true;
+	}
+	return false;
+}
 
 /** Ensures post-auth redirect targets stay on this origin and avoid auth loops. */
 export function safeRedirectPath(raw: string | null | undefined, fallback = '/today'): string {

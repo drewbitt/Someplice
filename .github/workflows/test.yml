@@ -31,13 +31,20 @@ jobs:
 
       - uses: ./.github/actions/setup
 
-      - name: Run checks
-        run: |
-          pnpm peers check
-          pnpm audit --prod --audit-level=high
-          pnpm check
-          pnpm lint
-          pnpm test:unit --run
+      - name: Check peer dependencies
+        run: pnpm peers check
+
+      - name: Audit production dependencies
+        run: pnpm audit --prod --audit-level=high
+
+      - name: Check types and Svelte components
+        run: pnpm check
+
+      - name: Lint
+        run: pnpm lint
+
+      - name: Run Vitest Tests
+        run: pnpm test:unit --run
 
   db:
     runs-on: ubuntu-26.04
@@ -64,12 +71,17 @@ jobs:
 
       - uses: ./.github/actions/setup
 
-      - name: Check and build Raycast extension
-        run: |
-          npm ci --prefix integrations/raycast
-          npm run check --prefix integrations/raycast
-          npm audit --omit=dev --audit-level=high --prefix integrations/raycast
-          npm run build --prefix integrations/raycast
+      - name: Install locked Raycast dependencies
+        run: npm ci --prefix integrations/raycast
+
+      - name: Type-check Raycast extension
+        run: npm run check --prefix integrations/raycast
+
+      - name: Audit Raycast dependencies
+        run: npm audit --omit=dev --audit-level=high --prefix integrations/raycast
+
+      - name: Build Raycast extension
+        run: npm run build --prefix integrations/raycast
 
   docker:
     if: ${{ !inputs.skip-container }}
