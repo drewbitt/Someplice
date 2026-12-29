@@ -931,7 +931,8 @@ test('Tomorrow drafts save via Shift+I, survive adding today items, and prefill 
 	}
 
 	await page.goto('/today');
-	await page.keyboard.press('Shift+I');
+	await page.waitForLoadState('networkidle');
+	await page.keyboard.press('Shift+KeyI');
 	const draftPanel = page.getByRole('region', { name: 'Draft intentions for tomorrow' });
 	await expect(draftPanel).toBeVisible();
 
