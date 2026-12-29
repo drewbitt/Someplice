@@ -2,14 +2,16 @@
 
 <img src="src/lib/assets/someplice-compressed-logo-2023-01-21-no-padding.svg" alt="Someplice logo" width="80" />
 
-A minimalist, self-hosted app for daily intentions, focus timers, and outcome reviews—built around a simple daily loop instead of endless backlogs.
+A minimalist, self-hosted intentionality app inspired by [Intend](https://intend.do/philosophy)—focused on choosing and doing what matters today, rather than organizing an ever-growing to-do list.
 
 ## Why Someplice
 
-- **Goals before tasks.** Keep up to 9 active goals with a top priority each; every daily intention ties back to a goal using fast shorthand (`1) Ship release`, `2a) Run 5k`).
-- **One day at a time.** Set intentions for today (or draft tomorrow's), work through them with built-in [Pomodoro and Hourglass timers](docs/focus-timer.md), then review the day with goal verdicts and a `NotDones` list that surfaces unfinished items without auto-cluttering tomorrow.
-- **Zero external services.** Everything lives in one SQLite file with automatic migrations and portable JSON backups.
-- **Single-user or OIDC.** Run locally with zero setup, or enable multi-user OpenID Connect (Pocket ID, Authelia, Authentik, Keycloak, etc.).
+Most to-do apps optimize for exhaustiveness: tasks pile up, go stale, and turn into a backlog you avoid. Someplice is built around staying in touch with why you're doing what you're doing:
+
+- **Goals as fundamental.** Every intention you write for the day is tied to an active goal (`1) ...`), with a single top priority per goal kept in view—so your day stays connected to the directions you actually care about.
+- **Every day starts fresh.** There is no backlog or future task queue to rot. Unfinished items don't silently roll over; `NotDones` prompts you to consciously pull something forward—or let it go—while optional tomorrow drafts only prefill the box without auto-committing.
+- **Reflect on outcomes.** Pair daily intentions with [Pomodoro and Hourglass timers](docs/focus-timer.md), then close the day by recording what you actually did and asking for each goal: *was this enough today?*
+- **Self-hosted and simple.** Single SQLite file, zero external services, portable JSON backups, and optional OIDC (Pocket ID, Authelia, Authentik, Keycloak, etc.).
 - **OpenAPI 3.1 first.** Scoped Bearer tokens, `/llms.txt`, `/SKILL.md`, and local [Raycast](integrations/raycast/README.md) and [Alfred 5](integrations/alfred/README.md) companions—see [docs/agent-integration.md](docs/agent-integration.md).
 
 ## Quick start
