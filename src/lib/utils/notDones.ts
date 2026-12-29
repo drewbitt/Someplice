@@ -1,4 +1,4 @@
-import type { Intention, IntentionStatus } from '../orpc/types';
+import type { Intention } from '../orpc/types';
 
 export const intentionMatchKey = (goalId: number, text: string) =>
 	`${goalId}|${text
@@ -36,42 +36,23 @@ export const pendingMissDays = (recent: Intention[]) => {
 	return daysByKey;
 };
 
-export const computeMissCount = (recent: Intention[], goalId: number, text: string) =>
-	pendingMissDays(recent).get(intentionMatchKey(goalId, text))?.size ?? 0;
-
 export interface NotDoneGroup {
 	representative: Intention;
-	occurrences: Intention[];
 	missCount: number;
 }
 
 export const groupNotDones = (recent: Intention[]): NotDoneGroup[] => {
-	const groups = new Map<
-		string,
-		{ representative: Intention; occurrences: Intention[]; days: Set<string> }
-	>();
+	const groups = new Map<string, { representative: Intention; days: Set<string> }>();
 	for (const intention of unresolvedIntentions(recent)) {
 		const key = intentionMatchKey(intention.goalId, intention.text);
-		const group = groups.get(key) ?? {
-			representative: intention,
-			occurrences: [],
-			days: new Set<string>()
-		};
-		group.occurrences.push(intention);
+		const group = groups.get(key) ?? { representative: intention, days: new Set<string>() };
 		// A deliberate "not today" is recoverable, but isn't a missed commitment.
 		if (intention.status === 'pending') group.days.add(intention.date.slice(0, 10));
 		if (intention.date > group.representative.date) group.representative = intention;
 		groups.set(key, group);
 	}
-	return [...groups.values()].map((group) => ({
-		representative: group.representative,
-		occurrences: group.occurrences,
-		missCount: group.days.size
+	return [...groups.values()].map(({ representative, days }) => ({
+		representative,
+		missCount: days.size
 	}));
 };
-
-export const statusFromReviewCheckbox = (
-	intention: Intention | undefined,
-	checked: boolean
-): IntentionStatus =>
-	checked ? 'done' : intention?.status === 'not_today' ? 'not_today' : 'pending';

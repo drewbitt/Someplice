@@ -41,7 +41,6 @@ export const load: PageServerLoad = async ({ locals }) => {
 	]);
 	return {
 		user: locals.user,
-		authMode: locals.authMode,
 		timeZone: daySettings.timeZone,
 		dayStartHour: daySettings.dayStartHour,
 		tokens,

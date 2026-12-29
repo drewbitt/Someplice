@@ -75,38 +75,29 @@ describe('sessions (Copenhagen Book)', () => {
 
 describe('CSRF Fetch Metadata guard', () => {
 	it('allows safe methods and same-origin, blocks cross-site and same-site', () => {
-		const getReq = new Request('https://app.example.com/api/rpc/goals/list', { method: 'GET' });
-		expect(isCsrfSafe(getReq, 'https://app.example.com')).toBe(true);
-
-		const sameOrigin = new Request('https://app.example.com/api/rpc/goals/add', {
+		const url = 'https://app.example.com/api/rpc/goals/add';
+		const cases: Array<[string, Record<string, string>, boolean]> = [
+			['GET', {}, true],
+			['POST', { 'sec-fetch-site': 'same-origin' }, true],
+			['POST', { 'sec-fetch-site': 'cross-site' }, false],
+			['POST', { 'sec-fetch-site': 'same-site' }, false],
+			['POST', { origin: 'https://app.example.com' }, true],
+			['POST', { origin: 'https://evil.example.com' }, false]
+		];
+		for (const [method, headers, expected] of cases) {
+			expect(isCsrfSafe(new Request(url, { method, headers }), 'https://app.example.com')).toBe(
+				expected
+			);
+		}
+		vi.stubEnv('ORIGIN', '');
+		vi.stubEnv('SOMEPLICE_PUBLIC_ORIGIN', '');
+		const lanUrl = 'https://192.168.1.5:3000';
+		const lanRequest = new Request(`${lanUrl}/api/rpc/goals/add`, {
 			method: 'POST',
-			headers: { 'sec-fetch-site': 'same-origin' }
+			headers: { origin: 'http://192.168.1.5:3000/' }
 		});
-		expect(isCsrfSafe(sameOrigin, 'https://app.example.com')).toBe(true);
-
-		const crossSite = new Request('https://app.example.com/api/rpc/goals/add', {
-			method: 'POST',
-			headers: { 'sec-fetch-site': 'cross-site' }
-		});
-		expect(isCsrfSafe(crossSite, 'https://app.example.com')).toBe(false);
-
-		const siblingSubdomain = new Request('https://app.example.com/api/rpc/goals/add', {
-			method: 'POST',
-			headers: { 'sec-fetch-site': 'same-site' }
-		});
-		expect(isCsrfSafe(siblingSubdomain, 'https://app.example.com')).toBe(false);
-
-		const originFallbackOk = new Request('https://app.example.com/api/rpc/goals/add', {
-			method: 'POST',
-			headers: { origin: 'https://app.example.com' }
-		});
-		expect(isCsrfSafe(originFallbackOk, 'https://app.example.com')).toBe(true);
-
-		const originFallbackBad = new Request('https://app.example.com/api/rpc/goals/add', {
-			method: 'POST',
-			headers: { origin: 'https://evil.example.com' }
-		});
-		expect(isCsrfSafe(originFallbackBad, 'https://app.example.com')).toBe(false);
+		expect(isCsrfSafe(lanRequest, `${lanUrl}/`)).toBe(true);
+		expect(isCsrfSafe(lanRequest, 'null')).toBe(false);
 	});
 });
 
@@ -742,6 +733,8 @@ describe('redirect safety & OIDC state validation', () => {
 		expect(safeRedirectPath('//evil.example/phish')).toBe('/today');
 		expect(safeRedirectPath('/\\evil.example/phish')).toBe('/today');
 		expect(safeRedirectPath('https://evil.example')).toBe('/today');
+		expect(safeRedirectPath('/today\u0000evil')).toBe('/today');
+		expect(safeRedirectPath('/today\n/next')).toBe('/today');
 		expect(safeRedirectPath(null)).toBe('/today');
 	});
 

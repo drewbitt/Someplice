@@ -26,6 +26,15 @@ function client(baseURL: string) {
 	return { api, responses };
 }
 
+function storedTimeZone(): string | undefined {
+	using db = openTestDb();
+	return (
+		db
+			.prepare("SELECT value FROM user_settings WHERE key='timezone' AND userId='default'")
+			.get() as { value: string } | undefined
+	)?.value;
+}
+
 function seedIntention() {
 	const db = openTestDb();
 	try {
@@ -43,15 +52,13 @@ function seedIntention() {
 test('HTTP oRPC round-trips Date inputs and queries', async ({ baseURL }) => {
 	seedIntention();
 	const { api, responses } = client(baseURL!);
-	const [zone, goals, intentions] = await Promise.all([
-		api.settings.getTimeZone(),
+	const [goals, intentions] = await Promise.all([
 		api.goals.list(),
 		api.intentions.list({
 			startDate: new Date('2026-01-02T00:00:00Z'),
 			endDate: new Date('2026-01-02T00:00:00Z')
 		})
 	]);
-	expect(zone).toBe('UTC');
 	expect(goals).toMatchObject([{ id: 1, title: 'Read' }]);
 	expect(intentions).toMatchObject([{ id: 1, text: 'Read' }]);
 	expect(responses.every((r) => r.status === 200)).toBe(true);
@@ -74,10 +81,10 @@ test('HTTP rejects GET on mutations, malformed JSON, and unsupported Content-Typ
 	request,
 	baseURL
 }) => {
-	const getMutation = await request.get(`${endpoint}/settings/setTimeZone`);
+	const getMutation = await request.get(`${endpoint}/settings/ensureTimeZone`);
 	expect(getMutation.status()).toBe(405);
 
-	const badJson = await request.post(`${endpoint}/settings/setTimeZone`, {
+	const badJson = await request.post(`${endpoint}/settings/ensureTimeZone`, {
 		data: '{not-json',
 		headers: {
 			'Content-Type': 'application/json',
@@ -86,7 +93,7 @@ test('HTTP rejects GET on mutations, malformed JSON, and unsupported Content-Typ
 	});
 	expect(badJson.status()).toBe(400);
 
-	const unsupportedType = await request.post(`${endpoint}/settings/setTimeZone`, {
+	const unsupportedType = await request.post(`${endpoint}/settings/ensureTimeZone`, {
 		data: '<timeZone>Asia/Tokyo</timeZone>',
 		headers: {
 			'Content-Type': 'application/xml',
@@ -95,18 +102,18 @@ test('HTTP rejects GET on mutations, malformed JSON, and unsupported Content-Typ
 	});
 	expect(unsupportedType.status()).toBe(400);
 
-	expect(await client(baseURL!).api.settings.getTimeZone()).toBe('UTC');
+	expect(storedTimeZone()).toBeUndefined();
 });
 
 test('HTTP does not route adjacent path prefixes to oRPC procedures', async ({ request }) => {
-	for (const path of ['/api/rpcsettings/getTimeZone', '/api/rpcgoals/list']) {
+	for (const path of ['/api/rpcsettings/ensureTimeZone', '/api/rpcgoals/list']) {
 		const response = await request.get(path);
 		expect(response.status()).toBe(404);
 	}
 });
 
-test('HTTP rejects cross-origin form submissions without writing', async ({ request, baseURL }) => {
-	const response = await request.post(`${endpoint}/settings/setTimeZone`, {
+test('HTTP rejects cross-origin form submissions without writing', async ({ request }) => {
+	const response = await request.post(`${endpoint}/settings/ensureTimeZone`, {
 		data: 'timeZone=Asia%2FTokyo',
 		headers: {
 			'Content-Type': 'application/x-www-form-urlencoded',
@@ -114,7 +121,7 @@ test('HTTP rejects cross-origin form submissions without writing', async ({ requ
 		}
 	});
 	expect(response.status()).toBe(403);
-	expect(await client(baseURL!).api.settings.getTimeZone()).toBe('UTC');
+	expect(storedTimeZone()).toBeUndefined();
 });
 
 test('HTTP does not expose internal SQLite errors or production stacks', async ({ baseURL }) => {

@@ -13,6 +13,111 @@ sys.path.insert(0, str(WORKFLOW_DIR))
 import someplice  # noqa: E402
 
 
+STATIC_ROUTES = {
+    ("GET", "/api/v1/today"): (
+        200,
+        {
+            "day": "2026-12-27",
+            "goals": [{"id": 1, "title": "Ship", "color": "#000", "orderNumber": 1}],
+            "intentions": [
+                {
+                    "id": 10,
+                    "goalId": 1,
+                    "text": "Review PR",
+                    "status": "pending",
+                    "orderNumber": 1,
+                    "subIntentionQualifier": "a",
+                }
+            ],
+            "nextAction": None,
+            "timer": {
+                "kind": "hourglass",
+                "status": "running",
+                "startedOn": "2026-12-27",
+                "intentionId": 10,
+                "intentionText": "Review PR",
+                "remainingSeconds": 1200,
+                "endsAt": None,
+            },
+            "hasOutstandingReview": True,
+            "outstandingReviewDate": "2026-12-26",
+            "notDones": [
+                {
+                    "id": 5,
+                    "goalId": 1,
+                    "text": "Old task ⟶ old strategy",
+                    "status": "pending",
+                    "day": "2026-12-25",
+                    "subIntentionQualifier": None,
+                    "missCount": 2,
+                }
+            ],
+        },
+    ),
+    ("POST", "/api/v1/intentions/batch"): (
+        201,
+        {"day": "2026-12-27", "intentions": [{"id": 11}, {"id": 12}]},
+    ),
+    ("GET", "/api/v1/goals?active=true"): (
+        200,
+        {
+            "goals": [
+                {"id": 1, "title": "Ship", "color": "#000", "orderNumber": 1, "active": 1},
+                {"id": 2, "title": "Move", "color": "#0a0", "orderNumber": 2, "active": 1},
+            ]
+        },
+    ),
+    ("GET", "/api/v1/focus"): (
+        200,
+        {
+            "now": 100000,
+            "active": None,
+            "totals": {"pomodoros": 2, "seconds": 3000},
+            "intentions": [
+                {
+                    "id": 10,
+                    "goalId": 1,
+                    "text": "Review PR",
+                    "goalTitle": "Ship",
+                    "goalColor": "#000",
+                }
+            ],
+            "preferences": {
+                "workMinutes": 25,
+                "hourglassMinutes": 30,
+                "shortBreakMinutes": 5,
+                "longBreakMinutes": 15,
+            },
+        },
+    ),
+    ("POST", "/api/v1/intentions"): (201, {"intention": {"id": 13}}),
+    ("POST", "/api/v1/focus"): (200, {"active": None}),
+    ("GET", "/api/v1/drafts"): (
+        200,
+        {
+            "drafts": [
+                {
+                    "id": 1,
+                    "goalId": 1,
+                    "orderNumber": 1,
+                    "text": "Prep demo",
+                    "subIntentionQualifier": None,
+                },
+                {
+                    "id": 2,
+                    "goalId": 99,
+                    "orderNumber": 2,
+                    "text": "Archived goal draft",
+                    "subIntentionQualifier": None,
+                },
+            ],
+            "text": "1) Prep demo",
+        },
+    ),
+    ("DELETE", "/api/v1/drafts"): (204, None),
+}
+
+
 class MockSomepliceHandler(http.server.BaseHTTPRequestHandler):
     recorded: list[tuple[str, str, dict | None, str | None]] = []
     status_override: dict[str, int] = {}
@@ -41,126 +146,13 @@ class MockSomepliceHandler(http.server.BaseHTTPRequestHandler):
             self._send(self.status_override[self.path], {"message": "Blocked"})
             return
 
-        if method == "GET" and self.path == "/api/v1/today":
-            self._send(
-                200,
-                {
-                    "day": "2026-12-27",
-                    "goals": [{"id": 1, "title": "Ship", "color": "#000", "orderNumber": 1}],
-                    "intentions": [
-                        {
-                            "id": 10,
-                            "goalId": 1,
-                            "text": "Review PR",
-                            "status": "pending",
-                            "orderNumber": 1,
-                            "subIntentionQualifier": "a",
-                        }
-                    ],
-                    "nextAction": None,
-                    "timer": {
-                        "kind": "hourglass",
-                        "status": "running",
-                        "startedOn": "2026-12-27",
-                        "intentionId": 10,
-                        "intentionText": "Review PR",
-                        "remainingSeconds": 1200,
-                        "endsAt": None,
-                    },
-                    "hasOutstandingReview": True,
-                    "outstandingReviewDate": "2026-12-26",
-                    "notDones": [
-                        {
-                            "id": 5,
-                            "goalId": 1,
-                            "text": "Old task ⟶ old strategy",
-                            "status": "pending",
-                            "day": "2026-12-25",
-                            "subIntentionQualifier": None,
-                            "missCount": 2,
-                        }
-                    ],
-                },
-            )
-            return
-
-        if method == "POST" and self.path == "/api/v1/intentions/batch":
-            self._send(201, {"day": "2026-12-27", "intentions": [{"id": 11}, {"id": 12}]})
-            return
-
-        if method == "GET" and self.path == "/api/v1/goals?active=true":
-            self._send(
-                200,
-                {
-                    "goals": [
-                        {"id": 1, "title": "Ship", "color": "#000", "orderNumber": 1, "active": 1},
-                        {"id": 2, "title": "Move", "color": "#0a0", "orderNumber": 2, "active": 1},
-                    ]
-                },
-            )
-            return
-
-        if method == "GET" and self.path == "/api/v1/focus":
-            self._send(
-                200,
-                {
-                    "now": 100000,
-                    "active": None,
-                    "totals": {"pomodoros": 2, "seconds": 3000},
-                    "intentions": [
-                        {
-                            "id": 10,
-                            "goalId": 1,
-                            "text": "Review PR",
-                            "goalTitle": "Ship",
-                            "goalColor": "#000",
-                        }
-                    ],
-                    "preferences": {
-                        "workMinutes": 25,
-                        "hourglassMinutes": 30,
-                        "shortBreakMinutes": 5,
-                        "longBreakMinutes": 15,
-                    },
-                },
-            )
+        route = STATIC_ROUTES.get((method, self.path))
+        if route is not None:
+            self._send(*route)
             return
 
         if method == "PATCH" and self.path.startswith("/api/v1/intentions/"):
             self._send(200, {"intention": {"id": 10, "status": (body or {}).get("status")}})
-            return
-
-        if method == "POST" and self.path == "/api/v1/intentions":
-            self._send(201, {"intention": {"id": 13}})
-            return
-
-        if method == "POST" and self.path == "/api/v1/focus":
-            self._send(200, {"active": None})
-            return
-
-        if method == "GET" and self.path == "/api/v1/drafts":
-            self._send(
-                200,
-                {
-                    "drafts": [
-                        {
-                            "id": 1,
-                            "goalId": 1,
-                            "orderNumber": 1,
-                            "text": "Prep demo",
-                            "subIntentionQualifier": None,
-                        },
-                        {
-                            "id": 2,
-                            "goalId": 99,
-                            "orderNumber": 2,
-                            "text": "Archived goal draft",
-                            "subIntentionQualifier": None,
-                        },
-                    ],
-                    "text": "1) Prep demo",
-                },
-            )
             return
 
         if method == "POST" and self.path == "/api/v1/drafts":
@@ -189,10 +181,6 @@ class MockSomepliceHandler(http.server.BaseHTTPRequestHandler):
                 )
             return
 
-        if method == "DELETE" and self.path == "/api/v1/drafts":
-            self._send(204, None)
-            return
-
         self._send(404, {"message": "Not found"})
 
     def do_GET(self) -> None:
@@ -216,8 +204,7 @@ class SomepliceAlfredTest(unittest.TestCase):
     def setUpClass(cls) -> None:
         cls.server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), MockSomepliceHandler)
         cls.port = cls.server.server_address[1]
-        cls.thread = threading.Thread(target=cls.server.serve_forever, daemon=True)
-        cls.thread.start()
+        threading.Thread(target=cls.server.serve_forever, daemon=True).start()
 
     @classmethod
     def tearDownClass(cls) -> None:
@@ -239,6 +226,12 @@ class SomepliceAlfredTest(unittest.TestCase):
 
     def tearDown(self) -> None:
         self.env.stop()
+
+    def calls(self) -> list[tuple[str, str]]:
+        return [(m, p) for m, p, _, _ in MockSomepliceHandler.recorded]
+
+    def action(self, payload: dict) -> str:
+        return someplice.cmd_action(json.dumps(payload))
 
     def test_info_plist_valid(self) -> None:
         with (WORKFLOW_DIR / "info.plist").open("rb") as fh:
@@ -272,19 +265,16 @@ class SomepliceAlfredTest(unittest.TestCase):
         self.assertEqual(add_menu["items"][0]["title"], "Add to tomorrow's draft: 2) Run 5k")
 
         MockSomepliceHandler.recorded.clear()
-        msg = someplice.cmd_action(json.dumps({"op": "draft-add", "text": "2) Run 5k"}))
+        msg = self.action({"op": "draft-add", "text": "2) Run 5k"})
         self.assertEqual(msg, "Saved tomorrow draft (3 drafts)")
-        self.assertEqual(
-            [(m, p) for m, p, _, _ in MockSomepliceHandler.recorded],
-            [("POST", "/api/v1/drafts")],
-        )
+        self.assertEqual(self.calls(), [("POST", "/api/v1/drafts")])
         self.assertEqual(MockSomepliceHandler.recorded[0][2], {"text": "2) Run 5k"})
 
         MockSomepliceHandler.recorded.clear()
-        msg = someplice.cmd_action(json.dumps({"op": "draft-remove", "id": 1}))
+        msg = self.action({"op": "draft-remove", "id": 1})
         self.assertEqual(msg, "Removed draft (1 draft left)")
         self.assertEqual(
-            [(m, p) for m, p, _, _ in MockSomepliceHandler.recorded],
+            self.calls(),
             [("GET", "/api/v1/drafts"), ("PUT", "/api/v1/drafts")],
         )
         self.assertEqual(
@@ -293,14 +283,8 @@ class SomepliceAlfredTest(unittest.TestCase):
         )
 
         MockSomepliceHandler.recorded.clear()
-        self.assertEqual(
-            someplice.cmd_action(json.dumps({"op": "draft-clear"})),
-            "Cleared tomorrow's draft",
-        )
-        self.assertEqual(
-            [(m, p) for m, p, _, _ in MockSomepliceHandler.recorded],
-            [("DELETE", "/api/v1/drafts")],
-        )
+        self.assertEqual(self.action({"op": "draft-clear"}), "Cleared tomorrow's draft")
+        self.assertEqual(self.calls(), [("DELETE", "/api/v1/drafts")])
 
     def test_today_includes_timer_rerun_hourglass_review_and_notdone(self) -> None:
         out = json.loads(someplice.cmd_today())
@@ -353,34 +337,23 @@ class SomepliceAlfredTest(unittest.TestCase):
 
     def test_actions(self) -> None:
         self.assertEqual(
-            someplice.cmd_action(json.dumps({"op": "status", "id": 10, "status": "done"})),
+            self.action({"op": "status", "id": 10, "status": "done"}),
             "Marked intention done",
         )
         self.assertEqual(
-            someplice.cmd_action(
-                json.dumps(
-                    {
-                        "op": "bring",
-                        "goalId": 1,
-                        "text": "Old task",
-                        "subIntentionQualifier": None,
-                    }
-                )
-            ),
+            self.action({"op": "bring", "goalId": 1, "text": "Old task", "subIntentionQualifier": None}),
             "Brought into today: Old task",
         )
         self.assertEqual(
-            someplice.cmd_action(
-                json.dumps({"op": "focus", "action": "start", "kind": "pomodoro", "minutes": 25})
-            ),
+            self.action({"op": "focus", "action": "start", "kind": "pomodoro", "minutes": 25}),
             "Focus timer: start",
         )
         self.assertEqual(
-            someplice.cmd_action(json.dumps({"op": "add", "text": "1) Via action"})),
+            self.action({"op": "add", "text": "1) Via action"}),
             "Added 2 intentions for 2026-12-27",
         )
         self.assertEqual(
-            someplice.cmd_action(json.dumps({"op": "open", "url": "https://someplice.example/today"})),
+            self.action({"op": "open", "url": "https://someplice.example/today"}),
             "Unknown action: open",
         )
 

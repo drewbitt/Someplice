@@ -26,21 +26,12 @@ export const GET: RequestHandler = async ({ url, cookies }) => {
 		secure: isSecure
 	});
 
-	if (!rawCookie) {
-		redirect(303, '/login?error=invalid_state');
-	}
-
-	let parsedJson: unknown;
+	let expected: OidcLoginState;
 	try {
-		parsedJson = JSON.parse(rawCookie);
+		expected = OidcLoginStateSchema.parse(JSON.parse(rawCookie ?? ''));
 	} catch {
 		redirect(303, '/login?error=invalid_state');
 	}
-	const stateResult = OidcLoginStateSchema.safeParse(parsedJson);
-	if (!stateResult.success) {
-		redirect(303, '/login?error=invalid_state');
-	}
-	const expected: OidcLoginState = stateResult.data;
 
 	const callbackUrl = new URL(`${url.pathname}${url.search}`, getPublicOrigin(url.origin));
 

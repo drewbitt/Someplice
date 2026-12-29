@@ -90,30 +90,13 @@ JSON_SCHEMA_REGISTRY.add(OptionalShorthandTextInputSchema, {
 
 export const BatchCreateIntentionsInputSchema = z.union([
 	ShorthandTextInputSchema,
-	z
-		.object({
-			items: z.array(StructuredIntentionItemSchema).min(1).max(50)
-		})
-		.strict()
+	z.object({ items: z.array(StructuredIntentionItemSchema).min(1).max(50) }).strict()
 ]);
-
 export const ReplaceDraftsInputSchema = z.union([
 	OptionalShorthandTextInputSchema,
-	z
-		.object({
-			items: z.array(StructuredIntentionItemSchema).max(50)
-		})
-		.strict()
+	z.object({ items: z.array(StructuredIntentionItemSchema).max(50) }).strict()
 ]);
-
-export const AppendDraftsInputSchema = z.union([
-	ShorthandTextInputSchema,
-	z
-		.object({
-			items: z.array(StructuredIntentionItemSchema).min(1).max(50)
-		})
-		.strict()
-]);
+export const AppendDraftsInputSchema = BatchCreateIntentionsInputSchema;
 
 export function withId<T extends { id: number | null }>(row: T): Omit<T, 'id'> & { id: number } {
 	return { ...row, id: row.id! };

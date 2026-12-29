@@ -98,12 +98,10 @@ export function createFocusTimer(
 		mode === 'pomodoro' ? preferences.workMinutes : preferences.hourglassMinutes
 	);
 	let latestToday = $derived(activity?.latest?.day === details?.day ? activity?.latest : null);
+	const completedMessage = (kind: keyof typeof timerLabels) =>
+		kind === 'hourglass' ? 'Hourglass time saved.' : `${timerLabels[kind]} complete.`;
 	let completion = $derived(
-		!active && latestToday?.status === 'completed'
-			? latestToday.kind === 'hourglass'
-				? 'Hourglass time saved.'
-				: `${timerLabels[latestToday.kind]} complete.`
-			: ''
+		!active && latestToday?.status === 'completed' ? completedMessage(latestToday.kind) : ''
 	);
 	let breakSuggested = $derived(!!completion && latestToday?.kind !== 'break');
 	let longBreakDue = $derived(
@@ -140,10 +138,7 @@ export function createFocusTimer(
 		const previous = activity?.active;
 		if (previous && !next.active && next.latest?.id === previous.id) {
 			if (next.latest.status === 'completed') {
-				announcement =
-					previous.kind === 'hourglass'
-						? 'Hourglass time saved.'
-						: `${timerLabels[previous.kind]} complete.`;
+				announcement = completedMessage(previous.kind);
 				if (preferences.soundEnabled) playCompletionChime();
 			} else {
 				announcement =
@@ -428,14 +423,8 @@ export function createFocusTimer(
 		get mode() {
 			return mode;
 		},
-		set mode(value: TimerMode) {
-			mode = value;
-		},
 		get preferences() {
 			return preferences;
-		},
-		set preferences(value: typeof FOCUS_DEFAULTS) {
-			preferences = value;
 		},
 		selections,
 		get pending() {

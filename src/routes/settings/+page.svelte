@@ -1,6 +1,6 @@
 <script lang="ts">
 	import { enhance } from '$app/forms';
-	import { onMount } from 'svelte';
+	import { onDestroy, onMount } from 'svelte';
 
 	let { data, form } = $props();
 
@@ -23,10 +23,8 @@
 			? Intl.supportedValuesOf('timeZone')
 			: [];
 
-	$effect(() => {
-		return () => {
-			if (copyTimer) clearTimeout(copyTimer);
-		};
+	onDestroy(() => {
+		if (copyTimer) clearTimeout(copyTimer);
 	});
 
 	onMount(() => {
@@ -46,12 +44,19 @@
 		}, 2500);
 	}
 
+	const timestampFormatter = new Intl.DateTimeFormat(undefined, {
+		dateStyle: 'medium',
+		timeStyle: 'short'
+	});
+	const docLinks = [
+		{ href: '/api/v1/docs', label: 'API Docs' },
+		{ href: '/api/v1/openapi.json', label: 'OpenAPI 3.1' },
+		{ href: '/llms.txt', label: 'llms.txt' },
+		{ href: '/SKILL.md', label: 'SKILL.md' }
+	];
+
 	function formatTimestamp(ms: number | null): string {
-		if (ms === null) return 'Never used';
-		return new Intl.DateTimeFormat(undefined, {
-			dateStyle: 'medium',
-			timeStyle: 'short'
-		}).format(new Date(ms));
+		return ms === null ? 'Never used' : timestampFormatter.format(new Date(ms));
 	}
 </script>
 
@@ -189,38 +194,16 @@
 		<div class="flex flex-wrap items-center justify-between gap-2">
 			<h2 id="tokens-heading" class="text-lg font-semibold">API Tokens</h2>
 			<div class="flex flex-wrap items-center gap-3 text-xs">
-				<a
-					href="/api/v1/docs"
-					target="_blank"
-					rel="noopener"
-					class="text-primary underline-offset-2 hover:underline"
-				>
-					API Docs<span class="sr-only">(opens in new tab)</span>
-				</a>
-				<a
-					href="/api/v1/openapi.json"
-					target="_blank"
-					rel="noopener"
-					class="text-primary underline-offset-2 hover:underline"
-				>
-					OpenAPI 3.1<span class="sr-only">(opens in new tab)</span>
-				</a>
-				<a
-					href="/llms.txt"
-					target="_blank"
-					rel="noopener"
-					class="text-primary underline-offset-2 hover:underline"
-				>
-					llms.txt<span class="sr-only">(opens in new tab)</span>
-				</a>
-				<a
-					href="/SKILL.md"
-					target="_blank"
-					rel="noopener"
-					class="text-primary underline-offset-2 hover:underline"
-				>
-					SKILL.md<span class="sr-only">(opens in new tab)</span>
-				</a>
+				{#each docLinks as doc (doc.href)}
+					<a
+						href={doc.href}
+						target="_blank"
+						rel="noopener"
+						class="text-primary underline-offset-2 hover:underline"
+					>
+						{doc.label}<span class="sr-only">(opens in new tab)</span>
+					</a>
+				{/each}
 			</div>
 		</div>
 
@@ -397,9 +380,8 @@
 	<section class="flex flex-col gap-3 surface-card">
 		<h2 id="backup-heading" class="text-lg font-semibold">Data &amp; Backup</h2>
 		<p class="text-sm text-base-content/70">
-			Download a portable JSON backup of your goals, goal logs, intentions, outcomes, verdicts,
-			priorities, focus sessions, and timezone settings. Sessions, API tokens, and OAuth account
-			links are excluded.
+			Download a portable JSON backup of your data, including drafts and timer settings. Sessions,
+			API tokens, and OAuth account links are excluded.
 		</p>
 		<div>
 			<a href="/settings/export" download class="btn btn-soft btn-sm">Download JSON backup</a>

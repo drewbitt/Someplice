@@ -1,28 +1,20 @@
-# Someplice for Raycast (Local Extension)
+# Someplice for Raycast
 
-A local Raycast extension for managing your self-hosted Someplice instance—no Raycast Store publishing required.
+Local Raycast extension for a self-hosted Someplice instance (no Store publishing needed).
 
-## Prerequisites
-
-1. Open your Someplice instance's **`/settings`** page.
-2. Under **API Tokens**, click the **Raycast / Alfred** preset (`today:read`, `goals:read`, `intentions:read`, `intentions:write`, `focus:read`, `focus:write`) and create a token (`spl_...`).
-
-## Local Setup
-
-```bash
-cd integrations/raycast
-npm install
-npm run dev
-```
-
-Or in Raycast run **Import Extension**, select `integrations/raycast/`, and enter:
-- **Someplice URL**: e.g. `https://someplice.example` or `http://localhost:3000`
-- **API Token**: your `spl_...` token
+1. In Someplice `/settings` → **API Tokens**, create a token with the **Raycast / Alfred** preset (`spl_...`).
+2. Run locally:
+   ```bash
+   cd integrations/raycast
+   npm install
+   npm run dev
+   ```
+   Or run **Import Extension** in Raycast, choose `integrations/raycast/`, and enter **Someplice URL** and **API Token**.
 
 ## Commands
 
-- **Today's Intentions**: Live 1s countdown timer (`ActiveTimerSection`), status/goal filter dropdown, optimistic toggle/delete updates, shortcuts (`⌘E` edit, `⌘⇧A` append, `⌘D` defer/restore, `⌘P` Pomodoro, `⌘H` Hourglass, `⌃X` delete), **Tomorrow Drafts** section (`Edit Drafts`, `Remove Draft` preserving archived-goal drafts, `Clear All Drafts`), and NotDones import.
-- **Quick Add Intentions**: Accepts an optional `text` argument; add multiple lines using Intend shorthand (`1) Ship PR\n2a) Run 5k`), pick a goal directly, or append to tomorrow's draft via `POST /api/v1/drafts`.
-- **Complete Next Intention** (`no-view`): Instantly mark today's next pending intention done via hotkey with HUD confirmation.
-- **Focus Timer**: Live 1s countdown timer with Pause/Resume, ±5m, Save & Stop, and Cancel, or start Pomodoro/Hourglass/Break unassigned or linked to a pending intention.
-- **Menu Bar Status**: Live timer countdown (`🍅 18m`) or next action, all pending items (click to complete), Pomodoro/Hourglass on Next, Review Due & NotDones counts, and quick links to Today, Quick Add, and Focus Timer.
+- **Today's Intentions**: 1s timer countdown, status/goal filter, optimistic edits, shortcuts (`⌘E` edit, `⌘⇧A` append, `⌘D` defer/restore, `⌘P` Pomodoro, `⌘H` Hourglass, `⌃X` delete), **Tomorrow Drafts** (Edit, Remove one while keeping archived-goal drafts, Clear all), and NotDones import.
+- **Quick Add Intentions**: Optional `text` argument; Intend shorthand lines (`1) Ship PR\n2a) Run 5k`) via `POST /api/v1/intentions/batch`, direct goal selection, or tomorrow draft via `POST /api/v1/drafts`.
+- **Complete Next Intention** (`no-view`): Marks today's next pending intention done via hotkey with HUD feedback.
+- **Focus Timer**: Countdown with Pause/Resume (Hourglass), ±5m, Save & Stop, Cancel, and Pomodoro/Hourglass/Break starts on an intention or unassigned.
+- **Menu Bar Status**: Timer countdown (`🍅 18m`) or next action, pending items (click to complete), timer starts on Next, Review Due/NotDones links, and quick links to Today, Quick Add, and Focus Timer.

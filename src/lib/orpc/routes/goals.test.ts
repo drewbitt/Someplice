@@ -201,13 +201,7 @@ describe('goals', () => {
 
 	it('add with missing fields', async () => {
 		const input = { active: 1, title: '' }; // Missing 'color' field
-		let error;
-		try {
-			(await caller.goals.add(input as GoalInput)) as GoalResult;
-		} catch (e) {
-			error = e;
-		}
-		expect(error).toBeDefined();
+		await expect(caller.goals.add(input as GoalInput)).rejects.toThrow();
 	});
 
 	it('add creates a log entry', async () => {
@@ -235,13 +229,7 @@ describe('goals', () => {
 
 	it('delete non-existing goal', async () => {
 		const id = 99999; // Non-existing ID
-		let error;
-		try {
-			await caller.goals.delete(id);
-		} catch (e) {
-			error = e;
-		}
-		expect(error).toBeDefined();
+		await expect(caller.goals.delete(id)).rejects.toThrow();
 	});
 
 	it('delete removes all log entries for a goal', async () => {
@@ -271,13 +259,7 @@ describe('goals', () => {
 
 	it('archive a non-existent goal', async () => {
 		const id = 99999; // Non-existing ID
-		let error;
-		try {
-			await caller.goals.archive(id);
-		} catch (e) {
-			error = e;
-		}
-		expect(error).toBeDefined();
+		await expect(caller.goals.archive(id)).rejects.toThrow();
 	});
 
 	it('restore', async () => {
@@ -316,13 +298,7 @@ describe('goals', () => {
 
 		await caller.goals.archive(id);
 
-		let error;
-		try {
-			await caller.goals.archive(id);
-		} catch (e) {
-			error = e;
-		}
-		expect(error).toBeDefined();
+		await expect(caller.goals.archive(id)).rejects.toThrow();
 	});
 
 	it('reorder writes reorder logs and does not trip the unique index', async () => {
@@ -434,14 +410,9 @@ describe('goals', () => {
 			(await caller.goals.add({ ...TEST_GOAL, title: `Test Goal ${i}` })) as GoalResult;
 		}
 
-		let error;
-		try {
-			await caller.goals.add({ ...TEST_GOAL, title: 'Test Goal 10' });
-		} catch (e) {
-			error = e;
-		}
-		expect(error).toBeDefined();
-		expect((error as { code?: string }).code).toEqual('BAD_REQUEST');
+		await expect(caller.goals.add({ ...TEST_GOAL, title: 'Test Goal 10' })).rejects.toMatchObject({
+			code: 'BAD_REQUEST'
+		});
 	});
 
 	it('archive logs reorder entries for goals shifted into the gap', async () => {
@@ -477,13 +448,7 @@ describe('goals', () => {
 
 	it('restore a non-existent goal', async () => {
 		const id = 99999; // Non-existing ID
-		let error;
-		try {
-			await caller.goals.restore(id);
-		} catch (e) {
-			error = e;
-		}
-		expect(error).toBeDefined();
+		await expect(caller.goals.restore(id)).rejects.toThrow();
 	});
 
 	it('getGoalsForDates resolves start, reorder, and archive transitions across multiple days', async () => {

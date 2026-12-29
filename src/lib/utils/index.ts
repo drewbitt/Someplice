@@ -1,25 +1,9 @@
 import type { Goal, Intention } from '../orpc/types';
 
-export const adjustToUTCStartAndEndOfDay = (start: Date, end: Date) => {
-	const adjustDate = (
-		date: Date,
-		hours: number,
-		minutes: number,
-		seconds: number,
-		milliseconds: number
-	) => {
-		const newDate = new Date(
-			Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), date.getUTCDate())
-		);
-		newDate.setUTCHours(hours, minutes, seconds, milliseconds);
-		return newDate;
-	};
-
-	return {
-		startDate: adjustDate(start, 0, 0, 0, 0),
-		endDate: adjustDate(end, 23, 59, 59, 999)
-	};
-};
+export const adjustToUTCStartAndEndOfDay = (start: Date, end: Date) => ({
+	startDate: new Date(new Date(start).setUTCHours(0, 0, 0, 0)),
+	endDate: new Date(new Date(end).setUTCHours(23, 59, 59, 999))
+});
 
 const utcWeekdayFormatter = new Intl.DateTimeFormat('en-US', {
 	weekday: 'long',
@@ -112,44 +96,29 @@ export const dateKeyInZone = (
 	return wallClockInZone(timeZone, instant, dayStartHour).toISOString().slice(0, 10);
 };
 
-/** `YYYY-MM-DD` key for the day before `dateKey` (pure label math). */
-export const previousDateKey = (dateKey: string): string => {
+const shiftDateKey = (dateKey: string, days: number): string => {
 	if (typeof Temporal !== 'undefined') {
-		return Temporal.PlainDate.from(dateKey).subtract({ days: 1 }).toString();
+		return Temporal.PlainDate.from(dateKey).add({ days }).toString();
 	}
 	const day = new Date(`${dateKey}T00:00:00.000Z`);
-	day.setUTCDate(day.getUTCDate() - 1);
+	day.setUTCDate(day.getUTCDate() + days);
 	return day.toISOString().slice(0, 10);
 };
 
+/** `YYYY-MM-DD` key for the day before `dateKey` (pure label math). */
+export const previousDateKey = (dateKey: string): string => shiftDateKey(dateKey, -1);
+
 /** `YYYY-MM-DD` key for the day after `dateKey` (pure label math). */
-export const nextDateKey = (dateKey: string): string => {
-	if (typeof Temporal !== 'undefined') {
-		return Temporal.PlainDate.from(dateKey).add({ days: 1 }).toString();
-	}
-	const day = new Date(`${dateKey}T00:00:00.000Z`);
-	day.setUTCDate(day.getUTCDate() + 1);
-	return day.toISOString().slice(0, 10);
-};
+export const nextDateKey = (dateKey: string): string => shiftDateKey(dateKey, 1);
 
 export const lightenHSL = (color: string, amount: number): string =>
 	`hsl(from ${color} h s calc(l + (100 - l) * ${amount}))`;
 
-export const goalColorForIntention = (intention: Pick<Intention, 'goalId'>, goals: Goal[]) => {
-	const goal = goals.find((goal) => goal.id === intention.goalId);
-	if (goal) {
-		return goal.color;
-	}
-	return 'black';
-};
+export const goalColorForIntention = (intention: Pick<Intention, 'goalId'>, goals: Goal[]) =>
+	goals.find((goal) => goal.id === intention.goalId)?.color ?? 'black';
 
-export const goalOrderNumberForId = (goalId: number, goals: Goal[]) => {
-	const goal = goals.find((goal) => goal.id === goalId);
-	if (goal) {
-		return goal.orderNumber;
-	}
-	return -1;
-};
+export const goalOrderNumberForId = (goalId: number, goals: Goal[]) =>
+	goals.find((goal) => goal.id === goalId)?.orderNumber ?? -1;
 
 // A journey day needs active goals plus inactive goals that have intentions that
 // day (e.g. a goal archived the same day), otherwise they render as "-1)".

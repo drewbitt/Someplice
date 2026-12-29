@@ -402,11 +402,7 @@
 						<span class="min-w-0 break-words">
 							{session.kind === 'break' ? 'Break' : (session.intentionText ?? 'Unassigned')}
 							<span class="text-base-content/75">
-								{'· '}{session.kind === 'pomodoro'
-									? 'Pomodoro'
-									: session.kind === 'hourglass'
-										? 'Hourglass'
-										: 'Rest'}
+								{'· '}{session.kind === 'break' ? 'Rest' : kindLabel[session.kind]}
 							</span>
 						</span>
 						<span class="flex shrink-0 items-center gap-2 tabular-nums">

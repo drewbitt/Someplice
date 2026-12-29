@@ -88,17 +88,13 @@ describe('outcomes', () => {
 	it('saveReview rolls back everything when a step fails, so a retry is clean', async () => {
 		const date = new Date().toISOString().split('T')[0];
 
-		let error;
-		try {
-			await caller.outcomes.saveReview({
+		await expect(
+			caller.outcomes.saveReview({
 				outcome: { reviewed: 1, date },
 				newIntentions: [{ ...TEST_INTENTION, orderNumber: 2, text: 'new outcome text' }],
 				statuses: [{ intentionId: 9999, status: 'done' }] // does not exist
-			});
-		} catch (e) {
-			error = e;
-		}
-		expect(error).toBeDefined();
+			})
+		).rejects.toThrow();
 
 		// Nothing persisted — the new intention rolled back with the failed status update
 		const intentions = await db.selectFrom('intentions').selectAll().execute();
@@ -317,17 +313,13 @@ describe('outcomes', () => {
 		async (date) => {
 			// 2023-02-30 rolls over to March 2; 2023-13-01 is unparseable — a bare
 			// toISOString() call would throw RangeError and surface as a 500.
-			let error: { code?: string } | undefined;
-			try {
-				await caller.outcomes.saveReview({
+			await expect(
+				caller.outcomes.saveReview({
 					outcome: { date, reviewed: 1 },
 					newIntentions: [],
 					statuses: []
-				});
-			} catch (e) {
-				error = e as { code?: string };
-			}
-			expect(error?.code).toEqual('BAD_REQUEST');
+				})
+			).rejects.toMatchObject({ code: 'BAD_REQUEST' });
 		}
 	);
 
@@ -343,16 +335,12 @@ describe('outcomes', () => {
 			.execute();
 		const date = new Date().toISOString().split('T')[0];
 
-		let error: { code?: string } | undefined;
-		try {
-			await caller.outcomes.saveReview({
+		await expect(
+			caller.outcomes.saveReview({
 				outcome: { date, reviewed: 1 },
 				newIntentions: [],
 				statuses: [{ intentionId: 2, status: 'done' }]
-			});
-		} catch (e) {
-			error = e as { code?: string };
-		}
-		expect(error?.code).toEqual('BAD_REQUEST');
+			})
+		).rejects.toMatchObject({ code: 'BAD_REQUEST' });
 	});
 });

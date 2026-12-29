@@ -12,6 +12,8 @@ export default async function CompleteNextCommand() {
     await patchIntention(next.id, { status: "done" });
     await showHUD(`Completed: ${next.text}`);
   } catch (err) {
-    await showHUD(`Someplice error: ${err instanceof Error ? err.message : String(err)}`);
+    await showHUD(
+      `Someplice error: ${err instanceof Error ? err.message : String(err)}`,
+    );
   }
 }

@@ -1,6 +1,8 @@
 import { ORPCError, os } from '@orpc/server';
-import { NoResultError } from 'kysely';
+import { NoResultError, type Kysely, type Transaction } from 'kysely';
 import type { ApiScope } from '#lib/server/auth/api-token.js';
+import type { UserId } from '#lib/types/auth.js';
+import type { DB } from '#lib/types/data.js';
 import { rpcLogger } from '#lib/utils/logger.js';
 import type { Context } from './context.js';
 
@@ -74,12 +76,13 @@ export const v1Authed = authed.errors({
 	CONFLICT: { status: 409, message: 'Request conflicts with current state.' }
 });
 
-export const scoped = (requiredScope: ApiScope) =>
+export const scoped = (requiredScope: ApiScope, tag: string) =>
 	v1Authed
 		.errors({
 			FORBIDDEN: { status: 403, message: `Token requires the "${requiredScope}" scope.` }
 		})
 		.route({
+			tags: [tag],
 			spec: (spec) => ({
 				...spec,
 				'x-scopes': [requiredScope]
@@ -93,3 +96,20 @@ export const scoped = (requiredScope: ApiScope) =>
 			}
 			return next();
 		});
+
+export const assertOwnedGoals = async (
+	db: Kysely<DB> | Transaction<DB>,
+	userId: UserId,
+	ids: number[],
+	message = 'Goal not found.'
+): Promise<void> => {
+	const uniqueIds = [...new Set(ids)];
+	if (uniqueIds.length === 0) return;
+	const owned = await db
+		.selectFrom('goals')
+		.select('id')
+		.where('userId', '=', userId)
+		.where('id', 'in', uniqueIds)
+		.execute();
+	if (owned.length !== uniqueIds.length) throw new ORPCError('NOT_FOUND', { message });
+};

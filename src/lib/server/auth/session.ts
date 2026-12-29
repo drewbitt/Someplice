@@ -90,18 +90,14 @@ export async function validateSession(
 		return null;
 	}
 
-	let expiresAt = row.expiresAt;
-	let refreshed = false;
-	if (now >= row.expiresAt - SESSION_REFRESH_THRESHOLD_MS) {
-		expiresAt = now + SESSION_TTL_MS;
-		refreshed = true;
+	const refreshed = now >= row.expiresAt - SESSION_REFRESH_THRESHOLD_MS;
+	const expiresAt = refreshed ? now + SESSION_TTL_MS : row.expiresAt;
+	if (refreshed || now - row.lastUsedAt > 5 * 60 * 1000) {
 		await db
 			.updateTable('sessions')
-			.set({ expiresAt, lastUsedAt: now })
+			.set(refreshed ? { expiresAt, lastUsedAt: now } : { lastUsedAt: now })
 			.where('id', '=', sessionId)
 			.execute();
-	} else if (now - row.lastUsedAt > 5 * 60 * 1000) {
-		await db.updateTable('sessions').set({ lastUsedAt: now }).where('id', '=', sessionId).execute();
 	}
 
 	return {
@@ -146,27 +142,27 @@ export async function ensureDefaultUser(db: Kysely<DB>): Promise<AuthUser> {
 		.select(['id', 'username', 'displayName', 'role'])
 		.where('id', '=', DEFAULT_USER_ID)
 		.executeTakeFirst();
-	if (existing) {
-		return existing;
-	}
-	await db
-		.insertInto('users')
-		.values({
-			id: DEFAULT_USER_ID,
-			username: 'default',
-			displayName: 'Default User',
-			role: 'admin',
-			createdAt: new Date().toISOString()
-		})
-		.onConflict((oc) => oc.column('id').doNothing())
-		.execute();
-	return {
+	if (existing) return existing;
+	const defaults: AuthUser = {
 		id: DEFAULT_USER_ID,
 		username: 'default',
 		displayName: 'Default User',
 		role: 'admin'
 	};
+	await db
+		.insertInto('users')
+		.values({ ...defaults, createdAt: new Date().toISOString() })
+		.onConflict((oc) => oc.column('id').doNothing())
+		.execute();
+	return defaults;
 }
+
+const cookieBase = (isSecure: boolean) => ({
+	path: '/',
+	httpOnly: true,
+	sameSite: 'lax' as const,
+	secure: isSecure
+});
 
 export function setSessionCookie(
 	cookies: Cookies,
@@ -175,21 +171,13 @@ export function setSessionCookie(
 	isSecure: boolean
 ): void {
 	cookies.set(sessionCookieName(isSecure), rawToken, {
-		path: '/',
-		httpOnly: true,
-		sameSite: 'lax',
-		secure: isSecure,
+		...cookieBase(isSecure),
 		expires: new Date(expiresAt)
 	});
 }
 
 export function clearSessionCookie(cookies: Cookies, isSecure: boolean): void {
-	cookies.delete(sessionCookieName(isSecure), {
-		path: '/',
-		httpOnly: true,
-		sameSite: 'lax',
-		secure: isSecure
-	});
+	cookies.delete(sessionCookieName(isSecure), cookieBase(isSecure));
 }
 
 export function readSessionCookie(cookies: Cookies, isSecure: boolean): string | null {

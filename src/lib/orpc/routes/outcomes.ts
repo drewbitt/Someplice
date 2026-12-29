@@ -1,4 +1,4 @@
-import { authed } from '#lib/orpc/base.js';
+import { assertOwnedGoals, authed } from '#lib/orpc/base.js';
 import { ORPCError } from '@orpc/server';
 import { getDb } from '#lib/db/db.js';
 import { z } from 'zod';
@@ -115,17 +115,12 @@ export const outcomes = {
 						])
 					];
 					if (referencedGoalIds.length > 0) {
-						const ownedGoals = await trx
-							.selectFrom('goals')
-							.select('id')
-							.where('userId', '=', userId)
-							.where('id', 'in', referencedGoalIds)
-							.execute();
-						if (ownedGoals.length !== referencedGoalIds.length) {
-							throw new ORPCError('NOT_FOUND', {
-								message: 'One or more referenced goals were not found'
-							});
-						}
+						await assertOwnedGoals(
+							trx,
+							userId,
+							referencedGoalIds,
+							'One or more referenced goals were not found'
+						);
 					}
 
 					if (intentionIds.length > 0) {

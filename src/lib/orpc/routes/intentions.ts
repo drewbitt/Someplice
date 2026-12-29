@@ -1,4 +1,4 @@
-import { authed } from '#lib/orpc/base.js';
+import { assertOwnedGoals, authed } from '#lib/orpc/base.js';
 import { ORPCError } from '@orpc/server';
 import { getDb } from '#lib/db/db.js';
 import { NoResultError, sql, type Transaction } from 'kysely';
@@ -189,9 +189,7 @@ export const intentions = {
 				.where('id', '=', input.id)
 				.where('userId', '=', context.user.id);
 			const result = await query.executeTakeFirst();
-			if (Number(result?.numUpdatedRows) === 0) {
-				throw new NoResultError(query.toOperationNode());
-			}
+			if (Number(result?.numUpdatedRows) === 0) throw new NoResultError(query.toOperationNode());
 			return result;
 		}),
 
@@ -275,29 +273,13 @@ export const intentions = {
 		)
 		.handler(async ({ context, input }) => {
 			const trimmed = input.text.trimStart();
-			if (trimmed === '') {
-				const existing = await getDb()
-					.selectFrom('intentions')
-					.select('id')
-					.where('id', '=', input.id)
-					.where('userId', '=', context.user.id)
-					.executeTakeFirstOrThrow();
-				return { numUpdatedRows: existing ? 1n : 0n };
-			}
 			const existing = await getDb()
 				.selectFrom('intentions')
-				.select(['id', 'text'])
+				.select('text')
 				.where('id', '=', input.id)
 				.where('userId', '=', context.user.id)
-				.executeTakeFirst();
-			if (!existing) {
-				const missingQuery = getDb()
-					.updateTable('intentions')
-					.set({ text: '' })
-					.where('id', '=', input.id)
-					.where('userId', '=', context.user.id);
-				throw new NoResultError(missingQuery.toOperationNode());
-			}
+				.executeTakeFirstOrThrow();
+			if (trimmed === '') return { numUpdatedRows: 1n };
 			const base = existing.text.trimEnd();
 			const combined = base === '' ? trimmed : `${base} ${trimmed}`;
 			if (combined.length > 1000) {
@@ -311,9 +293,7 @@ export const intentions = {
 				.where('id', '=', input.id)
 				.where('userId', '=', context.user.id);
 			const result = await query.executeTakeFirst();
-			if (Number(result?.numUpdatedRows) === 0) {
-				throw new NoResultError(query.toOperationNode());
-			}
+			if (Number(result?.numUpdatedRows) === 0) throw new NoResultError(query.toOperationNode());
 			return result;
 		}),
 
@@ -391,16 +371,11 @@ export const intentions = {
 			return await getDb()
 				.transaction()
 				.execute(async (trx) => {
-					const goalIds = [...new Set(input.intentions.map((i) => i.goalId))];
-					const ownedGoals = await trx
-						.selectFrom('goals')
-						.select('id')
-						.where('userId', '=', userId)
-						.where('id', 'in', goalIds)
-						.execute();
-					if (ownedGoals.length !== goalIds.length) {
-						throw new ORPCError('NOT_FOUND', { message: 'Goal not found.' });
-					}
+					await assertOwnedGoals(
+						trx,
+						userId,
+						input.intentions.map((i) => i.goalId)
+					);
 
 					const newRowDate = input.intentions.some((i) => i.id === null)
 						? (await configuredZoneNow(trx, userId)).toISOString()
@@ -463,26 +438,16 @@ export const intentions = {
 						const reordersOmitted = rows.some((intention) =>
 							omittedOrderNumbers.has(intention.orderNumber)
 						);
-						if (reordersOmitted) {
-							reorderedDates.add(dateKey);
-							await trx
-								.updateTable('intentions')
-								.set({
-									orderNumber: sql`"orderNumber" + ((SELECT COALESCE(MAX("orderNumber"), 0) FROM "intentions" WHERE "userId" = ${userId}) + 1)`
-								})
-								.where('userId', '=', userId)
-								.where('day', '=', dateKey)
-								.execute();
-						} else {
-							await trx
-								.updateTable('intentions')
-								.set({
-									orderNumber: sql`"orderNumber" + ((SELECT COALESCE(MAX("orderNumber"), 0) FROM "intentions" WHERE "userId" = ${userId}) + 1)`
-								})
-								.where('userId', '=', userId)
-								.where('id', 'in', submittedIds)
-								.execute();
-						}
+						if (reordersOmitted) reorderedDates.add(dateKey);
+						await trx
+							.updateTable('intentions')
+							.set({
+								orderNumber: sql`"orderNumber" + ((SELECT COALESCE(MAX("orderNumber"), 0) FROM "intentions" WHERE "userId" = ${userId}) + 1)`
+							})
+							.where('userId', '=', userId)
+							.$if(reordersOmitted, (qb) => qb.where('day', '=', dateKey))
+							.$if(!reordersOmitted, (qb) => qb.where('id', 'in', submittedIds))
+							.execute();
 					}
 
 					const results = await trx
