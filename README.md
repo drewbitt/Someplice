@@ -2,7 +2,7 @@
 
 <img src="src/lib/assets/someplice-compressed-logo-2023-01-21-no-padding.svg" alt="Someplice logo" width="80" />
 
-A minimalist, self-hosted intentionality app inspired by [Intend](https://intend.do/philosophy)—focused on choosing and doing what matters today, rather than organizing an ever-growing to-do list.
+A minimalist, self-hosted intentionality app—focused on choosing and doing what matters today, rather than organizing an ever-growing to-do list.
 
 ## Why Someplice
 
