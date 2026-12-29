@@ -9,7 +9,7 @@ A minimalist, self-hosted intentionality app inspired by [Intend](https://intend
 Most to-do apps optimize for exhaustiveness: tasks pile up, go stale, and turn into a backlog you avoid. Someplice is built around staying in touch with why you're doing what you're doing:
 
 - **Goals as fundamental.** Every intention you write for the day is tied to an active goal (`1) ...`), with a single top priority per goal kept in view—so your day stays connected to the directions you actually care about.
-- **Every day starts fresh.** There is no backlog or future task queue to rot. Unfinished items don't silently roll over; `NotDones` prompts you to consciously pull something forward—or let it go—while optional tomorrow drafts only prefill the box without auto-committing.
+- **Every day starts fresh.** Unfinished items don't automatically pile onto tomorrow's list—`NotDones` lets you consciously pull recent items forward (or let them go), and optional tomorrow drafts only prefill the box without auto-committing.
 - **Reflect on outcomes.** Pair daily intentions with [Pomodoro and Hourglass timers](docs/focus-timer.md), then close the day by recording what you actually did and asking for each goal: *was this enough today?*
 - **Self-hosted and simple.** Single SQLite file, zero external services, portable JSON backups, and optional OIDC (Pocket ID, Authelia, Authentik, Keycloak, etc.).
 - **OpenAPI 3.1 first.** Scoped Bearer tokens, `/llms.txt`, `/SKILL.md`, and local [Raycast](integrations/raycast/README.md) and [Alfred 5](integrations/alfred/README.md) companions—see [docs/agent-integration.md](docs/agent-integration.md).
