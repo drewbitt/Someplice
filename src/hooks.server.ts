@@ -70,6 +70,13 @@ const handleRequest: Handle = async ({ event, resolve }) => {
 		return handleApiV1Request(event.request, event.url);
 	}
 
+	if (!isCsrfSafe(event.request, event.url.origin)) {
+		return Response.json(
+			{ error: 'forbidden', message: 'Cross-site request blocked' },
+			{ status: 403 }
+		);
+	}
+
 	const isSecure = getPublicOrigin(event.url.origin).startsWith('https://');
 	if (authMode === 'none') {
 		event.locals.user = await ensureDefaultUser(getDb());
@@ -90,12 +97,6 @@ const handleRequest: Handle = async ({ event, resolve }) => {
 	}
 
 	if (isRpcPath(pathname)) {
-		if (!isCsrfSafe(event.request, event.url.origin)) {
-			return Response.json(
-				{ error: 'forbidden', message: 'Cross-site request blocked' },
-				{ status: 403 }
-			);
-		}
 		const { matched, response } = await rpcHandler.handle(event.request, {
 			prefix: rpcPrefix,
 			context: createContext(event)
@@ -117,5 +118,16 @@ const handleRequest: Handle = async ({ event, resolve }) => {
 	return resolve(event);
 };
 
-export const handle: Handle = async (input) =>
-	applySecurityHeaders(await handleRequest(input), isRpcPath(input.event.url.pathname));
+export const handle: Handle = async (input) => {
+	const response = await handleRequest(input);
+	const { pathname } = input.event.url;
+	const isPublicDoc =
+		pathname === '/llms.txt' || pathname === '/SKILL.md' || pathname.startsWith(apiV1Prefix);
+	const noStore =
+		!isPublicDoc &&
+		(isRpcPath(pathname) ||
+			pathname === '/login' ||
+			pathname.startsWith('/auth/') ||
+			input.event.locals.user !== null);
+	return applySecurityHeaders(response, noStore);
+};

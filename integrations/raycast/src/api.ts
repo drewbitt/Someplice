@@ -74,7 +74,13 @@ export type FocusControlInput =
   | { action: "pause" | "resume" | "stop" | "cancel" };
 
 function normalizeBaseUrl(raw: string): string {
-  return raw.trim().replace(/\/+$/, "");
+  const trimmed = raw.trim().replace(/\/+$/, "");
+  if (!/^https?:\/\//i.test(trimmed)) {
+    throw new Error(
+      "Someplice URL must start with http:// or https:// in Raycast preferences.",
+    );
+  }
+  return trimmed;
 }
 
 export function getBaseUrl(): string {
@@ -114,11 +120,14 @@ export async function apiRequest<T>(
   });
   if (res.status === 204) return undefined as T;
   const text = await res.text();
-  let payload: unknown;
-  try {
-    payload = text ? JSON.parse(text) : null;
-  } catch {
-    payload = null;
+  let payload: unknown = null;
+  let parseFailed = false;
+  if (text) {
+    try {
+      payload = JSON.parse(text);
+    } catch {
+      parseFailed = true;
+    }
   }
   if (!res.ok) {
     const msg = (payload as { message?: unknown } | null)?.message;
@@ -126,10 +135,15 @@ export async function apiRequest<T>(
     const hint = scopeHintFor(res.status, path);
     throw new Error(hint ? `${message} — ${hint}` : message);
   }
+  if (parseFailed) {
+    throw new Error(
+      `Someplice returned non-JSON response (HTTP ${res.status}). Check your base URL.`,
+    );
+  }
   return payload as T;
 }
 
-interface DraftItem {
+export interface DraftItem {
   id: number;
   goalId: number;
   text: string;
@@ -141,15 +155,19 @@ export interface DraftsResponse {
   text: string;
 }
 
+type StructuredIntentionItem = {
+  goalId: number;
+  text: string;
+  subIntentionQualifier?: string | null;
+};
+
 type ReplaceDraftsBody =
   | { text: string }
   | {
-      items: Array<{
-        goalId: number;
-        text: string;
-        subIntentionQualifier?: string | null;
-      }>;
+      items: StructuredIntentionItem[];
     };
+
+type BatchCreateBody = { text: string } | { items: StructuredIntentionItem[] };
 
 const send = <T>(method: string, path: string, body?: unknown) =>
   apiRequest<T>(path, {
@@ -178,10 +196,12 @@ export const createIntention = (input: {
   text: string;
   subIntentionQualifier?: string | null;
 }) => send<{ intention: Intention }>("POST", "/intentions", input);
-export const batchCreateIntentions = (text: string) =>
-  send<{ day: string; intentions: Intention[] }>("POST", "/intentions/batch", {
-    text,
-  });
+export const batchCreateIntentions = (input: string | BatchCreateBody) =>
+  send<{ day: string; intentions: Intention[] }>(
+    "POST",
+    "/intentions/batch",
+    typeof input === "string" ? { text: input } : input,
+  );
 export const patchIntention = (
   id: number,
   input: { status?: IntentionStatus; text?: string },

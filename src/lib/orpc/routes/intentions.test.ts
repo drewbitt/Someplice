@@ -341,13 +341,14 @@ describe('intentions', () => {
 
 		// Append text to the intention
 		const appendText = 'by noon';
-		const appendedIntention = (await caller.intentions.appendText({
+		const appendedIntention = await caller.intentions.appendText({
 			id: TEST_INTENTION.id as number,
 			text: appendText
-		})) as UpdateResult;
+		});
 
-		expect(appendedIntention).toBeDefined();
-		// expect(appendedIntention.numChangedRows).toEqual(1);
+		expect(appendedIntention).toEqual(
+			expect.objectContaining({ ...TEST_INTENTION, text: TEST_INTENTION.text + ' ' + appendText })
+		);
 		// Check that the intention was edited using list
 		const result = (await caller.intentions.list(undefined)) as Intention[];
 		expect(result).toBeInstanceOf(Array);

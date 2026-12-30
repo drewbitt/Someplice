@@ -11,7 +11,7 @@ import {
 	MAX_DAY_START_HOUR,
 	setUserSetting
 } from '#lib/db/queries.js';
-import { elapsedSeconds, FOCUS_DEFAULTS, FOCUS_KINDS, MAX_FOCUS_MINUTES } from '#lib/focus.js';
+import { elapsedSeconds, FOCUS_KINDS, MAX_FOCUS_MINUTES } from '#lib/focus.js';
 import { v1Authed, scoped } from '../base.js';
 import type { Context } from '../context.js';
 import { INTENTION_STATUSES, VERDICTS } from '../enums.js';
@@ -19,8 +19,14 @@ import type { JourneyWindow } from '#lib/components/journey/windows.js';
 import { buildUserExport, UserExportSchema } from '#lib/server/export.js';
 import { formatDraftsAsText } from '#lib/utils/intentions-parser.js';
 import { groupNotDones, intentionMatchKey } from '#lib/utils/notDones.js';
-import { drafts, DraftRowSchema, PUBLIC_DRAFT_COLUMNS, type DraftRow } from './drafts.js';
-import { focus, loadTimerPreferences, TimerPreferences } from './focus.js';
+import {
+	drafts,
+	DraftRowSchema,
+	PUBLIC_DRAFT_COLUMNS,
+	replaceUserDrafts,
+	type DraftRow
+} from './drafts.js';
+import { controlActiveFocusInTx, focus, startFocusInTx, TimerPreferences } from './focus.js';
 import { goals } from './goals.js';
 import { intentions, IntentionsSchema } from './intentions.js';
 import { journey } from './journey.js';
@@ -507,22 +513,19 @@ export const v1 = {
 							.execute(),
 						db
 							.selectFrom('intentions')
-							.select('day')
-							.where('userId', '=', userId)
-							.where('day', '<', day)
-							.orderBy('day', 'desc')
+							.leftJoin('outcomes', (join) =>
+								join
+									.onRef('outcomes.date', '=', 'intentions.day')
+									.onRef('outcomes.userId', '=', 'intentions.userId')
+							)
+							.select(['intentions.day', 'outcomes.reviewed'])
+							.where('intentions.userId', '=', userId)
+							.where('intentions.day', '<', day)
+							.orderBy('intentions.day', 'desc')
 							.limit(1)
 							.executeTakeFirst()
 					]);
-					const latestOutcome = latestPriorDay
-						? await db
-								.selectFrom('outcomes')
-								.select('reviewed')
-								.where('userId', '=', userId)
-								.where('date', '=', latestPriorDay.day)
-								.executeTakeFirst()
-						: undefined;
-					const hasOutstandingReview = Boolean(latestPriorDay && !latestOutcome?.reviewed);
+					const hasOutstandingReview = Boolean(latestPriorDay && !latestPriorDay.reviewed);
 					const outstandingReviewDate = hasOutstandingReview ? latestPriorDay!.day : null;
 					const remaining = active ? active.plannedSeconds - elapsedSeconds(active, now) : 0;
 					const timer =
@@ -1043,13 +1046,10 @@ export const v1 = {
 		)
 		.output(z.object({ intention: PublicIntentionSchema }))
 		.handler(async ({ context, input }) => {
-			await internal(context).intentions.appendText({ id: input.id, text: input.text });
-			const updated = await getDb()
-				.selectFrom('intentions')
-				.select(PUBLIC_INTENTION_COLUMNS)
-				.where('id', '=', input.id)
-				.where('userId', '=', context.user.id)
-				.executeTakeFirstOrThrow();
+			const updated = await internal(context).intentions.appendText({
+				id: input.id,
+				text: input.text
+			});
 			return { intention: toPublicIntention(updated) };
 		}),
 
@@ -1143,12 +1143,13 @@ export const v1 = {
 			return await getDb()
 				.transaction()
 				.execute(async (trx) => {
-					const [maxRow, userGoals] = await Promise.all([
+					const [existingDrafts, userGoals] = await Promise.all([
 						trx
 							.selectFrom('intention_drafts')
-							.select(sql<number>`COALESCE(MAX("orderNumber"), 0)`.as('maxOrder'))
+							.select(PUBLIC_DRAFT_COLUMNS)
 							.where('userId', '=', userId)
-							.executeTakeFirst(),
+							.orderBy('orderNumber', 'asc')
+							.execute(),
 						trx
 							.selectFrom('goals')
 							.select(PUBLIC_GOAL_COLUMNS)
@@ -1164,14 +1165,14 @@ export const v1 = {
 									label: 'draft'
 								})
 							: await resolveGoalIds(trx, userId, input.items, userGoals);
-					const maxOrder = maxRow?.maxOrder ?? 0;
-					if (maxOrder + rowsToInsert.length > 50) {
+					if (existingDrafts.length + rowsToInsert.length > 50) {
 						throw new ORPCError('BAD_REQUEST', {
 							message: 'Draft list supports at most 50 intentions.'
 						});
 					}
+					const maxOrder = existingDrafts.at(-1)?.orderNumber ?? 0;
 					const nowIso = new Date().toISOString();
-					await trx
+					const inserted = await trx
 						.insertInto('intention_drafts')
 						.values(
 							rowsToInsert.map((row, idx) => ({
@@ -1184,14 +1185,9 @@ export const v1 = {
 								updatedAt: nowIso
 							}))
 						)
+						.returning(PUBLIC_DRAFT_COLUMNS)
 						.execute();
-					const allRows = await trx
-						.selectFrom('intention_drafts')
-						.select(PUBLIC_DRAFT_COLUMNS)
-						.where('userId', '=', userId)
-						.orderBy('orderNumber', 'asc')
-						.execute();
-					const normalizedDrafts = allRows.map(withId);
+					const normalizedDrafts = [...existingDrafts, ...inserted].map(withId);
 					return draftsOut(normalizedDrafts, activeGoals);
 				});
 		}),
@@ -1209,28 +1205,27 @@ export const v1 = {
 		.output(DraftsOutputSchema)
 		.handler(async ({ context, input }) => {
 			const userId = context.user.id;
-			const userGoals = await getDb()
-				.selectFrom('goals')
-				.select(PUBLIC_GOAL_COLUMNS)
-				.where('userId', '=', userId)
-				.orderBy('orderNumber', 'asc')
-				.execute();
-			const activeGoals = userGoals.filter((g) => g.active === 1);
-			const rowsToInsert =
-				'text' in input
-					? parseShorthandItems(input.text, activeGoals, { allowEmpty: true, label: 'draft' })
-					: input.items.length === 0
-						? []
-						: await resolveGoalIds(getDb(), userId, input.items, userGoals);
-			const normalizedDrafts = await internal(context).drafts.replaceAll({
-				items: rowsToInsert.map((row, idx) => ({
-					goalId: row.goalId,
-					orderNumber: idx + 1,
-					text: row.text,
-					subIntentionQualifier: row.subIntentionQualifier
-				}))
-			});
-			return draftsOut(normalizedDrafts, activeGoals);
+			return await getDb()
+				.transaction()
+				.execute(async (trx) => {
+					const userGoals = await trx
+						.selectFrom('goals')
+						.select(PUBLIC_GOAL_COLUMNS)
+						.where('userId', '=', userId)
+						.orderBy('orderNumber', 'asc')
+						.execute();
+					const activeGoals = userGoals.filter((g) => g.active === 1);
+					const rowsToInsert =
+						'text' in input
+							? parseShorthandItems(input.text, activeGoals, { allowEmpty: true, label: 'draft' })
+							: input.items.length === 0
+								? []
+								: await resolveGoalIds(trx, userId, input.items, userGoals);
+					const normalizedDrafts = await replaceUserDrafts(trx, userId, rowsToInsert, {
+						skipOwnershipCheck: true
+					});
+					return draftsOut(normalizedDrafts, activeGoals);
+				});
 		}),
 
 	clearDrafts: scoped('intentions:write', 'Drafts')
@@ -1286,34 +1281,18 @@ export const v1 = {
 		)
 		.output(FocusStateOutputSchema)
 		.handler(async ({ context, input }) => {
-			const client = internal(context);
-			let state;
-			if (input.action === 'start') {
-				const preferences = await loadTimerPreferences(getDb(), context.user.id);
-				const defaultMinutes =
-					input.kind === 'break'
-						? preferences.shortBreakMinutes
-						: input.kind === 'hourglass'
-							? preferences.hourglassMinutes
-							: preferences.workMinutes;
-				state = await client.focus.start({
-					id: randomUUID(),
-					kind: input.kind,
-					intentionId: input.intentionId,
-					minutes: input.minutes ?? defaultMinutes ?? FOCUS_DEFAULTS.workMinutes,
-					preferences
-				});
-			} else {
-				const current = await client.focus.activity();
-				if (!current.active) {
-					throw new ORPCError('CONFLICT', { message: 'No active focus timer.' });
-				}
-				const target = { id: current.active.id, revision: current.active.revision };
-				state =
-					input.action === 'adjust'
-						? await client.focus.adjust({ ...target, deltaMinutes: input.deltaMinutes })
-						: await client.focus.control({ ...target, action: input.action });
-			}
+			const state = await getDb()
+				.transaction()
+				.execute((db) =>
+					input.action === 'start'
+						? startFocusInTx(db, context.user.id, {
+								id: randomUUID(),
+								kind: input.kind,
+								intentionId: input.intentionId,
+								minutes: input.minutes
+							})
+						: controlActiveFocusInTx(db, context.user.id, input)
+				);
 			return formatFocusState(state);
 		}),
 

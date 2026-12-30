@@ -52,6 +52,19 @@ interface ActiveTimerProps {
   };
   baseUrl: string;
   onAction: ActionRunner;
+  onExpire?: () => void;
+}
+
+function computeRemaining(
+  status: string,
+  remainingSeconds: number,
+  endsAt: string | null | undefined,
+  fallbackTarget: number,
+): number {
+  if (status !== "running") return remainingSeconds;
+  const parsedEnd = endsAt ? Date.parse(endsAt) : NaN;
+  const target = Number.isFinite(parsedEnd) ? parsedEnd : fallbackTarget;
+  return Math.max(0, (target - Date.now()) / 1000);
 }
 
 export function ActiveTimerSection({
@@ -59,25 +72,35 @@ export function ActiveTimerSection({
   timer,
   baseUrl,
   onAction,
+  onExpire,
 }: ActiveTimerProps) {
   const { kind, status, intentionText, remainingSeconds, endsAt } = timer;
   const isPaused = status === "paused";
-  const [liveRemaining, setLiveRemaining] = useState(remainingSeconds);
+  const [liveRemaining, setLiveRemaining] = useState(() =>
+    computeRemaining(status, remainingSeconds, endsAt, Date.now() + remainingSeconds * 1000),
+  );
 
   useEffect(() => {
-    setLiveRemaining(remainingSeconds);
+    const fallbackTarget = Date.now() + remainingSeconds * 1000;
+    const initial = computeRemaining(status, remainingSeconds, endsAt, fallbackTarget);
+    setLiveRemaining(initial);
     if (status !== "running") return;
-    const syncedAt = Date.now();
-    const parsedEnd = endsAt ? Date.parse(endsAt) : NaN;
-    const target = Number.isFinite(parsedEnd)
-      ? parsedEnd
-      : syncedAt + remainingSeconds * 1000;
-    const id = setInterval(
-      () => setLiveRemaining(Math.max(0, (target - Date.now()) / 1000)),
-      1000,
-    );
+    if (initial <= 0) {
+      onExpire?.();
+      return;
+    }
+    let expired = false;
+    const id = setInterval(() => {
+      const next = computeRemaining(status, remainingSeconds, endsAt, fallbackTarget);
+      setLiveRemaining(next);
+      if (next <= 0 && !expired) {
+        expired = true;
+        clearInterval(id);
+        onExpire?.();
+      }
+    }, 1000);
     return () => clearInterval(id);
-  }, [status, remainingSeconds, endsAt]);
+  }, [status, remainingSeconds, endsAt, onExpire]);
 
   return (
     <List.Section title={sectionTitle}>

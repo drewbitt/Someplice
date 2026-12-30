@@ -33,8 +33,13 @@
 	overflow: hidden;
 }
 
+@layer components {
+	.goal__editor__textarea {
+		border: 2px solid color-mix(in oklab, var(--color-base-content) 30%, transparent);
+	}
+}
+
 .goal__editor__textarea {
-	border: 2px solid #bdc3c7;
 	z-index: 2;
 	background: transparent;
 	color: transparent;

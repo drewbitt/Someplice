@@ -224,3 +224,66 @@ test('HTTP /api/v1/today enforces Bearer auth and returns today data with active
 	expect(body.timer.remainingSeconds).toBeGreaterThan(0);
 	expect(body.timer.endsAt).toMatch(/^\d{4}-\d{2}-\d{2}T/);
 });
+
+test('HTTP /api/v1 drafts, settings, OpenAPI, docs redirect, llms.txt, and SKILL.md work end to end', async ({
+	request
+}) => {
+	const apiToken = 'spl_e2e-full-token';
+	const tokenHash = createHash('sha256').update(apiToken).digest('hex');
+	const db = openTestDb();
+	try {
+		db.prepare(
+			"INSERT INTO goals(id,userId,active,orderNumber,title,color) VALUES(1,'default',1,1,'Ship','navy')"
+		).run();
+		db.prepare(
+			"INSERT INTO api_tokens(id,userId,name,tokenPrefix,tokenHash,scopes,lastUsedAt,expiresAt,createdAt) VALUES('e2e-full','default','full',?,?,'intentions:read intentions:write settings:read settings:write',NULL,NULL,?)"
+		).run(apiToken.slice(0, 12), tokenHash, Date.now());
+	} finally {
+		db.close();
+	}
+	const auth = { Authorization: `Bearer ${apiToken}` };
+
+	const docsRedirect = await request.get('/api/docs', { maxRedirects: 0 });
+	expect(docsRedirect.status()).toBe(302);
+	expect(docsRedirect.headers()['location']).toBe('/api/v1/docs');
+
+	for (const path of ['/api/v1/openapi.json', '/llms.txt', '/SKILL.md']) {
+		const res = await request.get(path);
+		expect(res.status(), path).toBe(200);
+	}
+
+	const getSettings = await request.get('/api/v1/settings', { headers: auth });
+	expect(getSettings.status()).toBe(200);
+
+	const patchSettings = await request.patch('/api/v1/settings', {
+		headers: auth,
+		data: { timeZone: 'UTC', dayStartHour: 4 }
+	});
+	expect(patchSettings.status()).toBe(200);
+	expect(await patchSettings.json()).toMatchObject({ timeZone: 'UTC', dayStartHour: 4 });
+
+	const putDrafts = await request.put('/api/v1/drafts', {
+		headers: auth,
+		data: { text: '1) Write changelog' }
+	});
+	expect(putDrafts.status()).toBe(200);
+	expect(await putDrafts.json()).toMatchObject({ text: '1) Write changelog' });
+
+	const postDrafts = await request.post('/api/v1/drafts', {
+		headers: auth,
+		data: { text: '1a) Tag release' }
+	});
+	expect(postDrafts.status()).toBe(201);
+	expect(await postDrafts.json()).toMatchObject({ text: '1) Write changelog\n1a) Tag release' });
+
+	const getDrafts = await request.get('/api/v1/drafts', { headers: auth });
+	expect(getDrafts.status()).toBe(200);
+	expect((await getDrafts.json()).drafts).toHaveLength(2);
+
+	const delDrafts = await request.delete('/api/v1/drafts', { headers: auth });
+	expect(delDrafts.status()).toBe(204);
+	expect(await (await request.get('/api/v1/drafts', { headers: auth })).json()).toEqual({
+		drafts: [],
+		text: ''
+	});
+});

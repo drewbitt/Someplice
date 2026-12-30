@@ -10,8 +10,9 @@ import {
   useNavigation,
 } from "@raycast/api";
 import { usePromise } from "@raycast/utils";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import {
+  type DraftItem,
   type Intention,
   appendIntention,
   clearDrafts,
@@ -26,6 +27,8 @@ import {
 } from "./api";
 import { ActiveTimerSection } from "./components/ActiveTimerSection";
 import { failToast, goalPrefix, makeActionRunner } from "./utils";
+
+const DRAFT_LINE_RE = /^([1-9])([a-z]{0,3})?\)\s*(\S.*)$/;
 
 const TIMER_STARTS = [
   {
@@ -53,10 +56,13 @@ type TextFormProps = {
 function IntentionTextForm({ intention, mode, onDone }: TextFormProps) {
   const { pop } = useNavigation();
   const isAppend = mode === "append";
+  const submittingRef = useRef(false);
 
   async function handleSubmit({ text }: { text?: string }) {
+    if (submittingRef.current) return;
     const trimmed = (text ?? "").trim();
     if (!trimmed) return;
+    submittingRef.current = true;
     try {
       await (isAppend
         ? appendIntention(intention.id, trimmed)
@@ -72,6 +78,8 @@ function IntentionTextForm({ intention, mode, onDone }: TextFormProps) {
         error,
         isAppend ? "Failed to append" : "Failed to update intention",
       );
+    } finally {
+      submittingRef.current = false;
     }
   }
 
@@ -100,21 +108,75 @@ function IntentionTextForm({ intention, mode, onDone }: TextFormProps) {
 
 function EditDraftsForm({
   initialText,
+  goals,
+  drafts,
   onDone,
 }: {
   initialText: string;
+  goals: Array<{ id: number; orderNumber: number; title: string }>;
+  drafts: DraftItem[];
   onDone: () => void;
 }) {
   const { pop } = useNavigation();
+  const submittingRef = useRef(false);
+  const activeGoalIds = new Set(goals.map((g) => g.id));
+  const goalByOrder = new Map(goals.map((g) => [g.orderNumber, g.id]));
+  const archivedDrafts = drafts.filter((d) => !activeGoalIds.has(d.goalId));
 
-  async function handleSubmit({ drafts }: { drafts?: string }) {
+  async function handleSubmit({ drafts: rawDrafts }: { drafts?: string }) {
+    if (submittingRef.current) return;
+    const lines = (rawDrafts ?? "")
+      .split(/\r?\n/)
+      .map((l) => l.trim())
+      .filter(Boolean);
+    const activeItems: Array<{
+      goalId: number;
+      text: string;
+      subIntentionQualifier: string | null;
+    }> = [];
+    for (const line of lines) {
+      const match = DRAFT_LINE_RE.exec(line);
+      if (!match) {
+        await showToast(
+          Toast.Style.Failure,
+          "Invalid draft line",
+          `Use shorthand like "1) Task": ${line}`,
+        );
+        return;
+      }
+      const goalId = goalByOrder.get(Number(match[1]));
+      if (goalId === undefined) {
+        await showToast(
+          Toast.Style.Failure,
+          `No active goal ${match[1]}`,
+          line,
+        );
+        return;
+      }
+      activeItems.push({
+        goalId,
+        text: match[3].trim(),
+        subIntentionQualifier: match[2] || null,
+      });
+    }
+    const items = [
+      ...archivedDrafts.map((d) => ({
+        goalId: d.goalId,
+        text: d.text,
+        subIntentionQualifier: d.subIntentionQualifier,
+      })),
+      ...activeItems,
+    ];
+    submittingRef.current = true;
     try {
-      await replaceDrafts(drafts ?? "");
+      await replaceDrafts({ items });
       await showToast(Toast.Style.Success, "Tomorrow drafts saved");
       onDone();
       pop();
     } catch (error) {
       await failToast(error, "Failed to save drafts");
+    } finally {
+      submittingRef.current = false;
     }
   }
 
@@ -130,6 +192,11 @@ function EditDraftsForm({
       }
     >
       <Form.Description text="Prefills tomorrow's Today box when it starts empty — never auto-commits." />
+      {archivedDrafts.length > 0 && (
+        <Form.Description
+          text={`${archivedDrafts.length} draft item${archivedDrafts.length === 1 ? "" : "s"} for archived goals will be preserved.`}
+        />
+      )}
       <Form.TextArea
         id="drafts"
         title="Drafts"
@@ -238,6 +305,7 @@ export default function TodayCommand() {
           timer={today.timer}
           baseUrl={baseUrl}
           onAction={runAction}
+          onExpire={revalidate}
         />
       )}
 
@@ -366,6 +434,8 @@ export default function TodayCommand() {
                       target={
                         <EditDraftsForm
                           initialText={drafts?.text ?? ""}
+                          goals={goals}
+                          drafts={drafts?.drafts ?? []}
                           onDone={revalidate}
                         />
                       }
@@ -416,6 +486,8 @@ export default function TodayCommand() {
                       target={
                         <EditDraftsForm
                           initialText={drafts.text}
+                          goals={goals}
+                          drafts={drafts.drafts}
                           onDone={revalidate}
                         />
                       }

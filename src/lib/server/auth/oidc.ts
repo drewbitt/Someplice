@@ -1,4 +1,4 @@
-import { randomBytes } from 'node:crypto';
+import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
 import * as client from 'openid-client';
 import { z } from 'zod';
 import type { Kysely } from 'kysely';
@@ -17,16 +17,63 @@ import {
 	isSignupExplicitlyDisabled
 } from './config.js';
 
-export const OIDC_STATE_COOKIE = 'someplice_oidc_state';
+export const OIDC_STATE_TTL_MS = 10 * 60 * 1000;
+const EPHEMERAL_STATE_KEY = randomBytes(32);
+
+export function oidcStateCookieName(isSecure: boolean): string {
+	return isSecure ? '__Host-someplice_oidc_state' : 'someplice_oidc_state';
+}
 
 export const OidcLoginStateSchema = z.object({
 	codeVerifier: z.string().min(1),
 	state: z.string().min(1),
 	nonce: z.string().min(1),
-	next: z.string()
+	next: z.string(),
+	expiresAt: z.number().int()
 });
 
 export type OidcLoginState = z.output<typeof OidcLoginStateSchema>;
+
+function oidcStateMacKey(): Buffer {
+	const secret = process.env.SOMEPLICE_OIDC_CLIENT_SECRET?.trim();
+	return secret
+		? createHmac('sha256', secret).update('someplice-oidc-state-v1').digest()
+		: EPHEMERAL_STATE_KEY;
+}
+
+function signStatePayload(payload: string): string {
+	return createHmac('sha256', oidcStateMacKey()).update(payload).digest('base64url');
+}
+
+export function encodeOidcStateCookie(state: OidcLoginState): string {
+	const payload = Buffer.from(JSON.stringify(state), 'utf8').toString('base64url');
+	return `${payload}.${signStatePayload(payload)}`;
+}
+
+export function decodeOidcStateCookie(
+	raw: string | undefined,
+	now = Date.now()
+): OidcLoginState | null {
+	if (!raw) return null;
+	const dot = raw.indexOf('.');
+	if (dot <= 0 || dot !== raw.lastIndexOf('.')) return null;
+	const payload = raw.slice(0, dot);
+	const sig = raw.slice(dot + 1);
+	const expectedSig = signStatePayload(payload);
+	const sigBuf = Buffer.from(sig, 'utf8');
+	const expectedBuf = Buffer.from(expectedSig, 'utf8');
+	if (sigBuf.length !== expectedBuf.length || !timingSafeEqual(sigBuf, expectedBuf)) {
+		return null;
+	}
+	try {
+		const parsed = OidcLoginStateSchema.parse(
+			JSON.parse(Buffer.from(payload, 'base64url').toString('utf8'))
+		);
+		return now <= parsed.expiresAt ? parsed : null;
+	} catch {
+		return null;
+	}
+}
 
 type OidcAuthErrorCode = 'not_configured' | 'signup_disabled' | 'group_denied' | 'invalid_claims';
 
@@ -146,7 +193,7 @@ export async function buildOidcLoginRedirect(
 
 	return {
 		authorizationUrl,
-		oidcState: { codeVerifier, state, nonce, next }
+		oidcState: { codeVerifier, state, nonce, next, expiresAt: Date.now() + OIDC_STATE_TTL_MS }
 	};
 }
 
@@ -303,8 +350,12 @@ export async function completeOidcCallback(
 
 		const anyUser = await trx.selectFrom('users').select('id').limit(1).executeTakeFirst();
 		const isFirstUser = !anyUser;
+		const isAdminByGroup = adminGroup !== undefined && groups.includes(adminGroup);
+		const canBootstrapFirstUser = isFirstUser && (adminGroup === undefined || isAdminByGroup);
 		const signupAllowed =
-			isFirstUser || isSignupAllowed() || (Boolean(allowedGroup) && !isSignupExplicitlyDisabled());
+			canBootstrapFirstUser ||
+			isSignupAllowed() ||
+			(Boolean(allowedGroup) && !isSignupExplicitlyDisabled());
 		if (!signupAllowed) {
 			throw new OidcAuthError(
 				'signup_disabled',
@@ -315,7 +366,13 @@ export async function completeOidcCallback(
 		const id = asUserId(randomBytes(16).toString('base64url'));
 		const username = await pickUniqueUsername(trx, preferredName);
 		const role: UserRole =
-			isFirstUser || (adminGroup !== undefined && groups.includes(adminGroup)) ? 'admin' : 'user';
+			adminGroup !== undefined
+				? isAdminByGroup
+					? 'admin'
+					: 'user'
+				: isFirstUser
+					? 'admin'
+					: 'user';
 		await trx
 			.insertInto('users')
 			.values({ id, username, displayName, role, createdAt: now })

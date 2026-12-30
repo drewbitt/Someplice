@@ -318,15 +318,15 @@
 			<fieldset class="flex flex-wrap gap-2">
 				<legend class="mb-1 text-xs font-semibold text-base-content/70">Scopes</legend>
 				{#each data.availableScopes as scope (scope)}
-					<label class="label cursor-pointer gap-1.5 px-2 py-1">
+					<label class="inline-flex cursor-pointer items-center gap-1.5 px-2 py-1">
 						<input
 							type="checkbox"
 							name="scopes"
 							value={scope}
 							bind:group={selectedScopes}
-							class="checkbox checkbox-xs"
+							class="checkbox rounded-xs checkbox-xs"
 						/>
-						<span class="label-text font-mono text-xs">{scope}</span>
+						<span class="font-mono text-xs">{scope}</span>
 					</label>
 				{/each}
 			</fieldset>
@@ -347,12 +347,12 @@
 							<div class="flex min-w-0 flex-col gap-0.5 break-words">
 								<div class="font-medium">
 									{token.name}
-									<code class="ml-1 text-xs text-base-content/60">{token.tokenPrefix}…</code>
+									<code class="ml-1 text-xs text-base-content/70">{token.tokenPrefix}…</code>
 								</div>
-								<div class="font-mono text-xs text-base-content/60">
+								<div class="font-mono text-xs text-base-content/70">
 									{token.scopes.join(', ')}
 								</div>
-								<div class="text-xs text-base-content/50">
+								<div class="text-xs text-base-content/70">
 									Created {formatTimestamp(token.createdAt)} · Last used{' '}{formatTimestamp(
 										token.lastUsedAt
 									)}{#if token.expiresAt !== null}
@@ -370,7 +370,7 @@
 					{/each}
 				</ul>
 			{:else}
-				<p class="text-xs text-base-content/60">
+				<p class="text-xs text-base-content/70">
 					No personal API tokens yet. Create one above to access <code>/api/v1/*</code>.
 				</p>
 			{/if}
@@ -388,7 +388,7 @@
 		</div>
 	</section>
 
-	<p class="pt-1 text-center font-mono text-xs text-base-content/40">
+	<p class="pt-1 text-center font-mono text-xs text-base-content/70">
 		Someplice v{data.appVersion}
 	</p>
 </div>

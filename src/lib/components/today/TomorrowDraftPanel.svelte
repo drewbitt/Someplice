@@ -26,7 +26,7 @@
 		onHide: () => void;
 	} = $props();
 
-	const errorId = 'tomorrow-draft-error';
+	const errorId = $props.id();
 	const savedDraftText = $derived(formatDraftsAsText(drafts, goals));
 	const archivedDraftCount = $derived.by(() => {
 		const activeGoalIds = new Set(

@@ -19,7 +19,7 @@ export function modalDialog(
 
 	return (dialog) => {
 		if (isOpen()) {
-			if (!dialog.open) {
+			if (dialog.isConnected && !dialog.open) {
 				if (options?.restoreFocus) {
 					returnFocus = document.activeElement as HTMLElement | null;
 				}

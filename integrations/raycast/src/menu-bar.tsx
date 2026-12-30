@@ -48,8 +48,20 @@ export default function MenuBarCommand() {
   const goalOrder = new Map(
     (data?.goals ?? []).map((g) => [g.id, g.orderNumber]),
   );
+  const timerRemaining = (() => {
+    if (!timer) return 0;
+    if (timer.status === "running" && timer.endsAt) {
+      const parsedEnd = Date.parse(timer.endsAt);
+      if (Number.isFinite(parsedEnd)) {
+        return Math.max(0, (parsedEnd - Date.now()) / 1000);
+      }
+    }
+    return Math.max(0, timer.remainingSeconds);
+  })();
   const timerMins = timer
-    ? Math.max(1, Math.ceil(timer.remainingSeconds / 60))
+    ? timerRemaining <= 0
+      ? 0
+      : Math.max(1, Math.ceil(timerRemaining / 60))
     : 0;
 
   let title = "Someplice";
@@ -62,7 +74,7 @@ export default function MenuBarCommand() {
   } else if (next) {
     const short =
       next.text.length > 22 ? `${next.text.slice(0, 21)}…` : next.text;
-    title = `${goalPrefix(goalOrder.get(next.goalId))}${short}`;
+    title = `${goalPrefix(goalOrder.get(next.goalId), next.subIntentionQualifier)}${short}`;
   }
 
   return (

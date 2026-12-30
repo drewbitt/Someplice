@@ -146,15 +146,13 @@ export async function resolveGoalIds(
 	items: ReadonlyArray<StructuredIntentionItem>,
 	preloadedGoals?: ReadonlyArray<{ id: number | null; active: number; orderNumber: number }>
 ): Promise<NormalizedIntentionItem[]> {
-	const needsAllGoals = items.some((item) => item.goalId !== undefined);
 	const userGoals =
-		preloadedGoals && !needsAllGoals
-			? preloadedGoals
-			: await trx
-					.selectFrom('goals')
-					.select(['id', 'active', 'orderNumber'])
-					.where('userId', '=', userId)
-					.execute();
+		preloadedGoals ??
+		(await trx
+			.selectFrom('goals')
+			.select(['id', 'active', 'orderNumber'])
+			.where('userId', '=', userId)
+			.execute());
 	const ownedGoalIds = new Set(userGoals.flatMap((g) => (g.id === null ? [] : [g.id])));
 	const activeByOrder = new Map(
 		userGoals.filter((g) => g.active === 1 && g.id !== null).map((g) => [g.orderNumber, g.id!])

@@ -1281,6 +1281,40 @@ it('supports scoped /settings and /drafts endpoints with validation and tenant i
 		expect(
 			((await (await call('/drafts', aliceReadOnly.token)).json()) as { drafts: unknown[] }).drafts
 		).toHaveLength(3);
+
+		// Goal-cascade deletion leaves a high orderNumber gap: cap must count rows, not MAX(orderNumber)
+		const doomedGoalRes = await call('/goals', aliceFull.token, {
+			method: 'POST',
+			body: JSON.stringify({ title: 'Doomed goal', color: '#dc2626' })
+		});
+		expect(doomedGoalRes.status).toBe(201);
+		const doomedGoal = ((await doomedGoalRes.json()) as { goal: { id: number } }).goal;
+		const fullWithGap = [
+			...Array.from({ length: 49 }, (_, i) => ({ goalId: doomedGoal.id, text: `Gap ${i + 1}` })),
+			{ goalId: g1.id, text: 'Survivor at 50' }
+		];
+		expect(
+			(
+				await call('/drafts', aliceFull.token, {
+					method: 'PUT',
+					body: JSON.stringify({ items: fullWithGap })
+				})
+			).status
+		).toBe(200);
+		expect(
+			(await call(`/goals/${doomedGoal.id}`, aliceFull.token, { method: 'DELETE' })).status
+		).toBe(204);
+		const afterGapAppend = await call('/drafts', aliceFull.token, {
+			method: 'POST',
+			body: JSON.stringify({ items: [{ goalId: g1.id, text: 'Added after cascade' }] })
+		});
+		expect(afterGapAppend.status).toBe(201);
+		expect(await afterGapAppend.json()).toMatchObject({
+			drafts: [
+				{ goalId: g1.id, orderNumber: 50, text: 'Survivor at 50' },
+				{ goalId: g1.id, orderNumber: 51, text: 'Added after cascade' }
+			]
+		});
 	} finally {
 		await db.destroy();
 	}
