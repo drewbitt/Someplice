@@ -325,3 +325,24 @@ test('Focus retries a failed rollover after the timer refreshes', async () => {
 	await expect.poll(() => invalidate.mock.calls).toEqual([['app:focus-plan'], ['app:focus-plan']]);
 	await expect.element(alert).not.toBeInTheDocument();
 });
+
+test('running timer displays wall-clock finish time outside role=timer', async () => {
+	api.state.mockResolvedValue(snapshot(session()));
+	const screen = await render(FocusTimer, { today: true });
+	await expect.element(screen.getByRole('timer')).toHaveTextContent('25:00');
+	await expect.element(screen.getByText(/^til \d{1,2}:\d{2}/)).toBeInTheDocument();
+});
+
+test('FocusView quick-pick buttons select the top or a random intention', async () => {
+	const screen = await render(FocusTimer, { today: true, focusView: true });
+	await expect.element(screen.getByRole('button', { name: 'Next up', exact: true })).toBeVisible();
+	await expect
+		.element(screen.getByRole('button', { name: 'Pick random', exact: true }))
+		.toBeVisible();
+	await screen.getByRole('button', { name: 'Next up', exact: true }).click();
+	await expect.element(screen.getByRole('heading', { name: 'Read a chapter' })).toBeVisible();
+	await screen.getByRole('button', { name: 'Choose another', exact: true }).click();
+	vi.spyOn(Math, 'random').mockReturnValue(0.99);
+	await screen.getByRole('button', { name: 'Pick random', exact: true }).click();
+	await expect.element(screen.getByRole('heading', { name: 'Draft proposal' })).toBeVisible();
+});

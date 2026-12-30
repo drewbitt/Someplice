@@ -990,3 +990,101 @@ test('Settings dayStartHour persists across reload', async ({ page }) => {
 	await page.reload();
 	await expect(page.locator('#day-start-select')).toHaveValue('5');
 });
+
+test('Waves 1-3 layout fits all viewports, supports shortcuts modal, hide done, Goals grid, and Journey matrix', async ({
+	page
+}) => {
+	const today = dateKeyInZone('UTC');
+	const yesterday = previousDateKey(today);
+	const db = openTestDb();
+	try {
+		db.prepare(
+			"INSERT INTO user_settings(userId,key,value) VALUES('default','timezone','UTC') ON CONFLICT(userId,key) DO UPDATE SET value='UTC'"
+		).run();
+		db.prepare(
+			"INSERT INTO goals(id,userId,active,orderNumber,title,color) VALUES(1,'default',1,1,'Ship v0.8','navy'),(2,'default',1,2,'Health','green')"
+		).run();
+		db.prepare(
+			"INSERT INTO goal_logs(goalId,type,date,orderNumber) VALUES(1,'start',?,1),(2,'start',?,2)"
+		).run(`${yesterday}T00:00:00.000Z`, `${yesterday}T00:00:00.000Z`);
+		db.prepare(
+			"INSERT INTO priorities(goalId,text,createdAt) VALUES(1,'Finalize UX overhaul',?)"
+		).run(`${yesterday}T00:00:00.000Z`);
+		db.prepare(
+			"INSERT INTO intentions(id,userId,goalId,orderNumber,status,text,day,date) VALUES(1,'default',1,1,'done','Review screenshots',?,?),(2,'default',2,2,'pending','Evening walk',?,?),(3,'default',1,1,'done','Draft plan',?,?)"
+		).run(
+			today,
+			`${today}T12:00:00.000Z`,
+			today,
+			`${today}T12:00:00.000Z`,
+			yesterday,
+			`${yesterday}T12:00:00.000Z`
+		);
+		db.prepare("INSERT INTO outcomes(id,userId,date,reviewed) VALUES(1,'default',?,1)").run(
+			yesterday
+		);
+		db.prepare(
+			"INSERT INTO outcome_verdicts(outcomeId,goalId,verdict,note) VALUES(1,1,'enough','Good progress')"
+		).run();
+	} finally {
+		db.close();
+	}
+
+	for (const viewport of [
+		{ width: 320, height: 720 },
+		{ width: 390, height: 844 },
+		{ width: 1024, height: 768 },
+		{ width: 1280, height: 800 },
+		{ width: 1440, height: 900 }
+	]) {
+		await page.setViewportSize(viewport);
+		for (const route of ['/today', '/today?view=focus', '/goals', '/journey', '/settings']) {
+			await page.goto(route);
+			const overflow = await page.evaluate(
+				() => document.documentElement.scrollWidth - window.innerWidth
+			);
+			expect(
+				overflow,
+				`${route} at ${viewport.width}x${viewport.height} should not overflow horizontally`
+			).toBeLessThanOrEqual(0);
+		}
+	}
+
+	await page.setViewportSize({ width: 1440, height: 900 });
+	await page.goto('/today');
+	await page.waitForLoadState('networkidle');
+	await expect(page.getByRole('button', { name: '1) Review screenshots' })).toBeVisible();
+	await page.keyboard.press('v');
+	await expect(page.getByRole('button', { name: '1) Review screenshots' })).toHaveCount(0);
+	await page.keyboard.press('v');
+	await expect(page.getByRole('button', { name: '1) Review screenshots' })).toBeVisible();
+
+	await page.keyboard.press('Shift+Slash');
+	const shortcuts = page.getByRole('dialog').filter({ hasText: 'Keyboard shortcuts' });
+	await expect(shortcuts).toBeVisible();
+	await page.keyboard.press('Escape');
+	await expect(shortcuts).toHaveCount(0);
+
+	await page.keyboard.press('g');
+	await page.keyboard.press('f');
+	await expect(page).toHaveURL('/today?view=focus');
+	expect(await page.evaluate(() => localStorage.getItem('someplice:zenMode'))).toBeNull();
+
+	await page.goto('/goals');
+	await expect(page.locator('#goals-list-container')).toHaveCSS('grid-template-columns', /\S+ \S+/);
+	await page.getByRole('button', { name: 'Enable renumber goals' }).click();
+	await expect(page.locator('#goals-list-container')).not.toHaveCSS(
+		'grid-template-columns',
+		/\S+ \S+/
+	);
+
+	await page.goto('/journey');
+	await expect(
+		page.getByRole('region', { name: 'Overview of daily progress by goal' })
+	).toBeVisible();
+	await page
+		.getByRole('group', { name: 'Filter Journey by goal' })
+		.getByRole('button', { name: /Ship v0\.8/ })
+		.click();
+	await expect(page.getByText('Showing 2 days matching selected goals')).toBeVisible();
+});

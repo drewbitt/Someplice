@@ -472,6 +472,10 @@ export function createFocusTimer(
 		get latestToday() {
 			return latestToday;
 		},
+		selectedIntentionId(focusView: boolean): number | null {
+			if (focusView) return selections.focus;
+			return selections.plan === undefined ? (details?.intentions[0]?.id ?? null) : selections.plan;
+		},
 		refresh,
 		mutate,
 		savePreferences,

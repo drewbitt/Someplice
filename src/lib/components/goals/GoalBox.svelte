@@ -90,16 +90,19 @@
 	};
 </script>
 
-<div role="listitem" class="min-w-0">
+<div
+	role="listitem"
+	class="flex h-full min-w-0 flex-col overflow-hidden rounded-xl border border-base-300/60"
+>
 	<div
 		style:--goal-color={goal.color}
-		class="mx-2 grid min-h-24 grid-cols-[minmax(0,3rem)_minmax(0,1fr)] gap-4 leading-none sm:mx-5 {editing
-			? 'rounded-t-lg border-s-4 border-[var(--goal-color)] bg-base-200 py-2'
-			: 'bg-[var(--goal-color)]'}"
+		class="grid min-h-24 flex-1 grid-cols-[minmax(0,3rem)_minmax(0,1fr)] gap-3 leading-none {editing
+			? 'border-s-4 border-[var(--goal-color)] bg-base-200 py-2'
+			: 'bg-[var(--goal-color)] p-1'}"
 	>
 		<span
 			class={[
-				['pl-2 font-mono ', editing ? 'text-4xl font-semibold' : 'text-7xl'].join(''),
+				['pl-2 font-mono ', editing ? 'text-4xl font-semibold' : 'text-6xl'].join(''),
 				{ 'goal-contrast': !editing }
 			]}
 		>
@@ -156,7 +159,7 @@
 	</div>
 	{#if !isInactiveGoal}
 		<button
-			class="mx-2 block w-[calc(100%-1rem)] truncate rounded-md goal-surface px-3 py-1.5 text-left font-semibold goal-tint-text hover:underline sm:mx-5 sm:w-[calc(100%-2.5rem)]"
+			class="block w-full truncate goal-surface px-3 py-1.5 text-left text-sm font-semibold goal-tint-text hover:underline"
 			style="--goal-color: {goal.color}"
 			onclick={openPriorityModal}
 		>

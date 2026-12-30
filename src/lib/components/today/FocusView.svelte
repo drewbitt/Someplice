@@ -7,7 +7,15 @@
 	import FocusIntentionForm, { type FocusPlan } from './FocusIntentionForm.svelte';
 	import type { Intention } from '#lib/orpc/types.js';
 	import { orpc } from '#lib/orpc/client.js';
-	import { detectDurationMinutes, formatClock } from '#lib/focus.js';
+	import { IsMounted } from 'runed';
+	import {
+		detectDurationMinutes,
+		formatClock,
+		formatPomodoros,
+		formatSessionEndTime
+	} from '#lib/focus.js';
+	import { appTimeZone } from '#lib/stores/timezone.svelte.js';
+	import { hasOpenModal, isComposingEvent } from '#lib/utils/keyboard.js';
 	import {
 		timerLabels as kindLabel,
 		type FocusTimerState,
@@ -19,8 +27,10 @@
 	import Coffee from 'virtual:icons/lucide/coffee';
 	import Hourglass from 'virtual:icons/lucide/hourglass';
 	import Play from 'virtual:icons/lucide/play';
+	import Shuffle from 'virtual:icons/lucide/shuffle';
 
 	let { plan, timer }: { plan: FocusPlan; timer: FocusTimerState } = $props();
+	const mounted = new IsMounted();
 	let {
 		active,
 		details: timerState,
@@ -48,6 +58,9 @@
 	);
 	let activeIntention = $derived(
 		timerState?.intentions.find(({ id }) => id === active?.intentionId)
+	);
+	let endTimeLabel = $derived(
+		mounted.current ? formatSessionEndTime(active, appTimeZone.current) : ''
 	);
 
 	const headingId = $props.id();
@@ -158,6 +171,46 @@
 		}
 	}
 
+	async function deferToEnd(id: number) {
+		if (pending || !timerState || plan.today !== timerState.day) return;
+		const ordered = plan.intentions.filter(
+			(item): item is Intention & { id: number } => item.id !== null
+		);
+		const target = ordered.find((item) => item.id === id);
+		if (!target) return;
+		const nextOrder = [...ordered.filter((item) => item.id !== id), target];
+		try {
+			await timer.mutate(async () => {
+				await orpc().intentions.reorder(
+					nextOrder.map((item, index) => ({ id: item.id, orderNumber: index + 1 }))
+				);
+				if (timerState) {
+					const moved = timerState.intentions.find((item) => item.id === id);
+					if (moved) {
+						timer.details = {
+							...timerState,
+							intentions: [...timerState.intentions.filter((item) => item.id !== id), moved]
+						};
+					}
+				}
+				if (focusSelection === id) timer.selections.focus = null;
+				timer.announcement = 'Intention moved to the end of today.';
+				await tick();
+				if (document.activeElement === document.body) focusHeading?.focus();
+			});
+			void refreshToday();
+		} catch (cause) {
+			timer.error = cause instanceof Error ? cause.message : 'Could not reorder intentions.';
+		}
+	}
+
+	function pickRandomIntention() {
+		const list = timerState?.intentions ?? [];
+		if (list.length === 0) return;
+		const choice = list[Math.floor(Math.random() * list.length)];
+		if (choice) void chooseFocus(choice.id);
+	}
+
 	async function refreshToday() {
 		try {
 			await invalidate('app:focus-plan');
@@ -193,22 +246,44 @@
 	}
 
 	const detailsLightDismiss: Attachment<HTMLDetailsElement> = (details) => {
+		let attached = false;
 		const onPointerDown = (event: PointerEvent) => {
 			if (details.open && !details.contains(event.target as Node)) {
 				details.open = false;
 			}
 		};
 		const onKeyDown = (event: KeyboardEvent) => {
-			if (details.open && event.key === 'Escape') {
-				details.open = false;
-				details.querySelector('summary')?.focus();
+			if (
+				!details.open ||
+				event.key !== 'Escape' ||
+				event.defaultPrevented ||
+				isComposingEvent(event) ||
+				hasOpenModal(event.target)
+			) {
+				return;
+			}
+			details.open = false;
+			details.querySelector('summary')?.focus();
+		};
+		const sync = () => {
+			if (details.open && !attached) {
+				attached = true;
+				document.addEventListener('pointerdown', onPointerDown);
+				document.addEventListener('keydown', onKeyDown);
+			} else if (!details.open && attached) {
+				attached = false;
+				document.removeEventListener('pointerdown', onPointerDown);
+				document.removeEventListener('keydown', onKeyDown);
 			}
 		};
-		document.addEventListener('pointerdown', onPointerDown);
-		document.addEventListener('keydown', onKeyDown);
+		details.addEventListener('toggle', sync);
+		sync();
 		return () => {
-			document.removeEventListener('pointerdown', onPointerDown);
-			document.removeEventListener('keydown', onKeyDown);
+			details.removeEventListener('toggle', sync);
+			if (attached) {
+				document.removeEventListener('pointerdown', onPointerDown);
+				document.removeEventListener('keydown', onKeyDown);
+			}
 		};
 	};
 </script>
@@ -257,6 +332,9 @@
 				active.kind === 'break' ? 'var(--color-secondary)' : 'var(--color-primary)'
 			}
 		></progress>
+		{#if active.status === 'running' && endTimeLabel}
+			<p class="mt-2 text-xs text-base-content/65 tabular-nums">Ends at {endTimeLabel}</p>
+		{/if}
 		{#if active.kind !== 'break'}
 			<h3 class="mt-4 max-w-full text-lg font-semibold wrap-anywhere">
 				{active.intentionText ?? 'Unassigned session'}
@@ -320,6 +398,21 @@
 			</div>
 			<div class="mt-3 flex flex-wrap gap-2">
 				{@render intentionActions(chosenIntention.id)}
+				{#if
+					plan.today === timerState.day &&
+					chosenIntention.id !== null &&
+					timerState.intentions.length > 1 &&
+					timerState.intentions[timerState.intentions.length - 1]?.id !== chosenIntention.id
+				}
+					<button
+						type="button"
+						class="btn min-h-11 rounded-lg border-transparent btn-soft"
+						disabled={pending}
+						onclick={() => chosenIntention.id !== null && void deferToEnd(chosenIntention.id)}
+					>
+						Defer to end
+					</button>
+				{/if}
 				<button
 					type="button"
 					class="btn min-h-11 rounded-lg border-transparent btn-soft"
@@ -332,6 +425,28 @@
 		{:else}
 			<div class="space-y-3">
 				{#if timerState.intentions.length}
+					<div class="flex flex-wrap items-center gap-2">
+						<button
+							type="button"
+							class="btn min-h-10 rounded-lg border-transparent btn-soft btn-sm"
+							disabled={pending}
+							onclick={() => chooseFocus(timerState.intentions[0].id)}
+						>
+							<Play class="size-3.5" aria-hidden="true" />
+							Next up
+						</button>
+						{#if timerState.intentions.length > 1}
+							<button
+								type="button"
+								class="btn min-h-10 rounded-lg border-transparent btn-soft btn-sm"
+								disabled={pending}
+								onclick={pickRandomIntention}
+							>
+								<Shuffle class="size-3.5" aria-hidden="true" />
+								Pick random
+							</button>
+						{/if}
+					</div>
 					{@render workPicker(() => focusSelection, chooseFocus, "Choose from today's intentions")}
 				{/if}
 				{#if plan.today === timerState.day}
@@ -403,8 +518,7 @@
 {#snippet sessionSummary(timerState: TimerSnapshot)}
 	{#if timerState.totals.seconds > 0}
 		<p class="mt-5 border-t border-base-300 pt-4 text-sm text-base-content/75">
-			{timerState.totals.pomodoros}
-			{timerState.totals.pomodoros === 1 ? 'Pomodoro' : 'Pomodoros'}{' · '}{Math.floor(
+			{formatPomodoros(timerState.totals.pomodoros)}{' · '}{Math.floor(
 				timerState.totals.seconds / 60
 			)}{' min recorded today'}
 		</p>

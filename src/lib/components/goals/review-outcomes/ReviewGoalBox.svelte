@@ -1,5 +1,7 @@
 <script lang="ts">
+	import { tick } from 'svelte';
 	import type { Goal, Intention, Priority, VerdictValue } from '#lib/orpc/types.js';
+	import { isComposingEvent, isPlainKey } from '#lib/utils/keyboard.js';
 	import CalendarX from 'virtual:icons/lucide/calendar-x';
 	import Plus from 'virtual:icons/lucide/plus';
 	import Undo2 from 'virtual:icons/lucide/undo-2';
@@ -18,7 +20,8 @@
 		onCheckboxClicked,
 		onNotTodayToggled,
 		onVerdictChanged,
-		onNewPriority
+		onNewPriority,
+		onAdvanceNextGoal
 	}: {
 		goal: Goal;
 		intentions: Intention[];
@@ -37,9 +40,11 @@
 			note: string | null;
 		}) => void;
 		onNewPriority?: (detail: { goalId: number | null }) => void;
+		onAdvanceNextGoal?: () => void;
 	} = $props();
 
 	let newOutcomeTexts = $state<string[]>([]);
+	let noteInput = $state<HTMLInputElement>();
 
 	$effect(() => {
 		void saveRevision;
@@ -73,9 +78,34 @@
 		);
 	}
 
+	function handleVerdictKeydown(event: KeyboardEvent) {
+		if (event.repeat || isComposingEvent(event) || !isPlainKey(event)) return;
+		const key = event.key.toLowerCase();
+		const next: VerdictValue | null =
+			key === 'y' || key === 'e'
+				? 'enough'
+				: key === 'n'
+					? 'not_enough'
+					: key === 'd'
+						? 'day_off'
+						: null;
+		if (!next) return;
+		event.preventDefault();
+		emitVerdict(next, verdict?.note ?? null);
+		void tick().then(() => noteInput?.focus());
+	}
+
 	function handleVerdictNoteInput(event: Event) {
 		if (!verdict?.verdict) return;
 		emitVerdict(verdict.verdict, (event.currentTarget as HTMLInputElement).value);
+	}
+
+	function handleNoteKeydown(event: KeyboardEvent) {
+		if (isComposingEvent(event)) return;
+		if (event.key === 'Enter' && onAdvanceNextGoal) {
+			event.preventDefault();
+			onAdvanceNextGoal();
+		}
 	}
 
 	const barText = $derived(
@@ -91,24 +121,20 @@
 	const goalIntentions = $derived(intentions.filter((intention) => intention.goalId === goal.id));
 </script>
 
-<div
-	role="listitem"
-	aria-label="Review Goal Box"
-	class="flex w-full max-w-screen-2xl flex-col items-center"
->
-	<div class="goal-review-item-content flex w-4/5 min-w-min flex-col">
+<div role="listitem" aria-label="Review Goal Box" class="flex w-full max-w-full min-w-0 flex-col">
+	<div class="goal-review-item-content flex w-full min-w-0 flex-col">
 		{#if showTitle}
-			<div id="goal-review-item-info">
-				<span class="flex">
+			<div id="goal-review-item-info" class="min-w-0">
+				<span class="flex min-w-0">
 					<span
 						style="--goal-color: {goal.color}"
-						class="goal-surface px-1.5 font-mono text-2xl leading-none font-bold goal-tint-text"
+						class="shrink-0 goal-surface px-1.5 font-mono text-2xl leading-none font-bold goal-tint-text"
 					>
 						{goal.orderNumber}
 					</span>
 					<span
 						style="background-color: {goal.color}; --goal-color: {goal.color}"
-						class="px-1.5 text-[1.1rem] leading-6 font-semibold tracking-wider goal-contrast"
+						class="min-w-0 px-1.5 text-[1.1rem] leading-6 font-semibold tracking-wider wrap-anywhere goal-contrast"
 					>
 						{goal.title}
 					</span>
@@ -116,10 +142,13 @@
 			</div>
 		{/if}
 		<div
-			class="grid max-w-full gap-2.5 border-2 p-1.5 px-3 py-2.5"
+			class="grid max-w-full min-w-0 gap-2.5 border-2 p-1.5 px-3 py-2.5"
 			style="border-color: {goal.color}"
 		>
-			<div class="flex justify-end font-semibold goal-text" style="--goal-color: {goal.color}">
+			<div
+				class="flex min-w-0 justify-end font-semibold wrap-anywhere goal-text"
+				style="--goal-color: {goal.color}"
+			>
 				{#if priority}
 					<span>
 						{goal.orderNumber} : {priority.text}{#if priority.checkInDate}
@@ -133,7 +162,7 @@
 				{/if}
 			</div>
 			{#if goal.description}
-				<p class="pl-5 font-mono text-lg tracking-wide text-base-content/60">
+				<p class="pl-5 font-mono text-lg tracking-wide wrap-anywhere text-base-content/60">
 					{goal.description}
 				</p>
 			{/if}
@@ -212,13 +241,19 @@
 						{barText}
 					</span>
 				{:else}
-					<div class="flex flex-wrap items-center gap-x-1.5 gap-y-1">
+					<div
+						role="group"
+						aria-label="Is this enough?"
+						class="flex flex-wrap items-center gap-x-1.5 gap-y-1"
+					>
 						<span class="text-sm text-base-content/80">Is this enough?</span>
 						<button
 							type="button"
+							data-verdict-yes
 							class={['btn btn-xs', { 'btn-active': verdict?.verdict === 'enough' }]}
 							aria-pressed={verdict?.verdict === 'enough'}
 							onclick={() => handleVerdictButton('enough')}
+							onkeydown={handleVerdictKeydown}
 						>
 							yes
 						</button>
@@ -227,6 +262,7 @@
 							class={['btn btn-xs', { 'btn-active': verdict?.verdict === 'not_enough' }]}
 							aria-pressed={verdict?.verdict === 'not_enough'}
 							onclick={() => handleVerdictButton('not_enough')}
+							onkeydown={handleVerdictKeydown}
 						>
 							no
 						</button>
@@ -235,16 +271,20 @@
 							class={['btn btn-xs', { 'btn-active': verdict?.verdict === 'day_off' }]}
 							aria-pressed={verdict?.verdict === 'day_off'}
 							onclick={() => handleVerdictButton('day_off')}
+							onkeydown={handleVerdictKeydown}
 						>
 							day off
 						</button>
 						<input
+							bind:this={noteInput}
 							type="text"
 							class="input min-w-32 flex-1 input-xs"
+							aria-label="Note for {goal.title}"
 							placeholder="say more…"
 							value={verdict?.verdict ? (verdict.note ?? '') : ''}
 							disabled={!verdict?.verdict}
 							oninput={handleVerdictNoteInput}
+							onkeydown={handleNoteKeydown}
 						/>
 					</div>
 				{/if}

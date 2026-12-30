@@ -55,14 +55,15 @@
 </script>
 
 <div
+	id="journey-day-{date}"
 	role="listitem"
 	aria-label="Journey Day Box"
 	class={[
-		'grid min-w-0 gap-3 rounded-xl border border-base-300 bg-base-100 py-3',
+		'grid min-w-0 scroll-mt-20 gap-3 rounded-xl border border-base-300 bg-base-100 py-3',
 		{ 'journey-day-deferred': deferRender }
 	]}
 >
-	<h2 class="mx-4 text-lg font-semibold tabular-nums sm:mx-5">
+	<h2 tabindex="-1" class="mx-4 text-lg font-semibold tabular-nums focus:outline-none sm:mx-5">
 		{formatter.format(new Date(date)).replace(/\//g, '-')}
 	</h2>
 	{#if focusSessions.length > 0}
@@ -90,7 +91,11 @@
 		</p>
 	{/each}
 	{#if intentions.length || showOutcomes}
-		<div class="grid {intentions.length && showOutcomes ? 'md:grid-cols-2' : ''}">
+		<div
+			class="grid {intentions.length && showOutcomes
+				? 'md:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]'
+				: ''}"
+		>
 			{#if intentions.length}
 				<IntentionsListBox {goals} {intentions} />
 			{/if}

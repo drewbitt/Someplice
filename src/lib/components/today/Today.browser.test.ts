@@ -587,3 +587,138 @@ test('saving promoted empty-day intentions clears drafts, while adding more pres
 	await expect.poll(() => api.updateIntentions).toHaveBeenCalledOnce();
 	expect(api.clearDrafts).not.toHaveBeenCalled();
 });
+
+test('clicking a GoalBadge inserts its prefix into the intentions editor', async () => {
+	const screen = await render(TodayPage, { data: todayData({ today: '2026-10-20' }) });
+	const badge = screen
+		.getByRole('group', { name: 'Insert goal prefix' })
+		.getByRole('button', { name: /Read/ });
+	await badge.click();
+	const editor = screen.getByRole('textbox', { name: 'Daily intentions' });
+	await expect.element(editor).toHaveValue('1) ');
+	await expect.element(editor).toHaveFocus();
+	await editor.fill('1) First task');
+	await badge.click();
+	await expect.element(editor).toHaveValue('1) First task\n1) ');
+});
+
+test('Hide done toggle preserves completed rows in their exact slots during reorder', async () => {
+	const firstPending: Intention = { ...intention, id: 1, orderNumber: 1, text: 'First pending' };
+	const doneItem: Intention = {
+		...intention,
+		id: 2,
+		orderNumber: 2,
+		status: 'done',
+		text: 'Finished'
+	};
+	const secondPending: Intention = { ...intention, id: 3, orderNumber: 3, text: 'Second pending' };
+	api.reorder.mockResolvedValueOnce([secondPending, doneItem, firstPending]);
+	const screen = await render(ActionsDisplay, {
+		recentIntentions: [],
+		today: intention.date.slice(0, 10),
+		goals: [goal],
+		intentions: [firstPending, doneItem, secondPending]
+	});
+	await expect.element(screen.getByText('1 / 3 done')).toBeVisible();
+	await screen.getByRole('button', { name: 'Hide done', exact: true }).click();
+	await expect
+		.element(screen.getByRole('button', { name: '1) Finished', exact: true }))
+		.not.toBeInTheDocument();
+	await expect
+		.element(screen.getByRole('button', { name: 'Show done (1)', exact: true }))
+		.toBeVisible();
+
+	const firstRow = screen.getByRole('listitem', { name: '1) First pending', exact: true });
+	await userEvent.type(firstRow, '{Enter}{ArrowDown}');
+	await userEvent.keyboard('{Escape}');
+	await expect.poll(() => api.reorder.mock.calls.length).toBe(1);
+	expect(api.reorder).toHaveBeenCalledWith([
+		{ id: 3, orderNumber: 1 },
+		{ id: 2, orderNumber: 2 },
+		{ id: 1, orderNumber: 3 }
+	]);
+});
+
+test('Hide done shows All completed banner when every intention is done', async () => {
+	const doneItem: Intention = {
+		...intention,
+		id: 1,
+		orderNumber: 1,
+		status: 'done',
+		text: 'Only task'
+	};
+	const screen = await render(ActionsDisplay, {
+		recentIntentions: [],
+		today: intention.date.slice(0, 10),
+		goals: [goal],
+		intentions: [doneItem],
+		hideCompleted: true
+	});
+	await expect.element(screen.getByText('1 intention completed.')).toBeVisible();
+	await screen.getByRole('button', { name: 'Show completed', exact: true }).click();
+	await expect
+		.element(screen.getByRole('button', { name: '1) Only task', exact: true }))
+		.toBeVisible();
+});
+
+test('Today hotkeys v and f toggle hide completed and Zen mode', async () => {
+	localStorage.removeItem('someplice:zenMode');
+	const doneItem: Intention = {
+		...intention,
+		id: 1,
+		orderNumber: 1,
+		status: 'done',
+		text: 'Finished'
+	};
+	const pendingItem: Intention = { ...intention, id: 2, orderNumber: 2, text: 'Open task' };
+	const screen = await render(TodayPage, {
+		data: todayData({ today: '2026-10-20', intentions: [doneItem, pendingItem] })
+	});
+	await expect
+		.element(screen.getByRole('button', { name: '1) Finished', exact: true }))
+		.toBeVisible();
+	window.dispatchEvent(new KeyboardEvent('keydown', { key: 'v', bubbles: true }));
+	await expect
+		.element(screen.getByRole('button', { name: '1) Finished', exact: true }))
+		.not.toBeInTheDocument();
+	window.dispatchEvent(new KeyboardEvent('keydown', { key: 'v', bubbles: true }));
+	await expect
+		.element(screen.getByRole('button', { name: '1) Finished', exact: true }))
+		.toBeVisible();
+
+	await expect.element(screen.getByRole('complementary', { name: 'Today context' })).toBeVisible();
+	window.dispatchEvent(new KeyboardEvent('keydown', { key: 'f', bubbles: true }));
+	await expect
+		.element(screen.getByRole('complementary', { name: 'Today context' }))
+		.not.toBeInTheDocument();
+	await expect.poll(() => localStorage.getItem('someplice:zenMode')).toBe('1');
+	localStorage.removeItem('someplice:zenMode');
+});
+
+test('Outcomes review supports y/n/d verdict shortcuts and Enter to advance', async () => {
+	const secondGoal = { ...goal, id: 2, orderNumber: 2, title: 'Write' };
+	const screen = await render(Review, {
+		today: '2026-10-20',
+		intentionsOnLatestDate: [intention, { ...intention, id: 2, goalId: 2, text: 'Write essay' }],
+		initialGoals: [goal, secondGoal],
+		initialPriorities: [],
+		setHasOutstandingOutcome: vi.fn()
+	});
+	const groups = screen.getByRole('group', { name: 'Is this enough?' });
+	const firstYes = groups.nth(0).getByRole('button', { name: 'yes', exact: true });
+	firstYes.element().focus();
+	await userEvent.keyboard('y');
+	await expect.element(firstYes).toHaveAttribute('aria-pressed', 'true');
+	const firstNote = groups.nth(0).getByPlaceholder('say more…');
+	await expect.element(firstNote).toHaveFocus();
+	await userEvent.keyboard('{Enter}');
+	await expect
+		.element(groups.nth(1).getByRole('button', { name: 'yes', exact: true }))
+		.toHaveFocus();
+	await userEvent.keyboard('d');
+	await expect
+		.element(groups.nth(1).getByRole('button', { name: 'day off', exact: true }))
+		.toHaveAttribute('aria-pressed', 'true');
+	await userEvent.keyboard('{Enter}');
+	await expect.element(screen.getByRole('button', { name: 'Save', exact: true })).toHaveFocus();
+});

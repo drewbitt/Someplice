@@ -109,6 +109,18 @@
 
 	let showPriorityModal = $state(false);
 	let priorityModalGoal = $state<Goal | null>(null);
+	let reviewListEl = $state<HTMLDivElement>();
+	let saveButtonEl = $state<HTMLButtonElement>();
+
+	function advanceFromGoal(index: number) {
+		const nextBox = reviewListEl?.querySelectorAll(':scope > [role="listitem"]')[index + 1];
+		const nextButton = nextBox?.querySelector<HTMLButtonElement>('[data-verdict-yes]');
+		if (nextButton) {
+			nextButton.focus();
+		} else {
+			saveButtonEl?.focus();
+		}
+	}
 
 	guardReviewDraft(
 		() => newIntentionsToInsert.length > 0 || verdicts.size > 0 || statusOverrides.size > 0
@@ -290,14 +302,14 @@
 
 <fieldset
 	disabled={saving}
-	class="flex flex-col items-center rounded-xl border border-base-300/70 p-4 shadow-xl dark:shadow-sm dark:shadow-black"
+	class="mx-auto flex w-full max-w-3xl flex-col rounded-xl border border-base-300/70 p-4 shadow-xl sm:p-6 dark:shadow-sm dark:shadow-black"
 	id="review-goals-form"
 >
-	<section class="w-full items-center p-4 pb-6 2xl:pb-7">
-		<h1 class="mb-5 text-center text-2xl">
+	<section class="w-full pb-6">
+		<h1 class="mb-2 text-center text-2xl font-bold">
 			Finish reviewing {reviewHeadingFormatter.format(intentionDate)}
 		</h1>
-		<p class="mb-5 text-center text-lg">
+		<p class="mb-5 text-center text-base text-base-content/75">
 			Reflect on what you did towards your goals{' '}{daysAgo === 1
 				? 'yesterday'
 				: `${daysAgo} days ago`}:
@@ -315,8 +327,13 @@
 				<button class="btn" onclick={() => (retry += 1)}>Retry</button>
 			</div>
 		{:else if loaded}
-			<div role="list" id="goal-outcome-list-container" class="grid place-items-center gap-6">
-				{#each goalsOnDate as goal (goal.id)}
+			<div
+				bind:this={reviewListEl}
+				role="list"
+				id="goal-outcome-list-container"
+				class="grid w-full gap-6"
+			>
+				{#each goalsOnDate as goal, index (goal.id)}
 					<ReviewGoalBox
 						{goal}
 						{saveRevision}
@@ -329,15 +346,21 @@
 						onVerdictChanged={handleVerdictChanged}
 						onNotTodayToggled={handleNotTodayToggled}
 						onNewPriority={handleNewPriority}
+						onAdvanceNextGoal={() => advanceFromGoal(index)}
 					/>
 				{/each}
 			</div>
 		{/if}
 	</section>
-	<div class="mr-6 flex w-full max-w-screen-2xl flex-col items-center md:mr-6 2xl:mr-0">
-		<div class="flex w-4/5 max-w-full min-w-min justify-end gap-2">
-			<button class="btn" disabled={saving || !loaded} onclick={handleSaveReview}>Save</button>
-		</div>
+	<div class="flex w-full justify-end gap-2">
+		<button
+			bind:this={saveButtonEl}
+			class="btn btn-primary"
+			disabled={saving || !loaded}
+			onclick={handleSaveReview}
+		>
+			Save
+		</button>
 	</div>
 </fieldset>
 

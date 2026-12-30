@@ -85,6 +85,11 @@ export function formatDraftsAsText(
 	return lines.join('\n');
 }
 
+export function appendDraftLine(current: string, line: string): string {
+	const trimmed = current.trimEnd();
+	return trimmed ? `${trimmed}\n${line}` : line;
+}
+
 // Everything interpolated into highlight output lands in an innerHTML write, so escape
 // text content and only allow injection-proof CSS color forms inline.
 const escapeHtml = (text: string) =>

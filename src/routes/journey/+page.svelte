@@ -1,5 +1,6 @@
 <script lang="ts">
 	import JourneyDayBox from '#lib/components/journey/JourneyDayBox.svelte';
+	import JourneyOverviewMatrix from '#lib/components/journey/JourneyOverviewMatrix.svelte';
 	import GoalBadges from '#lib/components/today/GoalBadges.svelte';
 	import type { PageServerData } from './$types';
 	import { invalidate } from '$app/navigation';
@@ -13,10 +14,12 @@
 	} from '#lib/components/journey/windows.js';
 	import { journeyPageErrorStore } from '#lib/stores/errors.svelte.js';
 	import { untrack } from 'svelte';
-	import type { OutcomeVerdict, Priority } from '#lib/orpc/types.js';
+	import { SvelteSet } from 'svelte/reactivity';
+	import type { Goal, OutcomeVerdict, Priority } from '#lib/orpc/types.js';
 
 	let { data }: { data: PageServerData } = $props();
 	let activePriorities = $derived(data.priorities);
+	let selectedGoalIds = new SvelteSet<number>();
 
 	let extraWindow = $state<JourneyWindow>({
 		outcomes: [],
@@ -64,7 +67,39 @@
 		}
 		return grouped;
 	});
+	const hasGoalFilter = $derived(selectedGoalIds.size > 0);
+	const filteredDates = $derived.by(() => {
+		if (!hasGoalFilter) return dates;
+		return dates.filter((date) => {
+			const dayIntentions = intentionsByDate[date] ?? [];
+			if (dayIntentions.some((i) => selectedGoalIds.has(i.goalId))) return true;
+			const outcome = outcomesByDate.get(date);
+			const dayVerdicts = outcome?.id != null ? (verdictsByOutcome.get(outcome.id) ?? []) : [];
+			if (dayVerdicts.some((v) => selectedGoalIds.has(v.goalId))) return true;
+			const dayMilestones = milestonesByDate.get(date) ?? [];
+			return dayMilestones.some((m) => selectedGoalIds.has(m.goalId));
+		});
+	});
+	const visibleDateSet = $derived(new Set(filteredDates));
 	let noJourneyDays = $derived(dates.length === 0);
+
+	function toggleGoal(goal: Goal) {
+		if (goal.id === null) return;
+		if (selectedGoalIds.has(goal.id)) selectedGoalIds.delete(goal.id);
+		else selectedGoalIds.add(goal.id);
+	}
+
+	function clearFilter() {
+		selectedGoalIds.clear();
+	}
+
+	function jumpToDate(date: string) {
+		const el = document.getElementById(`journey-day-${date}`);
+		if (!el) return;
+		const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+		el.scrollIntoView({ behavior: reducedMotion ? 'auto' : 'smooth', block: 'start' });
+		el.querySelector<HTMLHeadingElement>('h2')?.focus({ preventScroll: true });
+	}
 
 	let olderCursor = $state<string | null>();
 	let before = $derived(
@@ -123,7 +158,15 @@
 <div class="mx-auto max-w-6xl">
 	<header class="grid gap-3 border-b border-base-300 pb-4">
 		<h1 class="text-3xl font-bold text-balance">My daily progress</h1>
-		<GoalBadges goals={data.goals} />
+		{#if data.goals.length > 0}
+			<GoalBadges
+				goals={data.goals}
+				label="Filter Journey by goal"
+				{selectedGoalIds}
+				onSelect={toggleGoal}
+				onClearSelection={clearFilter}
+			/>
+		{/if}
 	</header>
 
 	{#if noJourneyDays}
@@ -132,33 +175,95 @@
 			<a href="/today" class="btn btn-primary">Go to Today</a>
 		</div>
 	{:else}
-		<div role="list" aria-label="Journey days" class="grid gap-3 py-4">
-			{#each dates as date, i (date)}
-				{const gap = $derived(daysWithoutEntries(date, dates[i + 1]))}
-				{const outcome = $derived(outcomesByDate.get(date))}
-				<JourneyDayBox
-					goals={goalsByDate[date] ?? data.goals}
-					{date}
-					intentions={intentionsByDate[date] ?? []}
-					reviewed={outcome?.reviewed === 1}
-					verdicts={outcome?.id != null ? verdictsByOutcome.get(outcome.id) : undefined}
-					priorities={activePriorities}
-					onPrioritiesChanged={(priorities: typeof activePriorities) =>
-						(activePriorities = priorities)
-					}
-					completedPriorities={milestonesByDate.get(date)}
-					focusSessions={focusByDate[date] ?? []}
-					deferRender={i >= 3}
-					onDayChanged={() => refreshDay(date)}
+		{#if data.goals.length > 0}
+			<div class="mt-4">
+				<JourneyOverviewMatrix
+					goals={data.goals}
+					{dates}
+					visibleDates={visibleDateSet}
+					{outcomesByDate}
+					{verdictsByOutcome}
+					{intentionsByDate}
+					{focusByDate}
+					{selectedGoalIds}
+					onToggleGoal={toggleGoal}
+					onJumpToDate={jumpToDate}
 				/>
-				{#if gap > 0}
-					<div role="listitem" class="py-1 text-center text-sm text-base-content/70 tabular-nums">
-						{gap}
-						{gap === 1 ? 'day' : 'days'} without entries
-					</div>
-				{/if}
-			{/each}
-		</div>
+			</div>
+		{/if}
+		{#if hasGoalFilter}
+			<div
+				role="status"
+				class="mt-3 flex flex-wrap items-center justify-between gap-2 text-sm text-base-content/75"
+			>
+				<span class="tabular-nums">
+					Showing {filteredDates.length} {filteredDates.length === 1 ? 'day' : 'days'} matching
+					selected goals
+				</span>
+				<button type="button" class="btn btn-ghost btn-xs" onclick={clearFilter}>
+					Clear filter
+				</button>
+			</div>
+		{/if}
+		{#if filteredDates.length === 0}
+			<div class="mt-4 rounded-xl border border-dashed border-base-300 p-6 text-center text-sm">
+				<p class="text-base-content/75">No entries in loaded days match the selected goals.</p>
+			</div>
+		{:else}
+			<div role="list" aria-label="Journey days" class="grid gap-3 py-4">
+				{#each filteredDates as date, i (date)}
+					{const gap = $derived(daysWithoutEntries(date, filteredDates[i + 1]))}
+					{const outcome = $derived(outcomesByDate.get(date))}
+					{const dayGoals = $derived(
+						hasGoalFilter
+							? (goalsByDate[date] ?? data.goals).filter(
+									(g) => g.id !== null && selectedGoalIds.has(g.id)
+								)
+							: (goalsByDate[date] ?? data.goals)
+					)}
+					{const dayIntentions = $derived(
+						hasGoalFilter
+							? (intentionsByDate[date] ?? []).filter((item) => selectedGoalIds.has(item.goalId))
+							: (intentionsByDate[date] ?? [])
+					)}
+					{const dayVerdicts = $derived(
+						outcome?.id != null
+							? hasGoalFilter
+								? verdictsByOutcome
+										.get(outcome.id)
+										?.filter((verdict) => selectedGoalIds.has(verdict.goalId))
+								: verdictsByOutcome.get(outcome.id)
+							: undefined
+					)}
+					{const dayMilestones = $derived(
+						hasGoalFilter
+							? milestonesByDate.get(date)?.filter((m) => selectedGoalIds.has(m.goalId))
+							: milestonesByDate.get(date)
+					)}
+					<JourneyDayBox
+						goals={dayGoals}
+						{date}
+						intentions={dayIntentions}
+						reviewed={outcome?.reviewed === 1}
+						verdicts={dayVerdicts}
+						priorities={activePriorities}
+						onPrioritiesChanged={(priorities: typeof activePriorities) =>
+							(activePriorities = priorities)
+						}
+						completedPriorities={dayMilestones}
+						focusSessions={focusByDate[date] ?? []}
+						deferRender={i >= 3}
+						onDayChanged={() => refreshDay(date)}
+					/>
+					{#if gap > 0 && !hasGoalFilter}
+						<div role="listitem" class="py-1 text-center text-sm text-base-content/70 tabular-nums">
+							{gap}
+							{gap === 1 ? 'day' : 'days'} without entries
+						</div>
+					{/if}
+				{/each}
+			</div>
+		{/if}
 		{#if before}
 			<div class="mb-3 flex justify-center">
 				<button type="button" class="btn" disabled={isLoadingMore} onclick={loadMore}>

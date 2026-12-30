@@ -7,7 +7,7 @@
 	logs: false;
 	include:
 		properties, rootcolor, rootscrollgutter, rootscrolllock, scrollbar, svg, modal, badge, button,
-		checkbox, alert, input, select, textarea, radius;
+		checkbox, alert, input, select, textarea, radius, kbd;
 }
 
 @custom-variant dark (&:where([data-theme='dark'], [data-theme='dark'] *));
@@ -70,6 +70,15 @@
 @layer base {
 	html {
 		touch-action: manipulation;
+	}
+
+	dialog:modal {
+		overscroll-behavior: contain;
+	}
+
+	dialog::backdrop {
+		overflow: hidden;
+		overscroll-behavior: contain;
 	}
 
 	.modal-box {

@@ -18,7 +18,7 @@
 				<span
 					style="--goal-color: {goalColorForIntention(intention, goals)}"
 					class="me-1 wrap-anywhere goal-text {intention.status === 'not_today'
-						? 'italic opacity-60'
+						? 'italic opacity-75'
 						: ''}"
 				>
 					{intention.status === 'not_today' ? '-' : ''}{goalOrderNumberForId(

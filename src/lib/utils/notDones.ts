@@ -1,4 +1,4 @@
-import type { Intention } from '../orpc/types';
+import type { Goal, Intention } from '../orpc/types';
 
 export const intentionMatchKey = (goalId: number, text: string) =>
 	`${goalId}|${text
@@ -55,4 +55,24 @@ export const groupNotDones = (recent: Intention[]): NotDoneGroup[] => {
 		representative,
 		missCount: days.size
 	}));
+};
+
+export const filterNotDoneGroups = (
+	grouped: NotDoneGroup[],
+	goals: Goal[],
+	plannedIntentions: Intention[],
+	isSkipped: (intention: Intention) => boolean
+): NotDoneGroup[] => {
+	const activeGoalIds = new Set(
+		goals
+			.filter((goal) => goal.active === 1 && goal.orderNumber > 0 && goal.id !== null)
+			.map((goal) => goal.id!)
+	);
+	const planned = new Set(plannedIntentions.map((i) => intentionMatchKey(i.goalId, i.text)));
+	return grouped.filter(
+		(group) =>
+			activeGoalIds.has(group.representative.goalId) &&
+			!isSkipped(group.representative) &&
+			!planned.has(intentionMatchKey(group.representative.goalId, group.representative.text))
+	);
 };

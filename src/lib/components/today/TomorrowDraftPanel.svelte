@@ -6,6 +6,7 @@
 	import type { Goal } from '#lib/orpc/types.js';
 	import { appLogger } from '#lib/utils/app-logger.js';
 	import {
+		appendDraftLine,
 		formatDraftsAsText,
 		highlightIntentions,
 		parseIntentionDraft
@@ -38,9 +39,15 @@
 	let lastSyncedSavedText = '';
 	let initialized = false;
 	let draftText = $state('');
+	let editorRef = $state<ReturnType<typeof Editor>>();
 	let errorMessage = $state('');
 	let feedback = $state('');
 	let saving = $state(false);
+
+	const insertGoalPrefix = (goal: Goal) => {
+		draftText = appendDraftLine(draftText, `${goal.orderNumber}) `);
+		editorRef?.focus();
+	};
 
 	$effect(() => {
 		const incoming = savedDraftText;
@@ -117,7 +124,7 @@
 
 <section
 	aria-label="Draft intentions for tomorrow"
-	class="flex flex-col gap-3 rounded-field border border-base-300 bg-base-200/40 p-3 sm:w-4/5"
+	class="flex w-full flex-col gap-3 rounded-xl border border-base-300 bg-base-200/40 p-3.5"
 >
 	<div class="flex items-start justify-between gap-2">
 		<div class="flex min-w-0 flex-col gap-0.5">
@@ -137,7 +144,7 @@
 		</div>
 		<button type="button" class="btn shrink-0 btn-ghost btn-sm" onclick={onHide}>Hide</button>
 	</div>
-	<GoalBadges {goals} />
+	<GoalBadges {goals} onSelect={insertGoalPrefix} />
 	{#if errorMessage}
 		<div id={errorId} role="alert" class="alert border-error alert-error">
 			<CircleX class="size-5 shrink-0 stroke-current" aria-hidden="true" />
@@ -145,6 +152,7 @@
 		</div>
 	{/if}
 	<Editor
+		bind:this={editorRef}
 		{highlight}
 		bind:value={draftText}
 		ariaLabel="Draft intentions for tomorrow"
