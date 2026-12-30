@@ -1,5 +1,12 @@
 import { afterEach, expect, it, vi } from 'vite-plus/test';
-import { createSessionId, detectDurationMinutes, elapsedSeconds, formatClock } from './focus.js';
+import {
+	createSessionId,
+	detectDurationMinutes,
+	elapsedSeconds,
+	formatClock,
+	formatEndTime,
+	timerEndsAtMs
+} from './focus.js';
 
 afterEach(() => vi.unstubAllGlobals());
 
@@ -25,4 +32,43 @@ it('detects bounded duration mentions in intention text', () => {
 	expect(detectDurationMinutes('Quick 10m triage')).toBe(10);
 	expect(detectDurationMinutes('Fix 404 error')).toBeNull();
 	expect(detectDurationMinutes('Run 500 minutes')).toBeNull();
+});
+
+it('computes and formats timer completion wall-clock time', () => {
+	const start = Date.UTC(2026, 11, 29, 15, 0, 0);
+	expect(
+		timerEndsAtMs({
+			status: 'running',
+			lastStartedAt: start,
+			plannedSeconds: 1500,
+			elapsedSeconds: 300
+		})
+	).toBe(start + 1200 * 1000);
+	expect(
+		timerEndsAtMs({
+			status: 'running',
+			lastStartedAt: start,
+			plannedSeconds: 60,
+			elapsedSeconds: 90
+		})
+	).toBe(start);
+	expect(
+		timerEndsAtMs({
+			status: 'paused',
+			lastStartedAt: null,
+			plannedSeconds: 1500,
+			elapsedSeconds: 300
+		})
+	).toBeNull();
+	expect(
+		timerEndsAtMs({
+			status: 'running',
+			lastStartedAt: null,
+			plannedSeconds: 1500,
+			elapsedSeconds: 0
+		})
+	).toBeNull();
+
+	expect(formatEndTime(start + 20 * 60_000, 'UTC')).toMatch(/3:20|15:20/);
+	expect(formatEndTime(start + 20 * 60_000, 'Invalid/Timezone')).toMatch(/\d{1,2}:20/);
 });

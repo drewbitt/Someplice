@@ -1,6 +1,6 @@
 # Focus timer
 
-Plan has a compact timer and settings button; click the clock to open Focus. The compact timer stays visible on other pages while active. In Today → Focus you can pick a pending intention, add a next action, import from NotDones, or take a break, and mark or defer its intention without ending the timer.
+The compact timer and settings button live inline in the **Plan / Focus** header bar (with a wall-clock finish time like `til 3:20` while running); click the clock to open Focus, and the timer stays visible on other pages while active. In Today → Focus you can choose a pending intention (or use **Next up** / **Pick random**), start an auto-detected duration (such as `15m` or `1.5 hours`), add a next action, import from NotDones, take a break, or mark / **Defer to end** / defer an intention without ending the timer. Press `t` on Today or Focus to start the timer (or pause/resume an Hourglass).
 
 - **Pomodoro**: uninterrupted countdown (default 25m); cannot pause. Cancel requires confirmation and earns no credit.
 - **Hourglass**: pausable/resumable countdown; saving early records elapsed work only, excluding paused time.

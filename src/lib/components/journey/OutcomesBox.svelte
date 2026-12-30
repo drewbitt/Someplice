@@ -160,7 +160,7 @@
 
 <fieldset
 	disabled={saving}
-	class="grid gap-5"
+	class="mx-4 grid gap-4 sm:mx-5"
 	id={`journey-outcomes-box-${dateWithoutTime}`}
 	aria-label="List of Outcomes for the day"
 >
@@ -182,10 +182,10 @@
 		/>
 	{/each}
 	{#if showSaveButton}
-		<div class="flex w-full max-w-screen-2xl flex-col items-center">
-			<div class="flex w-4/5 max-w-full min-w-min justify-end">
-				<button class="btn" disabled={saving} onclick={handleSaveReview}>Save</button>
-			</div>
+		<div class="flex w-full justify-end">
+			<button class="btn btn-primary btn-sm" disabled={saving} onclick={handleSaveReview}>
+				Save
+			</button>
 		</div>
 	{/if}
 </fieldset>

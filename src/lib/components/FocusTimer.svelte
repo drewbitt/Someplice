@@ -22,7 +22,9 @@
 		type FocusTimerState,
 		type TimerMode
 	} from '#lib/stores/focus-timer.svelte.js';
-	import { FOCUS_DEFAULTS, formatClock } from '#lib/focus.js';
+	import { IsMounted } from 'runed';
+	import { FOCUS_DEFAULTS, formatClock, formatSessionEndTime } from '#lib/focus.js';
+	import { appTimeZone } from '#lib/stores/timezone.svelte.js';
 	import Timer from 'virtual:icons/lucide/timer';
 	import Coffee from 'virtual:icons/lucide/coffee';
 	import Hourglass from 'virtual:icons/lucide/hourglass';
@@ -36,10 +38,12 @@
 	let {
 		timer,
 		today,
+		inline = false,
 		focus
 	}: {
 		timer: FocusTimerState;
 		today: boolean;
+		inline?: boolean;
 		focus?: Snippet<[FocusControls]>;
 	} = $props();
 
@@ -59,15 +63,17 @@
 		error,
 		loadError
 	} = $derived(timer);
+	const mounted = new IsMounted();
 	const kindIcon = { pomodoro: Timer, hourglass: Hourglass, break: Coffee };
 	let TimerIcon = $derived(kindIcon[active?.kind ?? mode]);
 	let firstIntentionId = $derived(timerState?.intentions[0]?.id ?? null);
-	let planSelection = $derived(
-		timer.selections.plan === undefined ? firstIntentionId : timer.selections.plan
-	);
+	let planSelection = $derived(timer.selectedIntentionId(false));
 	let planIntention = $derived(timerState?.intentions.find(({ id }) => id === planSelection));
 	let planStartTarget = $derived(
 		planIntention ? `Work on ${planIntention.text} · ${planIntention.goalTitle}` : 'Unassigned work'
+	);
+	let endTimeLabel = $derived(
+		mounted.current ? formatSessionEndTime(active, appTimeZone.current) : ''
 	);
 	const headingId = $props.id();
 
@@ -247,60 +253,64 @@
 {/snippet}
 
 {#if today || active}
-	<section aria-labelledby={headingId} class={focus ? 'mx-auto max-w-xl pb-6' : 'mb-3'}>
+	<section
+		aria-labelledby={headingId}
+		class={
+			focus ? 'mx-auto max-w-xl pb-6' : inline ? 'min-w-0 max-w-full' : 'mb-3 min-w-0 max-w-full'
+		}
+	>
 		<h2 id={headingId} class="sr-only">{active ? kindLabel[active.kind] : 'Focus timer'}</h2>
 		{#if focus}
 			{@render focus({ settingsButton, workPicker, activeControls })}
 		{:else}
-			<div
-				class="flex items-center justify-end gap-x-3 gap-y-1 {active
-					? ''
-					: 'max-[480px]:flex-wrap'}"
-			>
+			<div class="flex min-w-0 items-center justify-end gap-x-2.5 gap-y-1.5 max-[520px]:flex-wrap">
 				{#if active?.intentionText}
 					<p
-						class="max-w-64 min-w-0 truncate text-sm text-base-content/75"
+						class="max-w-40 min-w-0 truncate text-sm text-base-content/75 sm:max-w-56"
 						title={active.intentionText}
 					>
 						{active.intentionText}
 					</p>
 				{:else if timerState && !active}
 					<div
-						class="max-w-64 min-w-0 text-right text-sm text-base-content/75 max-[480px]:max-w-full max-[480px]:basis-full"
+						class="flex max-w-48 min-w-0 flex-col items-end text-right text-xs text-base-content/75 max-[520px]:max-w-full max-[520px]:basis-full max-[520px]:items-start max-[520px]:text-left sm:max-w-64 sm:text-sm"
 					>
-						<p
-							id="{headingId}-work-target"
-							class="line-clamp-2 wrap-anywhere"
-							title={planStartTarget}
-						>
+						<p id="{headingId}-work-target" class="max-w-full truncate" title={planStartTarget}>
 							{planStartTarget}
 						</p>
-						{#if completion}<p>{completion}</p>{/if}
+						{#if completion}<p class="text-xs text-base-content/60">{completion}</p>{/if}
 					</div>
 				{/if}
 				<div
-					class="flex shrink-0 items-center gap-1 rounded-xl border border-base-300 bg-base-200/50"
+					class="flex shrink-0 items-center gap-0.5 rounded-xl border border-base-300 bg-base-200/50 p-0.5"
 				>
 					<a
 						href="/today?view=focus"
-						class="flex h-10 items-center gap-2 rounded-lg px-2.5 hover:bg-base-200"
+						class="flex h-9 items-center gap-1.5 rounded-lg px-2 hover:bg-base-200"
 						aria-label="Open Focus timer"
 						title="Open Focus timer"
 					>
 						<TimerIcon
-							class="size-4 {active?.status === 'running' ? 'text-primary' : ''}"
+							class="size-4 shrink-0 {active?.status === 'running' ? 'text-primary' : ''}"
 							aria-hidden="true"
 						/>
 						{#if active}
 							<span
 								role="timer"
 								aria-label="Time remaining"
-								class="font-semibold text-base-content tabular-nums"
+								class="text-sm font-semibold text-base-content tabular-nums"
 							>
 								{formatClock(remaining)}
 							</span>
+							{#if endTimeLabel}
+								<span
+									class="hidden text-xs font-normal text-base-content/60 tabular-nums sm:inline"
+								>
+									til {endTimeLabel}
+								</span>
+							{/if}
 						{:else}
-							<span class="font-semibold tabular-nums">
+							<span class="text-sm font-semibold tabular-nums">
 								{timerState ? formatClock(workMinutes * 60) : '–:––'}
 							</span>
 						{/if}
@@ -310,7 +320,7 @@
 					{:else if timerState}
 						<button
 							type="button"
-							class="btn btn-square {breakSuggested ? 'btn-ghost' : 'btn-primary'}"
+							class="btn btn-square btn-sm {breakSuggested ? 'btn-ghost' : 'btn-primary'}"
 							aria-label={startLabel}
 							aria-describedby="{headingId}-work-target"
 							title={startLabel}
@@ -322,7 +332,7 @@
 						{#if breakSuggested}
 							<button
 								type="button"
-								class="btn btn-square btn-primary"
+								class="btn btn-square btn-primary btn-sm"
 								aria-label={breakLabel}
 								title={breakLabel}
 								disabled={pending}

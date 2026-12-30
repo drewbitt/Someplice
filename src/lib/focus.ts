@@ -62,3 +62,42 @@ export function formatClock(seconds: number): string {
 		.toString()
 		.padStart(2, '0')}:${(whole % 60).toString().padStart(2, '0')}`;
 }
+
+export function timerEndsAtMs(session: ClockSession & { status: string }): number | null {
+	if (session.status !== 'running' || session.lastStartedAt == null) return null;
+	const remainingMs = Math.max(0, session.plannedSeconds - session.elapsedSeconds) * 1000;
+	return session.lastStartedAt + remainingMs;
+}
+
+const endTimeFormatters = new Map<string, Intl.DateTimeFormat>();
+
+export function formatEndTime(endsAtMs: number, timeZone?: string): string {
+	const key = timeZone || '__default__';
+	let formatter = endTimeFormatters.get(key);
+	if (!formatter) {
+		const options: Intl.DateTimeFormatOptions = { hour: 'numeric', minute: '2-digit' };
+		if (timeZone) {
+			try {
+				formatter = new Intl.DateTimeFormat(undefined, { ...options, timeZone });
+			} catch {
+				// Fall back to runtime default zone if an invalid IANA zone is provided.
+			}
+		}
+		formatter ??= new Intl.DateTimeFormat(undefined, options);
+		endTimeFormatters.set(key, formatter);
+	}
+	return formatter.format(new Date(endsAtMs));
+}
+
+export function formatSessionEndTime(
+	session: (ClockSession & { status: string }) | null | undefined,
+	timeZone?: string
+): string {
+	if (!session) return '';
+	const endsAt = timerEndsAtMs(session);
+	return endsAt === null ? '' : formatEndTime(endsAt, timeZone);
+}
+
+export function formatPomodoros(count: number): string {
+	return `${count} ${count === 1 ? 'Pomodoro' : 'Pomodoros'}`;
+}

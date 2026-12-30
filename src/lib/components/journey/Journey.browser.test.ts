@@ -126,3 +126,74 @@ test('Journey shows archived history even without any active goals', async () =>
 		.element(screen.getByText('Begin your Journey by adding goals and intentions.'))
 		.not.toBeInTheDocument();
 });
+
+test('Journey overview matrix renders verdicts and filters days by selected goal', async () => {
+	const secondGoal = { ...goal, id: 2, orderNumber: 2, title: 'Write', color: 'green' };
+	const screen = await render(JourneyPage, {
+		data: {
+			goals: [goal, secondGoal],
+			goalsByDate: {
+				'2026-10-02': [goal, secondGoal],
+				'2026-10-01': [goal, secondGoal]
+			},
+			intentionsByDate: {
+				'2026-10-02': [
+					{
+						...intention,
+						id: 1,
+						goalId: 1,
+						status: 'done',
+						date: '2026-10-02T12:00:00.000Z',
+						text: 'Read day 2'
+					}
+				],
+				'2026-10-01': [
+					{
+						...intention,
+						id: 2,
+						goalId: 2,
+						status: 'pending',
+						date: '2026-10-01T12:00:00.000Z',
+						text: 'Write day 1'
+					}
+				]
+			},
+			outcomes: [
+				{ id: 1, date: '2026-10-02', reviewed: 1 },
+				{ id: 2, date: '2026-10-01', reviewed: 1 }
+			],
+			verdicts: [{ id: 1, outcomeId: 1, goalId: 1, verdict: 'enough', note: 'Solid' }],
+			priorities: [],
+			completedPriorities: [],
+			focusByDate: {
+				'2026-10-02': [
+					{ id: 's1', kind: 'pomodoro', intentionText: 'Read day 2', elapsedSeconds: 1500 }
+				]
+			},
+			hasMore: false,
+			oldestLoadedDate: '2026-10-01'
+		}
+	});
+	const matrix = screen.getByRole('region', { name: 'Overview of daily progress by goal' });
+	await expect.element(matrix).toBeVisible();
+	await expect.element(matrix.getByText('25m', { exact: true })).toBeVisible();
+	await expect
+		.element(matrix.getByRole('button', { name: /Read.*enough.*1 of 1 done/ }))
+		.toBeVisible();
+
+	await screen
+		.getByRole('group', { name: 'Filter Journey by goal' })
+		.getByRole('button', { name: /Read/ })
+		.click();
+	await expect.element(screen.getByText('Showing 1 day matching selected goals')).toBeVisible();
+	await expect.element(screen.getByText('Read day 2', { exact: true })).toBeVisible();
+	await expect.element(screen.getByText('Write day 1', { exact: true })).not.toBeInTheDocument();
+	await expect.element(matrix.getByRole('button', { name: /10\/1/ })).toBeDisabled();
+	await matrix.getByRole('button', { name: /10\/2/ }).click();
+	await expect
+		.element(screen.container.querySelector<HTMLHeadingElement>('#journey-day-2026-10-02 h2'))
+		.toHaveFocus();
+
+	await screen.getByRole('button', { name: 'Clear filter', exact: true }).click();
+	await expect.element(screen.getByText('Write day 1', { exact: true })).toBeVisible();
+});

@@ -2,12 +2,20 @@
 	import { page } from '$app/state';
 	import logo from '#lib/assets/someplice-compressed-logo-2023-01-21.svg';
 	import theme from '#lib/stores/theme.js';
+	import { isComposingEvent } from '#lib/utils/keyboard.js';
 	import { onMount } from 'svelte';
+	import Keyboard from 'virtual:icons/lucide/keyboard';
 	import Moon from 'virtual:icons/lucide/moon';
 	import Settings from 'virtual:icons/lucide/settings';
 	import Sun from 'virtual:icons/lucide/sun';
 
-	let { toggleTheme }: { toggleTheme: () => void } = $props();
+	let {
+		toggleTheme,
+		onOpenShortcuts
+	}: {
+		toggleTheme: () => void;
+		onOpenShortcuts?: () => void;
+	} = $props();
 
 	let mod = $state('');
 
@@ -19,6 +27,7 @@
 	});
 
 	function handleKeydown(e: KeyboardEvent) {
+		if (e.repeat || isComposingEvent(e) || e.altKey || e.shiftKey) return;
 		if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'j') {
 			e.preventDefault();
 			toggleTheme();
@@ -91,6 +100,17 @@
 				<Settings class="size-[18px]" aria-hidden="true" />
 				<span class="hidden sm:inline">Settings</span>
 			</a>
+			{#if onOpenShortcuts}
+				<button
+					type="button"
+					class="btn hidden btn-square btn-ghost btn-sm sm:inline-flex"
+					onclick={onOpenShortcuts}
+					aria-label="Keyboard shortcuts"
+					title="Keyboard shortcuts (?)"
+				>
+					<Keyboard class="size-[18px]" aria-hidden="true" />
+				</button>
+			{/if}
 		{/if}
 		<button
 			type="button"

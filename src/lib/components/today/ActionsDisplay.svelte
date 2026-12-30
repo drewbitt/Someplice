@@ -13,7 +13,7 @@
 	import { goalColorForIntention, lightenHSL } from '#lib/utils/index.js';
 	import { intentionMatchKey, pendingMissDays } from '#lib/utils/notDones.js';
 	import { tick } from 'svelte';
-	import { formatClock } from '#lib/focus.js';
+	import { formatClock, formatPomodoros } from '#lib/focus.js';
 	import { getOptionalFocusTimer } from '#lib/stores/focus-timer.svelte.js';
 	import { dndzone, SOURCES, TRIGGERS, type DndEvent } from 'svelte-dnd-action';
 	import EllipsisVertical from 'virtual:icons/lucide/ellipsis-vertical';
@@ -25,22 +25,27 @@
 		goals,
 		recentIntentions,
 		today,
-		intentions = $bindable()
+		intentions = $bindable(),
+		hideCompleted = $bindable(false)
 	}: {
 		goals: Goal[];
 		recentIntentions: Intention[];
 		today: string;
 		intentions: Intention[];
+		hideCompleted?: boolean;
 	} = $props();
 
 	const focusTimer = getOptionalFocusTimer();
-	const focusCredits = $derived(focusTimer?.details?.credits);
+	const creditsByIntention = $derived(
+		focusTimer?.details?.credits?.day === today ? focusTimer.details.credits.byIntention : undefined
+	);
 
 	let showIntentionModal = $state(false);
 	// The open modal tracks its own intention id: rendering it under the hover
 	// guard meant moving the mouse unmounted the dialog (and lost typed text).
 	let modalIntentionId = $state<number | null>(null);
 
+	let goalById = $derived(new Map(goals.map((goal) => [goal.id, goal])));
 	let goalOrderNumbers = $derived(new Map(goals.map((goal) => [goal.id, goal.orderNumber])));
 
 	const knownIntentions = $derived(
@@ -51,9 +56,29 @@
 	);
 	// Only this derived view is overridden during dragging; the bound list stays saved data.
 	let displayedIntentions = $derived(knownIntentions);
+	let doneCount = $derived.by(() => {
+		let count = 0;
+		for (const item of knownIntentions) {
+			if (item.status === 'done') count += 1;
+		}
+		return count;
+	});
+	let visibleIntentions = $derived(
+		hideCompleted
+			? displayedIntentions.filter((intention) => intention.status !== 'done')
+			: displayedIntentions
+	);
+
+	function mergeReorderedVisible(reorderedVisible: Intention[]): Intention[] {
+		if (!hideCompleted) return reorderedVisible;
+		let cursor = 0;
+		return displayedIntentions.map((item) =>
+			item.status === 'done' ? item : (reorderedVisible[cursor++] ?? item)
+		);
+	}
 
 	let firstIncompleteIntentionIndex = $derived(
-		displayedIntentions.findIndex(
+		visibleIntentions.findIndex(
 			(intention) => intention.status === 'pending' && !inactiveGoalIds.has(intention.goalId)
 		)
 	);
@@ -132,18 +157,19 @@
 		}
 		if (saving) return;
 		dragging = true;
-		displayedIntentions = event.detail.items;
+		displayedIntentions = mergeReorderedVisible(event.detail.items);
 	};
 
 	const handleDndFinalize = async (event: CustomEvent<DndEvent<Intention>>) => {
 		if (event.detail.info.source === SOURCES.POINTER) dragging = false;
 		if (saving) return;
 		const requestDay = today;
-		displayedIntentions = event.detail.items;
+		const fullList = mergeReorderedVisible(event.detail.items);
+		displayedIntentions = fullList;
 		saving = true;
 		try {
 			const updated = await orpc().intentions.reorder(
-				event.detail.items.map(({ id }, index) => ({ id: id!, orderNumber: index + 1 }))
+				fullList.map(({ id }, index) => ({ id: id!, orderNumber: index + 1 }))
 			);
 			if (today === requestDay) intentions = updated;
 			void focusTimer?.refresh();
@@ -158,40 +184,70 @@
 	};
 </script>
 
-<div class="rounded-box bg-base-100 shadow-sm">
+<div class="rounded-xl bg-base-100">
 	<div class="flex flex-col gap-1.5">
 		{#if intentions.length > 0}
-			<div class="mb-5 flex flex-wrap gap-x-5 pl-12">
-				<h2 class="text-2xl font-bold text-gray-700 tabular-nums dark:text-purple-200">
-					{intentions.length}
-					{intentions.length === 1 ? 'intention' : 'intentions'} for today,
-				</h2>
-				<h2 class="text-2xl font-bold text-base-content/60 tabular-nums">
-					{todayHeadingFormatter.format(new Date(today))}
-				</h2>
+			<div class="mb-3 flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1.5">
+				<div class="flex flex-wrap items-baseline gap-x-3 gap-y-0.5">
+					<h2 class="text-xl font-bold text-base-content tabular-nums sm:text-2xl">
+						{intentions.length}
+						{intentions.length === 1 ? 'intention' : 'intentions'} for today,
+					</h2>
+					<h2 class="text-xl font-bold text-base-content/55 tabular-nums sm:text-2xl">
+						{todayHeadingFormatter.format(new Date(today))}
+					</h2>
+				</div>
+				<div class="flex items-center gap-2 text-sm text-base-content/65">
+					<span class="tabular-nums">{doneCount} / {knownIntentions.length} done</span>
+					{#if doneCount > 0}
+						<button
+							type="button"
+							class="btn btn-ghost btn-xs"
+							aria-pressed={hideCompleted}
+							title="Toggle completed intentions (v)"
+							onclick={() => (hideCompleted = !hideCompleted)}
+						>
+							{hideCompleted ? `Show done (${doneCount})` : 'Hide done'}
+						</button>
+					{/if}
+				</div>
+			</div>
+		{/if}
+		{#if hideCompleted && visibleIntentions.length === 0 && doneCount > 0}
+			<div
+				role="status"
+				class="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-dashed border-base-300 px-4 py-6 text-sm text-base-content/75"
+			>
+				<span>
+					{doneCount === 1 ? '1 intention completed.' : `All ${doneCount} intentions completed.`}
+				</span>
+				<button type="button" class="btn btn-ghost btn-xs" onclick={() => (hideCompleted = false)}>
+					Show completed
+				</button>
 			</div>
 		{/if}
 		<div
 			role="list"
 			class="overflow-hidden"
-			use:dndzone={{ items: displayedIntentions, dragDisabled: saving }}
+			use:dndzone={{ items: visibleIntentions, dragDisabled: saving }}
 			onconsider={handleDndConsider}
 			onfinalize={handleDndFinalize}
 		>
-			{#each displayedIntentions as intention, index (intention.id)}
+			{#each visibleIntentions as intention, index (intention.id)}
 				{const code = $derived(intentionCode(intention))}
+				{const goalColor = $derived(
+					goalById.get(intention.goalId)?.color ?? goalColorForIntention(intention, goals)
+				)}
 				{const credit = $derived(
-					focusCredits && intention.id !== null && focusCredits.day === today.slice(0, 10)
-						? focusCredits.byIntention[intention.id]
-						: undefined
+					creditsByIntention && intention.id !== null ? creditsByIntention[intention.id] : undefined
 				)}
 				<div
 					role="listitem"
 					aria-label="{code} {intention.text}"
 					aria-current={index === firstIncompleteIntentionIndex ? 'step' : undefined}
-					style="--goal-color: {goalColorForIntention(intention, goals)}"
+					style="--goal-color: {goalColor}"
 					class={[
-						'intention-row flex items-center border-l-4 border-transparent py-1 pr-3 pl-2' +
+						'intention-row group flex items-center border-l-4 border-transparent py-1.5 pr-3 pl-1.5' +
 							(index === firstIncompleteIntentionIndex ? ' mb-1' : ''),
 						{ 'current-intention': index === firstIncompleteIntentionIndex }
 					]}
@@ -201,7 +257,7 @@
 						disabled={saving || dragging}
 						aria-haspopup="dialog"
 						aria-label="Open intention menu"
-						class="flex size-8 shrink-0 items-center justify-center rounded-sm opacity-60 hover:bg-base-300 hover:opacity-100 focus-visible:opacity-100"
+						class="flex size-8 shrink-0 items-center justify-center rounded-sm opacity-55 transition-opacity hover:bg-base-300 hover:!opacity-100 focus-visible:!opacity-100 [@media(hover:hover)]:opacity-0 [@media(hover:hover)]:group-focus-within:opacity-100 [@media(hover:hover)]:group-hover:opacity-70"
 						onclick={() => {
 							modalIntentionId = intention.id;
 							showIntentionModal = true;
@@ -209,7 +265,10 @@
 					>
 						<EllipsisVertical class="size-4" aria-hidden="true" />
 					</button>
-					<Menu class="hidden w-4 shrink-0 opacity-40 sm:block" aria-hidden="true" />
+					<Menu
+						class="hidden w-4 shrink-0 opacity-40 transition-opacity sm:block [@media(hover:hover)]:opacity-0 [@media(hover:hover)]:group-focus-within:opacity-60 [@media(hover:hover)]:group-hover:opacity-50"
+						aria-hidden="true"
+					/>
 					<input
 						tabindex={-1}
 						id="intention-{intention.id}"
@@ -228,51 +287,55 @@
 							if (!saved) checkbox.checked = intention.status === 'done';
 						}}
 					/>
-					<button
-						type="button"
-						aria-pressed={intention.status === 'done'}
-						id="intention-text-{intention.id}"
-						disabled={saving || dragging}
-						onclick={() =>
-							updateIntention(intention, intention.status === 'done' ? 'pending' : 'done')
-						}
-						oncontextmenu={(e) => {
-							e.preventDefault();
-							modalIntentionId = intention.id;
-							showIntentionModal = true;
-						}}
-						onkeydown={(e) => {
-							if (e.key === 'ContextMenu' || (e.shiftKey && e.key === 'F10')) {
+					<div
+						class="ml-2 flex min-w-0 flex-1 flex-wrap items-center gap-x-2 gap-y-1 sm:flex-nowrap"
+					>
+						<button
+							type="button"
+							aria-pressed={intention.status === 'done'}
+							id="intention-text-{intention.id}"
+							disabled={saving || dragging}
+							onclick={() =>
+								updateIntention(intention, intention.status === 'done' ? 'pending' : 'done')
+							}
+							oncontextmenu={(e) => {
 								e.preventDefault();
 								modalIntentionId = intention.id;
 								showIntentionModal = true;
-							}
-						}}
-						class="ml-2 min-h-8 min-w-0 py-0.5 text-left break-words goal-text {index ===
-						firstIncompleteIntentionIndex
-							? 'text-xl font-extrabold'
-							: intention.status === 'done'
-								? 'text-lg font-normal line-through'
-								: 'text-lg font-bold'} {intention.status === 'not_today' ||
-						inactiveGoalIds.has(intention.goalId)
-							? 'italic'
-							: ''}"
-						style="--goal-color: {intention.status === 'done'
-							? lighterGoalColorForIntention(goalColorForIntention(intention, goals))
-							: goalColorForIntention(intention, goals)}"
-					>
-						{`${code} ${intention.text}`}
-					</button>
-					{#if credit && credit.seconds > 0}
-						<span
-							class="ml-auto badge h-auto shrink-0 badge-outline px-2 py-0.5 text-base-content tabular-nums no-underline"
+							}}
+							onkeydown={(e) => {
+								if (e.key === 'ContextMenu' || (e.shiftKey && e.key === 'F10')) {
+									e.preventDefault();
+									modalIntentionId = intention.id;
+									showIntentionModal = true;
+								}
+							}}
+							class="min-h-8 min-w-0 max-sm:basis-full py-0.5 text-left break-words goal-text sm:flex-1 {index ===
+							firstIncompleteIntentionIndex
+								? 'text-xl font-extrabold'
+								: intention.status === 'done'
+									? 'text-lg font-normal line-through'
+									: 'text-lg font-bold'} {intention.status === 'not_today' ||
+							inactiveGoalIds.has(intention.goalId)
+								? 'italic'
+								: ''}"
+							style="--goal-color: {intention.status === 'done'
+								? lighterGoalColorForIntention(goalColor)
+								: goalColor}"
 						>
-							{#if credit.pomodoros > 0}
-								{credit.pomodoros} {credit.pomodoros === 1 ? 'Pomodoro' : 'Pomodoros'} ·
-							{/if}
-							{formatClock(credit.seconds)}<span class="sr-only">{' '}focus time</span>
-						</span>
-					{/if}
+							{`${code} ${intention.text}`}
+						</button>
+						{#if credit && credit.seconds > 0}
+							<span
+								class="badge h-auto shrink-0 badge-outline px-2 py-0.5 text-base-content tabular-nums no-underline sm:ml-auto"
+							>
+								{#if credit.pomodoros > 0}
+									{formatPomodoros(credit.pomodoros)} ·
+								{/if}
+								{formatClock(credit.seconds)}<span class="sr-only">{' '}focus time</span>
+							</span>
+						{/if}
+					</div>
 				</div>
 			{/each}
 		</div>

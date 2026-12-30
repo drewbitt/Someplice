@@ -133,78 +133,91 @@
 	<title>Someplice - Your Goals</title>
 </svelte:head>
 
-<fieldset disabled={saving} class="min-w-0" aria-label="Goals">
-	<div class="flex flex-wrap items-center gap-y-2">
-		<h1 class="text-3xl font-bold">Goals</h1>
-		<div class="relative inline-flex items-center">
-			{#if editButtonActive}
-				<span
-					aria-hidden="true"
-					class="pointer-events-none absolute -top-1 right-0 z-10 badge badge-xs badge-secondary"
-				></span>
-				<button class="btn mx-2" disabled={saving} onclick={closeEditor}>Cancel</button>
-			{/if}
-			<button
-				class="btn mx-2"
-				disabled={
-					saving ||
-					creatingGoal ||
-					!dragDisabled ||
-					(editButtonActive && !saveButtonEnabled) ||
-					(noGoals && inactiveGoals.length === 0)
-				}
-				onclick={handleEditButtonClick}
-			>
-				{editButtonActive ? 'Save' : 'Edit'}
-			</button>
+<div class="mx-auto max-w-4xl">
+	<fieldset disabled={saving} class="min-w-0" aria-label="Goals">
+		<div class="mb-4 flex flex-wrap items-center justify-between gap-3">
+			<h1 class="text-3xl font-bold">Goals</h1>
+			<div class="flex flex-wrap items-center gap-2">
+				<div class="relative inline-flex items-center gap-2">
+					{#if editButtonActive}
+						<span
+							aria-hidden="true"
+							class="pointer-events-none absolute -top-1 right-0 z-10 badge badge-xs badge-secondary"
+						></span>
+						<button class="btn btn-ghost btn-sm" disabled={saving} onclick={closeEditor}>
+							Cancel
+						</button>
+					{/if}
+					<button
+						class="btn btn-sm {editButtonActive ? 'btn-primary' : ''}"
+						disabled={
+							saving ||
+							creatingGoal ||
+							!dragDisabled ||
+							(editButtonActive && !saveButtonEnabled) ||
+							(noGoals && inactiveGoals.length === 0)
+						}
+						onclick={handleEditButtonClick}
+					>
+						{editButtonActive ? 'Save' : 'Edit'}
+					</button>
+				</div>
+				<div class="relative inline-flex items-center">
+					{#if !dragDisabled}
+						<span
+							aria-hidden="true"
+							class="pointer-events-none absolute -top-1 right-0 z-10 badge badge-xs badge-secondary"
+						></span>
+					{/if}
+					<button
+						class="btn btn-ghost btn-sm"
+						disabled={creatingGoal || editButtonActive || noGoals}
+						onclick={handleRenumberButtonClick}
+					>
+						{dragDisabled ? 'Enable renumber goals' : 'Disable renumber goals'}
+					</button>
+				</div>
+			</div>
 		</div>
-		<div class="relative inline-flex items-center">
-			{#if !dragDisabled}
-				<span
-					aria-hidden="true"
-					class="pointer-events-none absolute -top-1 right-0 z-10 badge badge-xs badge-secondary"
-				></span>
-			{/if}
-			<button
-				class="btn mx-2"
-				disabled={creatingGoal || editButtonActive || noGoals}
-				onclick={handleRenumberButtonClick}
-			>
-				{dragDisabled ? 'Enable renumber goals' : 'Disable renumber goals'}
-			</button>
-		</div>
-	</div>
-	<div
-		role="list"
-		id="goals-list-container"
-		class="mt-2.5 grid gap-2.5 overflow-hidden"
-		use:dndzone={{ items: displayedGoals, dragDisabled: dragDisabled || saving }}
-		onconsider={handleDndConsider}
-		onfinalize={handleDndFinalize}
-	>
-		{#each displayedGoals as goal (goal.id)}
-			<GoalBoxComponent
-				{goal}
-				onEdit={(fields) => editGoal(goal.id, fields)}
-				currentlyEditing={editButtonActive}
-				priority={data.priorities.find((p) => p.goalId === goal.id)}
-			/>
-		{/each}
-	</div>
-	<!-- Inside the dndzone it became a droppable item: dragging the "+ New
-	Goal" card appended a broken goal instead of opening the editor. -->
-	<NewGoalBoxComponent
-		{goals}
-		bind:creating={creatingGoal}
-		disabled={editButtonActive || saving}
-		onstart={() => (dragDisabled = true)}
-	/>
-	{#if inactiveGoals.length > 0}
-		<h2 class="text-3xl font-bold">Inactive Goals</h2>
-		<div role="list" id="inactive-goals-list-container" class="mt-2.5 grid gap-2.5 overflow-hidden">
-			{#each inactiveGoals as goal (goal.id)}
-				<GoalBoxComponent {goal} currentlyEditing={editButtonActive} isInactiveGoal={true} />
+		<div
+			role="list"
+			id="goals-list-container"
+			class={[
+				'grid gap-3 overflow-hidden',
+				dragDisabled && !editButtonActive ? 'md:grid-cols-2' : ''
+			]}
+			use:dndzone={{ items: displayedGoals, dragDisabled: dragDisabled || saving }}
+			onconsider={handleDndConsider}
+			onfinalize={handleDndFinalize}
+		>
+			{#each displayedGoals as goal (goal.id)}
+				<GoalBoxComponent
+					{goal}
+					onEdit={(fields) => editGoal(goal.id, fields)}
+					currentlyEditing={editButtonActive}
+					priority={data.priorities.find((p) => p.goalId === goal.id)}
+				/>
 			{/each}
 		</div>
-	{/if}
-</fieldset>
+		<!-- Inside the dndzone it became a droppable item: dragging the "+ New
+		Goal" card appended a broken goal instead of opening the editor. -->
+		<NewGoalBoxComponent
+			{goals}
+			bind:creating={creatingGoal}
+			disabled={editButtonActive || saving}
+			onstart={() => (dragDisabled = true)}
+		/>
+		{#if inactiveGoals.length > 0}
+			<h2 class="mt-8 text-2xl font-bold">Inactive Goals</h2>
+			<div
+				role="list"
+				id="inactive-goals-list-container"
+				class="mt-3 grid gap-3 overflow-hidden md:grid-cols-2"
+			>
+				{#each inactiveGoals as goal (goal.id)}
+					<GoalBoxComponent {goal} currentlyEditing={editButtonActive} isInactiveGoal={true} />
+				{/each}
+			</div>
+		{/if}
+	</fieldset>
+</div>

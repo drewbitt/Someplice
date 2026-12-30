@@ -36,6 +36,10 @@
 		if (autofocus) input.focus();
 	});
 
+	export function focus() {
+		input?.focus();
+	}
+
 	function handleKeydown(event: KeyboardEvent) {
 		if (!onSubmitShortcut) return;
 		// Guard IME composition so confirming a candidate with Enter never submits.

@@ -11,7 +11,7 @@
 <script lang="ts">
 	import type { Goal } from '#lib/orpc/types.js';
 	import { goalColorForIntention, goalOrderNumberForId } from '#lib/utils/index.js';
-	import { groupNotDones, intentionMatchKey, type NotDoneGroup } from '#lib/utils/notDones.js';
+	import { filterNotDoneGroups, groupNotDones, type NotDoneGroup } from '#lib/utils/notDones.js';
 	import { modalDialog } from '#lib/attachments/modal-dialog.js';
 	import { notDoneSkips } from '#lib/stores/notDoneSkips.svelte.js';
 	import { tick, untrack } from 'svelte';
@@ -60,27 +60,22 @@
 		focusToggle();
 	};
 
-	let groups = $derived.by(() => {
-		const planned = new Set(plannedIntentions.map((i) => intentionMatchKey(i.goalId, i.text)));
-		return groupNotDones(recentIntentions)
-			.filter(
-				(group) =>
-					goals.some(
-						(goal) =>
-							goal.id === group.representative.goalId && goal.active === 1 && goal.orderNumber > 0
-					) &&
-					// Local preferences apply after hydration so the first client render
-					// matches the server, which cannot read this browser's storage.
-					(!mounted.current || !notDoneSkips.isSkipped(group.representative, today)) &&
-					!planned.has(intentionMatchKey(group.representative.goalId, group.representative.text))
-			)
-			.sort(
-				(a, b) =>
-					b.representative.date.localeCompare(a.representative.date) ||
-					goalOrderNumberForId(a.representative.goalId, goals) -
-						goalOrderNumberForId(b.representative.goalId, goals)
-			);
-	});
+	const grouped = $derived(groupNotDones(recentIntentions));
+	let groups = $derived(
+		filterNotDoneGroups(
+			grouped,
+			goals,
+			plannedIntentions,
+			// Local preferences apply after hydration so the first client render
+			// matches the server, which cannot read this browser's storage.
+			(item) => mounted.current && notDoneSkips.isSkipped(item, today)
+		).sort(
+			(a, b) =>
+				b.representative.date.localeCompare(a.representative.date) ||
+				goalOrderNumberForId(a.representative.goalId, goals) -
+					goalOrderNumberForId(b.representative.goalId, goals)
+		)
+	);
 
 	const codeFor = (group: NotDoneGroup) =>
 		`${goalOrderNumberForId(group.representative.goalId, goals)}${group.representative.subIntentionQualifier ?? ''}${')'.repeat(1 + group.missCount)}`;
