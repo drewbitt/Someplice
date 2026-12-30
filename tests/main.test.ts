@@ -950,7 +950,7 @@ test('Tomorrow drafts save via Shift+I, survive adding today items, and prefill 
 	const todayEditor = page.locator('.goal__editor__textarea').first();
 	await todayEditor.fill('1) Second today item');
 	await page.getByRole('button', { name: /Set .* intentions/ }).click();
-	await expect(page.getByText('1) Second today item')).toBeVisible();
+	await expect(page.getByRole('button', { name: '1) Second today item' })).toBeVisible();
 	await expect(draftToggle).toBeVisible();
 
 	// Simulate starting a fresh empty day: draft prefills the editor without auto-committing
@@ -966,7 +966,7 @@ test('Tomorrow drafts save via Shift+I, survive adding today items, and prefill 
 	).toBeVisible();
 	await expect(page.locator('.goal__editor__textarea')).toHaveValue('1) Tomorrow task');
 	await page.getByRole('button', { name: /Set .* intentions/ }).click();
-	await expect(page.getByText('1) Tomorrow task')).toBeVisible();
+	await expect(page.getByRole('button', { name: '1) Tomorrow task' })).toBeVisible();
 
 	const db3 = openTestDb();
 	try {
