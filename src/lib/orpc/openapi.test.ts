@@ -1319,3 +1319,81 @@ it('supports scoped /settings and /drafts endpoints with validation and tenant i
 		await db.destroy();
 	}
 });
+
+it('emits boolean OpenAPI schema for GET /goals, coerces active query, filters nextAction to active goals, and allows HEAD on public docs', async () => {
+	const db = createDb(':memory:');
+	setDb(db);
+	await runMigrations(db);
+	try {
+		const alice = await seedTestUser(db, createTestUser('alice-schema', 'alice'));
+		const token = await createApiToken(db, alice.id, {
+			name: 'full',
+			scopes: ['goals:read', 'goals:write', 'intentions:write', 'today:read']
+		});
+
+		const headSpecUrl = new URL('http://localhost/api/v1/openapi.json');
+		const headRes = await handleApiV1Request(
+			new Request(headSpecUrl, { method: 'HEAD' }),
+			headSpecUrl
+		);
+		expect(headRes.status).toBe(200);
+
+		const specRes = await handleApiV1Request(new Request(headSpecUrl), headSpecUrl);
+		const spec = (await specRes.json()) as {
+			paths: {
+				'/goals': {
+					get: {
+						parameters: Array<{
+							name: string;
+							schema: { type?: string; default?: unknown };
+						}>;
+					};
+				};
+			};
+		};
+		const activeParam = spec.paths['/goals'].get.parameters.find((p) => p.name === 'active');
+		expect(activeParam?.schema).toMatchObject({ type: 'boolean', default: true });
+
+		const g1 = (
+			(await (
+				await call('/goals', token.token, {
+					method: 'POST',
+					body: JSON.stringify({ title: 'First', color: 'navy' })
+				})
+			).json()) as { goal: { id: number } }
+		).goal;
+		const g2 = (
+			(await (
+				await call('/goals', token.token, {
+					method: 'POST',
+					body: JSON.stringify({ title: 'Second', color: 'teal' })
+				})
+			).json()) as { goal: { id: number } }
+		).goal;
+
+		await call('/intentions/batch', token.token, {
+			method: 'POST',
+			body: JSON.stringify({ text: '1) Archived task\n2) Active task' })
+		});
+		expect((await call(`/goals/${g1.id}/archive`, token.token, { method: 'POST' })).status).toBe(
+			200
+		);
+
+		const activeGoals = (await (await call('/goals?active=true', token.token)).json()) as {
+			goals: Array<{ id: number }>;
+		};
+		expect(activeGoals.goals.map((g) => g.id)).toEqual([g2.id]);
+		const archivedGoals = (await (await call('/goals?active=false', token.token)).json()) as {
+			goals: Array<{ id: number }>;
+		};
+		expect(archivedGoals.goals.map((g) => g.id)).toEqual([g1.id]);
+		expect((await call('/goals?active=bogus', token.token)).status).toBe(400);
+
+		const todayBody = (await (await call('/today', token.token)).json()) as {
+			nextAction: { text: string; goalId: number } | null;
+		};
+		expect(todayBody.nextAction).toMatchObject({ goalId: g2.id, text: 'Active task' });
+	} finally {
+		await db.destroy();
+	}
+});

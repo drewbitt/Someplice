@@ -64,7 +64,7 @@ export interface IntentionDrafts {
 	subIntentionQualifier: string | null;
 	text: string;
 	updatedAt: string;
-	userId: string;
+	userId: UserId;
 }
 
 export interface Intentions {

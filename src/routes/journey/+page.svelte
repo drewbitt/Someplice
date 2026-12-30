@@ -76,6 +76,8 @@
 			const outcome = outcomesByDate.get(date);
 			const dayVerdicts = outcome?.id != null ? (verdictsByOutcome.get(outcome.id) ?? []) : [];
 			if (dayVerdicts.some((v) => selectedGoalIds.has(v.goalId))) return true;
+			const dayFocus = focusByDate[date] ?? [];
+			if (dayFocus.some((s) => s.goalId !== null && selectedGoalIds.has(s.goalId))) return true;
 			const dayMilestones = milestonesByDate.get(date) ?? [];
 			return dayMilestones.some((m) => selectedGoalIds.has(m.goalId));
 		});
@@ -96,8 +98,9 @@
 	function jumpToDate(date: string) {
 		const el = document.getElementById(`journey-day-${date}`);
 		if (!el) return;
-		const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-		el.scrollIntoView({ behavior: reducedMotion ? 'auto' : 'smooth', block: 'start' });
+		// Cards >= 3 use content-visibility: auto, so smooth scrolling overshoots
+		// against intrinsic size estimates; jump instantaneously then focus heading.
+		el.scrollIntoView({ behavior: 'instant', block: 'start' });
 		el.querySelector<HTMLHeadingElement>('h2')?.focus({ preventScroll: true });
 	}
 
@@ -158,7 +161,7 @@
 <div class="mx-auto max-w-6xl">
 	<header class="grid gap-3 border-b border-base-300 pb-4">
 		<h1 class="text-3xl font-bold text-balance">My daily progress</h1>
-		{#if data.goals.length > 0}
+		{#if data.goals.length > 0 && noJourneyDays}
 			<GoalBadges
 				goals={data.goals}
 				label="Filter Journey by goal"
@@ -214,6 +217,7 @@
 				{#each filteredDates as date, i (date)}
 					{const gap = $derived(daysWithoutEntries(date, filteredDates[i + 1]))}
 					{const outcome = $derived(outcomesByDate.get(date))}
+					{const allDayIntentions = $derived(intentionsByDate[date] ?? [])}
 					{const dayGoals = $derived(
 						hasGoalFilter
 							? (goalsByDate[date] ?? data.goals).filter(
@@ -223,8 +227,8 @@
 					)}
 					{const dayIntentions = $derived(
 						hasGoalFilter
-							? (intentionsByDate[date] ?? []).filter((item) => selectedGoalIds.has(item.goalId))
-							: (intentionsByDate[date] ?? [])
+							? allDayIntentions.filter((item) => selectedGoalIds.has(item.goalId))
+							: allDayIntentions
 					)}
 					{const dayVerdicts = $derived(
 						outcome?.id != null
@@ -240,10 +244,18 @@
 							? milestonesByDate.get(date)?.filter((m) => selectedGoalIds.has(m.goalId))
 							: milestonesByDate.get(date)
 					)}
+					{const dayFocusSessions = $derived(
+						hasGoalFilter
+							? (focusByDate[date] ?? []).filter(
+									(s) => s.goalId !== null && selectedGoalIds.has(s.goalId)
+								)
+							: (focusByDate[date] ?? [])
+					)}
 					<JourneyDayBox
 						goals={dayGoals}
 						{date}
 						intentions={dayIntentions}
+						allIntentions={allDayIntentions}
 						reviewed={outcome?.reviewed === 1}
 						verdicts={dayVerdicts}
 						priorities={activePriorities}
@@ -251,7 +263,7 @@
 							(activePriorities = priorities)
 						}
 						completedPriorities={dayMilestones}
-						focusSessions={focusByDate[date] ?? []}
+						focusSessions={dayFocusSessions}
 						deferRender={i >= 3}
 						onDayChanged={() => refreshDay(date)}
 					/>

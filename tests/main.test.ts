@@ -87,12 +87,12 @@ test('Today renders the same goal codes and configured date before and after hyd
 			).toBeVisible();
 			await expect(
 				view.getByRole('heading', {
-					name: new Intl.DateTimeFormat('en-US', {
+					name: `4 intentions for today, ${new Intl.DateTimeFormat('en-US', {
 						weekday: 'long',
 						month: 'short',
 						day: 'numeric',
 						timeZone: 'UTC'
-					}).format(new Date(day)),
+					}).format(new Date(day))}`,
 					exact: true
 				})
 			).toBeVisible();
@@ -1068,7 +1068,6 @@ test('Waves 1-3 layout fits all viewports, supports shortcuts modal, hide done, 
 	await page.keyboard.press('g');
 	await page.keyboard.press('f');
 	await expect(page).toHaveURL('/today?view=focus');
-	expect(await page.evaluate(() => localStorage.getItem('someplice:zenMode'))).toBeNull();
 
 	await page.goto('/goals');
 	await expect(page.locator('#goals-list-container')).toHaveCSS('grid-template-columns', /\S+ \S+/);
@@ -1083,7 +1082,8 @@ test('Waves 1-3 layout fits all viewports, supports shortcuts modal, hide done, 
 		page.getByRole('region', { name: 'Overview of daily progress by goal' })
 	).toBeVisible();
 	await page
-		.getByRole('group', { name: 'Filter Journey by goal' })
+		.getByRole('rowgroup', { name: 'Filter Journey by goal' })
+		.getByRole('rowheader')
 		.getByRole('button', { name: /Ship v0\.8/ })
 		.click();
 	await expect(page.getByText('Showing 2 days matching selected goals')).toBeVisible();

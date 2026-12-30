@@ -6,7 +6,7 @@ import {
   type Image,
   List,
 } from "@raycast/api";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   type FocusControlInput,
   type FocusKind,
@@ -44,6 +44,7 @@ const HOURGLASS_CONTROLS: Array<{
 interface ActiveTimerProps {
   sectionTitle: string;
   timer: {
+    id?: string;
     kind: FocusKind;
     status: string;
     intentionText: string | null;
@@ -74,8 +75,10 @@ export function ActiveTimerSection({
   onAction,
   onExpire,
 }: ActiveTimerProps) {
-  const { kind, status, intentionText, remainingSeconds, endsAt } = timer;
+  const { id: sessionId, kind, status, intentionText, remainingSeconds, endsAt } = timer;
   const isPaused = status === "paused";
+  const expiredKeyRef = useRef<string | null>(null);
+  const expiryKey = `${sessionId ?? `${kind}:${intentionText ?? ""}`}:${endsAt ?? ""}`;
   const [liveRemaining, setLiveRemaining] = useState(() =>
     computeRemaining(status, remainingSeconds, endsAt, Date.now() + remainingSeconds * 1000),
   );
@@ -84,23 +87,28 @@ export function ActiveTimerSection({
     const fallbackTarget = Date.now() + remainingSeconds * 1000;
     const initial = computeRemaining(status, remainingSeconds, endsAt, fallbackTarget);
     setLiveRemaining(initial);
-    if (status !== "running") return;
-    if (initial <= 0) {
-      onExpire?.();
+    if (status !== "running") {
+      expiredKeyRef.current = null;
       return;
     }
-    let expired = false;
+    if (initial <= 0) {
+      if (expiredKeyRef.current !== expiryKey) {
+        expiredKeyRef.current = expiryKey;
+        onExpire?.();
+      }
+      return;
+    }
     const id = setInterval(() => {
       const next = computeRemaining(status, remainingSeconds, endsAt, fallbackTarget);
       setLiveRemaining(next);
-      if (next <= 0 && !expired) {
-        expired = true;
+      if (next <= 0 && expiredKeyRef.current !== expiryKey) {
+        expiredKeyRef.current = expiryKey;
         clearInterval(id);
         onExpire?.();
       }
     }, 1000);
     return () => clearInterval(id);
-  }, [status, remainingSeconds, endsAt, onExpire]);
+  }, [status, remainingSeconds, endsAt, expiryKey, onExpire]);
 
   return (
     <List.Section title={sectionTitle}>

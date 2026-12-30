@@ -201,7 +201,7 @@ function goalListChanged() {
 export const goals = {
 	list: authed
 		.route({ method: 'GET' })
-		.input(z.number().nonnegative().lte(1).optional().default(1))
+		.input(z.int().min(0).max(1).optional().default(1))
 		.handler(
 			async ({ context, input }) =>
 				await getDb()
@@ -213,7 +213,7 @@ export const goals = {
 					.execute()
 		),
 	listGoalsSortedByDate: authed
-		.input(z.number().nonnegative().lte(1).optional().default(1))
+		.input(z.int().min(0).max(1).optional().default(1))
 		.handler(async ({ context, input }) => {
 			const goalsWithDate = await sql<
 				Goal & { date?: string | null; startDate?: string | null; endDate?: string | null }
@@ -275,7 +275,7 @@ export const goals = {
 	listGoalsOnDate: authed
 		.input(
 			z.object({
-				active: z.number().nonnegative().lte(1).optional().default(1),
+				active: z.int().min(0).max(1).optional().default(1),
 				date: z.date()
 			})
 		)

@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { refreshAll } from '$app/navigation';
+	import { invalidate } from '$app/navigation';
 	import { orpc } from '#lib/orpc/client.js';
 	import GenericModal from '../shared/GenericModal.svelte';
 	import GoalDateDisplay from './GoalDateDisplay.svelte';
@@ -11,12 +11,14 @@
 
 	let {
 		goal,
+		allGoals,
 		onEdit,
 		currentlyEditing,
 		priority,
 		isInactiveGoal = false
 	}: {
 		goal: Goal;
+		allGoals?: Pick<Goal, 'id' | 'color'>[];
 		onEdit?: (fields: Partial<Pick<Goal, 'title' | 'description' | 'color'>>) => void;
 		currentlyEditing: boolean;
 		priority?: Priority | null;
@@ -39,12 +41,12 @@
 			try {
 				const deleteResult = await orpc().goals.delete(goal.id);
 				if (deleteResult.length > 0) {
-					await refreshAll();
+					await invalidate('app:goals');
 				}
 			} catch (error: unknown) {
-				if (error instanceof Error) {
-					goalPageErrorStore.setError(error.message);
-				}
+				goalPageErrorStore.setError(
+					error instanceof Error ? error.message : 'Could not delete goal.'
+				);
 			}
 		}
 	};
@@ -58,12 +60,12 @@
 			try {
 				const archiveResult = await orpc().goals.archive(goal.id);
 				if (archiveResult[0]?.numUpdatedRows !== undefined && archiveResult[0].numUpdatedRows > 0) {
-					await refreshAll();
+					await invalidate('app:goals');
 				}
 			} catch (error: unknown) {
-				if (error instanceof Error) {
-					goalPageErrorStore.setError(error.message);
-				}
+				goalPageErrorStore.setError(
+					error instanceof Error ? error.message : 'Could not archive goal.'
+				);
 			}
 		}
 	};
@@ -76,11 +78,11 @@
 		if (goal.id) {
 			try {
 				await orpc().goals.restore(goal.id);
-				await refreshAll();
+				await invalidate('app:goals');
 			} catch (error: unknown) {
-				if (error instanceof Error) {
-					goalPageErrorStore.setError(error.message);
-				}
+				goalPageErrorStore.setError(
+					error instanceof Error ? error.message : 'Could not restore goal.'
+				);
 			}
 		}
 	};
@@ -97,8 +99,8 @@
 	<div
 		style:--goal-color={goal.color}
 		class="grid min-h-24 flex-1 grid-cols-[minmax(0,3rem)_minmax(0,1fr)] gap-3 leading-none {editing
-			? 'border-s-4 border-[var(--goal-color)] bg-base-200 py-2'
-			: 'bg-[var(--goal-color)] p-1'}"
+			? 'border-s-4 border-(--goal-color) bg-base-200 py-2'
+			: 'bg-(--goal-color) p-1'}"
 	>
 		<span
 			class={[
@@ -141,6 +143,7 @@
 		<div class="goal-box-details flex min-w-0 flex-col gap-2 py-1 pr-2">
 			<GoalTitleRow
 				goalId={goal.id}
+				{allGoals}
 				bind:title={() => goal.title, (title) => onEdit?.({ title })}
 				{currentlyEditing}
 				{isInactiveGoal}
@@ -159,8 +162,9 @@
 	</div>
 	{#if !isInactiveGoal}
 		<button
-			class="block w-full truncate goal-surface px-3 py-1.5 text-left text-sm font-semibold goal-tint-text hover:underline"
-			style="--goal-color: {goal.color}"
+			type="button"
+			class="line-clamp-2 block w-full goal-surface px-3 py-1.5 text-left text-sm font-semibold wrap-anywhere goal-tint-text hover:underline"
+			style:--goal-color={goal.color}
 			onclick={openPriorityModal}
 		>
 			Top Priority | {priority?.text ?? '+'}{#if priority?.checkInDate}
@@ -172,6 +176,7 @@
 				bind:showModal={showPriorityModal}
 				{goal}
 				{priority}
+				onSaved={() => invalidate('app:goals')}
 				onError={(message) => goalPageErrorStore.setError(message)}
 			/>
 		{/if}

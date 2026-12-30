@@ -54,14 +54,14 @@ export const priorities = {
 		.input(
 			z
 				.object({
-					goalId: z.number().optional(),
+					goalId: z.int().positive().optional(),
 					startDate: z.date().optional(),
 					endDate: z.date().optional(),
 					...PaginationSchema.shape
 				})
 				.refine((data) => Boolean(data.startDate) === Boolean(data.endDate), {
 					message: 'Both startDate and endDate must be provided together.',
-					path: ['startDate', 'endDate']
+					path: ['endDate']
 				})
 				.optional()
 		)

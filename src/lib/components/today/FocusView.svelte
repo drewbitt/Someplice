@@ -64,6 +64,7 @@
 	);
 
 	const headingId = $props.id();
+	let lastRandomId: number | null = null;
 	let showAssignmentModal = $state(false);
 	let assignmentTarget: TimerSession | null = null;
 	let assignmentIntentions = $state.raw<TimerSnapshot['creditIntentions']>([]);
@@ -173,42 +174,38 @@
 
 	async function deferToEnd(id: number) {
 		if (pending || !timerState || plan.today !== timerState.day) return;
-		const ordered = plan.intentions.filter(
-			(item): item is Intention & { id: number } => item.id !== null
-		);
-		const target = ordered.find((item) => item.id === id);
-		if (!target) return;
-		const nextOrder = [...ordered.filter((item) => item.id !== id), target];
 		try {
 			await timer.mutate(async () => {
-				await orpc().intentions.reorder(
-					nextOrder.map((item, index) => ({ id: item.id, orderNumber: index + 1 }))
-				);
-				if (timerState) {
-					const moved = timerState.intentions.find((item) => item.id === id);
-					if (moved) {
-						timer.details = {
-							...timerState,
-							intentions: [...timerState.intentions.filter((item) => item.id !== id), moved]
-						};
-					}
-				}
-				if (focusSelection === id) timer.selections.focus = null;
+				await orpc().intentions.moveToEnd({ id });
+				const reordered = timerState.intentions.some((item) => item.id === id)
+					? [
+							...timerState.intentions.filter((item) => item.id !== id),
+							timerState.intentions.find((item) => item.id === id)!
+						]
+					: timerState.intentions;
+				timer.details = { ...timerState, intentions: reordered };
+				const next = reordered.find((item) => item.id !== id) ?? null;
+				if (focusSelection === id) timer.selections.focus = next?.id ?? null;
 				timer.announcement = 'Intention moved to the end of today.';
 				await tick();
 				if (document.activeElement === document.body) focusHeading?.focus();
 			});
 			void refreshToday();
 		} catch (cause) {
-			timer.error = cause instanceof Error ? cause.message : 'Could not reorder intentions.';
+			timer.error = cause instanceof Error ? cause.message : 'Could not move intention to end.';
 		}
 	}
 
 	function pickRandomIntention() {
 		const list = timerState?.intentions ?? [];
 		if (list.length === 0) return;
-		const choice = list[Math.floor(Math.random() * list.length)];
-		if (choice) void chooseFocus(choice.id);
+		const pool =
+			list.length > 1 && lastRandomId !== null ? list.filter((i) => i.id !== lastRandomId) : list;
+		const choice = pool[Math.floor(Math.random() * pool.length)];
+		if (choice) {
+			lastRandomId = choice.id;
+			void chooseFocus(choice.id);
+		}
 	}
 
 	async function refreshToday() {
@@ -375,9 +372,7 @@
 			<div class="flex flex-wrap gap-2">
 				<button
 					type="button"
-					class="btn min-h-11 rounded-lg {breakSuggested
-						? 'border-transparent btn-soft'
-						: 'btn-primary'}"
+					class="btn min-h-11 rounded-lg btn-primary"
 					disabled={pending}
 					onclick={() => startWork(chosenIntention.id)}
 				>
@@ -410,7 +405,7 @@
 						disabled={pending}
 						onclick={() => chosenIntention.id !== null && void deferToEnd(chosenIntention.id)}
 					>
-						Defer to end
+						Move to end
 					</button>
 				{/if}
 				<button
@@ -429,6 +424,7 @@
 						<button
 							type="button"
 							class="btn min-h-10 rounded-lg border-transparent btn-soft btn-sm"
+							title={timerState.intentions[0].text}
 							disabled={pending}
 							onclick={() => chooseFocus(timerState.intentions[0].id)}
 						>
@@ -464,7 +460,7 @@
 		>
 			<button
 				type="button"
-				class="btn min-h-11 rounded-lg {breakSuggested
+				class="btn min-h-11 rounded-lg {!chosenIntention && breakSuggested
 					? 'btn-primary'
 					: 'border-transparent btn-soft'}"
 				disabled={pending}

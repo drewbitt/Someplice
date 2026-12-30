@@ -14,6 +14,9 @@
 	<p class="text-sm text-base-content/70">
 		{page.error?.message || 'An unexpected error occurred while rendering this page.'}
 	</p>
+	{#if page.error?.errorId}
+		<p class="font-mono text-xs text-base-content/50">Error ID: {page.error.errorId}</p>
+	{/if}
 	<div class="mt-2 flex flex-wrap justify-center gap-2">
 		<button type="button" class="btn btn-primary btn-sm" onclick={() => location.reload()}>
 			Try again

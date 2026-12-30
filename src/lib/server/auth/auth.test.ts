@@ -790,4 +790,16 @@ describe('redirect safety & OIDC state validation', () => {
 			}).success
 		).toBe(true);
 	});
+
+	it('blocks cross-scheme http Origin fallback when PROTOCOL_HEADER is set', async () => {
+		const { isCsrfSafe } = await import('./csrf.js');
+		vi.stubEnv('ORIGIN', '');
+		vi.stubEnv('SOMEPLICE_PUBLIC_ORIGIN', '');
+		vi.stubEnv('PROTOCOL_HEADER', 'x-forwarded-proto');
+		const req = new Request('https://app.example/api/rpc/goals/add', {
+			method: 'POST',
+			headers: { origin: 'http://app.example' }
+		});
+		expect(isCsrfSafe(req, 'https://app.example')).toBe(false);
+	});
 });

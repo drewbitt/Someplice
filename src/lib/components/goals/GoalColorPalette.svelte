@@ -1,24 +1,35 @@
 <script lang="ts">
+	import type { Goal } from '#lib/orpc/types.js';
 	import { modalDialog } from '#lib/attachments/modal-dialog.js';
 	import { orpc } from '#lib/orpc/client.js';
 	import { lightenHSL } from '#lib/utils/index.js';
 	import { colors } from './colors';
 
-	let { goalColor = $bindable(), goalId }: { goalColor: string; goalId?: number | null } = $props();
+	let {
+		goalColor = $bindable(),
+		goalId,
+		goals
+	}: {
+		goalColor: string;
+		goalId?: number | null;
+		goals?: Pick<Goal, 'id' | 'color'>[];
+	} = $props();
 	const headingId = $props.id();
 
 	let opened = $state(false);
 	let availableColorsPromise = $state<Promise<string[]> | undefined>(undefined);
 
+	function filterUnusedColors(allGoals: Pick<Goal, 'id' | 'color'>[]) {
+		const usedColors = new Set(
+			allGoals.filter((goal) => goalId == null || goal.id !== goalId).map((goal) => goal.color)
+		);
+		return colors.filter((color) => !usedColors.has(color));
+	}
+
 	function loadColors() {
-		availableColorsPromise = orpc()
-			.goals.list(1)
-			.then((allGoals) => {
-				const usedColors = new Set(
-					allGoals.filter((goal) => goalId == null || goal.id !== goalId).map((goal) => goal.color)
-				);
-				return colors.filter((color) => !usedColors.has(color));
-			});
+		availableColorsPromise = goals
+			? Promise.resolve(filterUnusedColors(goals))
+			: orpc().goals.list(1).then(filterUnusedColors);
 	}
 </script>
 

@@ -17,6 +17,7 @@ export interface JourneyWindow {
 export interface JourneyFocusSession {
 	id: string;
 	kind: 'pomodoro' | 'hourglass';
+	goalId: number | null;
 	intentionText: string | null;
 	elapsedSeconds: number;
 }

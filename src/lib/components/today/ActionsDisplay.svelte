@@ -10,14 +10,14 @@
 <script lang="ts">
 	import { orpc } from '#lib/orpc/client.js';
 	import { todayPageErrorStore } from '#lib/stores/errors.svelte.js';
-	import { goalColorForIntention, lightenHSL } from '#lib/utils/index.js';
+	import { goalColorForIntention } from '#lib/utils/index.js';
 	import { intentionMatchKey, pendingMissDays } from '#lib/utils/notDones.js';
 	import { tick } from 'svelte';
 	import { formatClock, formatPomodoros } from '#lib/focus.js';
 	import { getOptionalFocusTimer } from '#lib/stores/focus-timer.svelte.js';
 	import { dndzone, SOURCES, TRIGGERS, type DndEvent } from 'svelte-dnd-action';
 	import EllipsisVertical from 'virtual:icons/lucide/ellipsis-vertical';
-	import Menu from 'virtual:icons/lucide/menu';
+	import GripVertical from 'virtual:icons/lucide/grip-vertical';
 	import type { Goal, Intention } from '#lib/orpc/types.js';
 	import IntentionsModal from './IntentionsModal.svelte';
 
@@ -44,6 +44,7 @@
 	// The open modal tracks its own intention id: rendering it under the hover
 	// guard meant moving the mouse unmounted the dialog (and lost typed text).
 	let modalIntentionId = $state<number | null>(null);
+	let hideDoneButtonEl = $state<HTMLButtonElement | null>(null);
 
 	let goalById = $derived(new Map(goals.map((goal) => [goal.id, goal])));
 	let goalOrderNumbers = $derived(new Map(goals.map((goal) => [goal.id, goal.orderNumber])));
@@ -60,6 +61,13 @@
 		let count = 0;
 		for (const item of knownIntentions) {
 			if (item.status === 'done') count += 1;
+		}
+		return count;
+	});
+	let activeCount = $derived.by(() => {
+		let count = 0;
+		for (const item of knownIntentions) {
+			if (item.status !== 'not_today') count += 1;
 		}
 		return count;
 	});
@@ -120,6 +128,18 @@
 		const restoreFocus =
 			focused instanceof HTMLElement &&
 			(focused.id === `intention-text-${id}` || focused.id === `intention-${id}`);
+		const nextVisibleId =
+			hideCompleted && status === 'done'
+				? (() => {
+						const idx = visibleIntentions.findIndex((item) => item.id === id);
+						return (
+							visibleIntentions.slice(idx + 1).find((item) => item.id !== null)?.id ??
+							visibleIntentions.slice(0, Math.max(0, idx)).findLast((item) => item.id !== null)
+								?.id ??
+							null
+						);
+					})()
+				: null;
 		saving = true;
 		try {
 			const updated = await orpc().intentions.setCompletion({
@@ -136,18 +156,19 @@
 		} finally {
 			saving = false;
 			await tick();
-			if (restoreFocus && focused.isConnected && document.activeElement === document.body) {
-				focused.focus({ preventScroll: true });
+			if (restoreFocus && document.activeElement === document.body) {
+				if (focused.isConnected) {
+					focused.focus({ preventScroll: true });
+				} else if (nextVisibleId !== null) {
+					document
+						.getElementById(`intention-text-${nextVisibleId}`)
+						?.focus({ preventScroll: true });
+				} else {
+					hideDoneButtonEl?.focus({ preventScroll: true });
+				}
 			}
 		}
 		return false;
-	};
-
-	const lighterGoalColorForIntention = (goalColor: string) => {
-		if (goalColor === 'black') {
-			return 'grey';
-		}
-		return lightenHSL(goalColor, 0.2);
 	};
 
 	const handleDndConsider = (event: CustomEvent<DndEvent<Intention>>) => {
@@ -186,21 +207,20 @@
 
 <div class="rounded-xl bg-base-100">
 	<div class="flex flex-col gap-1.5">
-		{#if intentions.length > 0}
+		{#if knownIntentions.length > 0}
 			<div class="mb-3 flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1.5">
-				<div class="flex flex-wrap items-baseline gap-x-3 gap-y-0.5">
-					<h2 class="text-xl font-bold text-base-content tabular-nums sm:text-2xl">
-						{intentions.length}
-						{intentions.length === 1 ? 'intention' : 'intentions'} for today,
-					</h2>
-					<h2 class="text-xl font-bold text-base-content/55 tabular-nums sm:text-2xl">
+				<h2 class="text-xl font-bold text-base-content tabular-nums sm:text-2xl">
+					{knownIntentions.length}
+					{knownIntentions.length === 1 ? 'intention' : 'intentions'} for today,
+					<span class="text-base-content/55">
 						{todayHeadingFormatter.format(new Date(today))}
-					</h2>
-				</div>
+					</span>
+				</h2>
 				<div class="flex items-center gap-2 text-sm text-base-content/65">
-					<span class="tabular-nums">{doneCount} / {knownIntentions.length} done</span>
+					<span class="tabular-nums">{doneCount} / {activeCount} done</span>
 					{#if doneCount > 0}
 						<button
+							bind:this={hideDoneButtonEl}
 							type="button"
 							class="btn btn-ghost btn-xs"
 							aria-pressed={hideCompleted}
@@ -245,39 +265,27 @@
 					role="listitem"
 					aria-label="{code} {intention.text}"
 					aria-current={index === firstIncompleteIntentionIndex ? 'step' : undefined}
-					style="--goal-color: {goalColor}"
+					style:--goal-color={goalColor}
 					class={[
-						'intention-row group flex items-center border-l-4 border-transparent py-1.5 pr-3 pl-1.5' +
-							(index === firstIncompleteIntentionIndex ? ' mb-1' : ''),
-						{ 'current-intention': index === firstIncompleteIntentionIndex }
+						'intention-row group flex items-center border-l-4 border-transparent py-1.5 pr-1 pl-1.5',
+						{
+							'current-intention mb-1': index === firstIncompleteIntentionIndex
+						}
 					]}
 				>
-					<button
-						type="button"
-						disabled={saving || dragging}
-						aria-haspopup="dialog"
-						aria-label="Open intention menu"
-						class="flex size-8 shrink-0 items-center justify-center rounded-sm opacity-55 transition-opacity hover:bg-base-300 hover:!opacity-100 focus-visible:!opacity-100 [@media(hover:hover)]:opacity-0 [@media(hover:hover)]:group-focus-within:opacity-100 [@media(hover:hover)]:group-hover:opacity-70"
-						onclick={() => {
-							modalIntentionId = intention.id;
-							showIntentionModal = true;
-						}}
-					>
-						<EllipsisVertical class="size-4" aria-hidden="true" />
-					</button>
-					<Menu
-						class="hidden w-4 shrink-0 opacity-40 transition-opacity sm:block [@media(hover:hover)]:opacity-0 [@media(hover:hover)]:group-focus-within:opacity-60 [@media(hover:hover)]:group-hover:opacity-50"
+					<GripVertical
+						class="mr-1 hidden size-4 shrink-0 text-base-content/35 transition-opacity group-focus-within:opacity-75 group-hover:opacity-75 sm:block"
 						aria-hidden="true"
 					/>
 					<input
 						tabindex={-1}
-						id="intention-{intention.id}"
 						aria-labelledby="intention-text-{intention.id}"
+						id="intention-{intention.id}"
 						type="checkbox"
 						class={
 							index === firstIncompleteIntentionIndex
-								? 'ml-0.5 checkbox rounded-xs checkbox-md'
-								: 'ml-0.5 checkbox rounded-xs checkbox-sm'
+								? 'checkbox shrink-0 rounded-xs checkbox-md'
+								: 'checkbox shrink-0 rounded-xs checkbox-sm'
 						}
 						disabled={saving || dragging}
 						checked={intention.status === 'done'}
@@ -310,18 +318,16 @@
 									showIntentionModal = true;
 								}
 							}}
-							class="min-h-8 min-w-0 max-sm:basis-full py-0.5 text-left break-words goal-text sm:flex-1 {index ===
+							class="min-h-8 min-w-0 py-0.5 text-left wrap-break-word goal-text max-sm:basis-full sm:flex-1 {index ===
 							firstIncompleteIntentionIndex
 								? 'text-xl font-extrabold'
 								: intention.status === 'done'
-									? 'text-lg font-normal line-through'
+									? 'text-lg font-normal line-through opacity-60'
 									: 'text-lg font-bold'} {intention.status === 'not_today' ||
 							inactiveGoalIds.has(intention.goalId)
 								? 'italic'
 								: ''}"
-							style="--goal-color: {intention.status === 'done'
-								? lighterGoalColorForIntention(goalColor)
-								: goalColor}"
+							style:--goal-color={goalColor}
 						>
 							{`${code} ${intention.text}`}
 						</button>
@@ -336,6 +342,19 @@
 							</span>
 						{/if}
 					</div>
+					<button
+						type="button"
+						disabled={saving || dragging}
+						aria-haspopup="dialog"
+						aria-label="Open intention menu"
+						class="ml-1 flex size-8 shrink-0 items-center justify-center rounded-sm opacity-50 transition-opacity hover:bg-base-300 hover:opacity-100! focus-visible:opacity-100!"
+						onclick={() => {
+							modalIntentionId = intention.id;
+							showIntentionModal = true;
+						}}
+					>
+						<EllipsisVertical class="size-4" aria-hidden="true" />
+					</button>
 				</div>
 			{/each}
 		</div>

@@ -2,6 +2,7 @@ import type { PageServerLoad } from './$types';
 import { orpcLoad } from '#lib/orpc/load.js';
 
 export const load = (async (event) => {
+	event.depends('app:goals');
 	const [goals, inactiveGoals, priorities] = await orpcLoad(event, (t) =>
 		Promise.all([
 			t.goals.list(),

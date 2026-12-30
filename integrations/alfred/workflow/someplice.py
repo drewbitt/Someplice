@@ -187,26 +187,28 @@ def cmd_today() -> str:
         mark = {"done": "[x]", "not_today": "[-]"}.get(status, "[ ]")
         next_status = "pending" if status == "done" else "done"
         defer_status = "pending" if status == "not_today" else "not_today"
+        can_focus = status == "pending" and not timer
         mods = {
-            "cmd": mod(
-                focus_arg("start", kind="pomodoro", intentionId=iid),
-                "Start Pomodoro on this intention",
-            ),
             "alt": mod(
                 {"op": "status", "id": iid, "status": defer_status},
                 f"Mark {defer_status}",
             ),
             "ctrl": mod(app_url("/today"), "Open Today in browser"),
         }
-        if status == "pending":
+        if can_focus:
+            mods["cmd"] = mod(
+                focus_arg("start", kind="pomodoro", intentionId=iid),
+                "Start Pomodoro on this intention",
+            )
             mods["shift"] = mod(
                 focus_arg("start", kind="hourglass", intentionId=iid),
                 "Start Hourglass on this intention",
             )
         subtitle = (
             f"{goal_title.get(entry['goalId'], 'Goal')} · "
-            f"Enter: mark {next_status} · ⌘: Pomodoro"
-            f"{' · ⇧: Hourglass' if status == 'pending' else ''} · ⌥: {defer_status} · ⌃: open"
+            f"Enter: mark {next_status}"
+            f"{' · ⌘: Pomodoro · ⇧: Hourglass' if can_focus else ''}"
+            f" · ⌥: {defer_status} · ⌃: open"
         )
         items.append(
             item(
@@ -330,7 +332,7 @@ def _goal_picker_items(
 
     if not items:
         return error_items("No active goals", "Add a goal in Someplice first.")
-    return alfred_output(items, cache={"seconds": 60, "loosereload": True})
+    return alfred_output(items)
 
 
 def cmd_add_preview(query: str) -> str:

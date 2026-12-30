@@ -1,6 +1,6 @@
 import { Action, ActionPanel, Icon, List } from "@raycast/api";
 import { usePromise } from "@raycast/utils";
-import { type FocusKind, controlFocus, getBaseUrl, getFocus } from "./api";
+import { type FocusKind, controlFocus, getFocus, safeGetBaseUrl } from "./api";
 import { ActiveTimerSection } from "./components/ActiveTimerSection";
 import { makeActionRunner } from "./utils";
 
@@ -15,8 +15,20 @@ type StartOption = {
 
 export default function FocusTimerCommand() {
   const { data, isLoading, error, revalidate } = usePromise(getFocus);
-  const baseUrl = getBaseUrl();
+  const baseUrl = safeGetBaseUrl();
   const run = makeActionRunner(revalidate);
+
+  if (!baseUrl) {
+    return (
+      <List>
+        <List.EmptyView
+          icon={Icon.ExclamationMark}
+          title="Invalid Someplice URL"
+          description="Someplice URL must start with http:// or https:// in Raycast preferences."
+        />
+      </List>
+    );
+  }
 
   const active = data?.active;
   const prefs = data?.preferences;
@@ -31,6 +43,13 @@ export default function FocusTimerCommand() {
                 : 0)),
         )
       : 0;
+  const activeEndsAt =
+    active && active.status === "running" && active.lastStartedAt !== null
+      ? new Date(
+          active.lastStartedAt +
+            (active.plannedSeconds - active.elapsedSeconds) * 1000,
+        ).toISOString()
+      : null;
 
   const quickStarts: StartOption[] = prefs
     ? [
@@ -88,11 +107,12 @@ export default function FocusTimerCommand() {
         <ActiveTimerSection
           sectionTitle="Running / Paused"
           timer={{
+            id: active.id,
             kind: active.kind,
             status: active.status,
             intentionText: active.intentionText,
             remainingSeconds: activeRemaining,
-            endsAt: null,
+            endsAt: activeEndsAt,
           }}
           baseUrl={baseUrl}
           onAction={run}

@@ -8,6 +8,9 @@ import type { UserId } from '#lib/types/auth.js';
 import type { Goal } from '#lib/orpc/types.js';
 import { dateKeyInZone } from '#lib/utils/index.js';
 import { parseIntentionDraft } from '#lib/utils/intentions-parser.js';
+import { SubIntentionQualifierSchema } from './drafts.js';
+
+export { SubIntentionQualifierSchema };
 
 export const PUBLIC_GOAL_COLUMNS = [
 	'id',
@@ -39,50 +42,37 @@ export const PUBLIC_PRIORITY_COLUMNS = [
 	'reflection'
 ] as const;
 
-export const PersistedId = z.number().int().positive();
-
-export const SubIntentionQualifierSchema = z
-	.string()
-	.regex(/^[a-z]{0,3}$/)
-	.nullable()
-	.optional()
-	.default(null)
-	.transform((v) => v || null);
+export const PersistedId = z.int().positive();
 
 export const StructuredIntentionItemSchema = z
-	.object({
+	.strictObject({
 		goalId: PersistedId.optional(),
-		goalOrderNumber: z.number().int().min(1).max(9).optional(),
+		goalOrderNumber: z.int().min(1).max(9).optional(),
 		text: z.string().trim().min(1).max(1000),
 		subIntentionQualifier: SubIntentionQualifierSchema
 	})
-	.strict()
 	.refine((v) => v.goalId !== undefined || v.goalOrderNumber !== undefined, {
 		message: 'Provide either goalId or goalOrderNumber.'
 	});
 
 export type StructuredIntentionItem = z.output<typeof StructuredIntentionItemSchema>;
 
-export const ShorthandTextInputSchema = z
-	.object({
-		text: z
-			.string()
-			.trim()
-			.min(1)
-			.max(8000)
-			.describe('Multi-line Intend shorthand, e.g. "1) Ship PR\\n2a) Run 5k"')
-	})
-	.strict();
+export const ShorthandTextInputSchema = z.strictObject({
+	text: z
+		.string()
+		.trim()
+		.min(1)
+		.max(8000)
+		.describe('Multi-line Intend shorthand, e.g. "1) Ship PR\\n2a) Run 5k"')
+});
 
 JSON_SCHEMA_REGISTRY.add(ShorthandTextInputSchema, {
 	examples: [{ text: '1) Review PR\n2a) Run 5k' }]
 });
 
-export const OptionalShorthandTextInputSchema = z
-	.object({
-		text: z.string().max(8000).describe('Multi-line Intend shorthand (empty string clears drafts).')
-	})
-	.strict();
+export const OptionalShorthandTextInputSchema = z.strictObject({
+	text: z.string().max(8000).describe('Multi-line Intend shorthand (empty string clears drafts).')
+});
 
 JSON_SCHEMA_REGISTRY.add(OptionalShorthandTextInputSchema, {
 	examples: [{ text: '1) Prep demo\n2a) Stretch' }]
@@ -90,11 +80,11 @@ JSON_SCHEMA_REGISTRY.add(OptionalShorthandTextInputSchema, {
 
 export const BatchCreateIntentionsInputSchema = z.union([
 	ShorthandTextInputSchema,
-	z.object({ items: z.array(StructuredIntentionItemSchema).min(1).max(50) }).strict()
+	z.strictObject({ items: z.array(StructuredIntentionItemSchema).min(1).max(50) })
 ]);
 export const ReplaceDraftsInputSchema = z.union([
 	OptionalShorthandTextInputSchema,
-	z.object({ items: z.array(StructuredIntentionItemSchema).max(50) }).strict()
+	z.strictObject({ items: z.array(StructuredIntentionItemSchema).max(50) })
 ]);
 export const AppendDraftsInputSchema = BatchCreateIntentionsInputSchema;
 
@@ -139,15 +129,16 @@ export interface NormalizedIntentionItem {
 /**
  * Resolves `goalId` or `goalOrderNumber` references against a single `goals` query
  * inside `trx`, enforcing tenant ownership and active-slot lookup.
+ * When passing `allUserGoals`, include both active and archived goals for the user.
  */
 export async function resolveGoalIds(
 	trx: Transaction<DB> | Kysely<DB>,
 	userId: UserId,
 	items: ReadonlyArray<StructuredIntentionItem>,
-	preloadedGoals?: ReadonlyArray<{ id: number | null; active: number; orderNumber: number }>
+	allUserGoals?: ReadonlyArray<{ id: number | null; active: number; orderNumber: number }>
 ): Promise<NormalizedIntentionItem[]> {
 	const userGoals =
-		preloadedGoals ??
+		allUserGoals ??
 		(await trx
 			.selectFrom('goals')
 			.select(['id', 'active', 'orderNumber'])

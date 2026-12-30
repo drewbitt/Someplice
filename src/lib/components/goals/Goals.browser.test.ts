@@ -66,7 +66,7 @@ test('goal creation preserves a failed draft, supports Enter and prevents duplic
 	});
 	finish({ id: 2 });
 	await expect.element(screen.getByRole('button', { name: 'New Goal', exact: true })).toHaveFocus();
-	expect(api.refresh).toHaveBeenCalledOnce();
+	expect(api.invalidate).toHaveBeenCalledExactlyOnceWith('app:goals');
 	expect(api.editGoals).not.toHaveBeenCalled();
 });
 
@@ -92,7 +92,7 @@ test('a successful creation closes the draft even when refreshing fails', async 
 	const screen = await render(GoalsPage, {
 		data: { goals: [], inactiveGoals: [], priorities: [] }
 	});
-	api.refresh.mockRejectedValueOnce(new Error('Offline'));
+	api.invalidate.mockRejectedValueOnce(new Error('Offline'));
 	await screen.getByRole('button', { name: 'New Goal', exact: true }).click();
 	await screen.getByRole('textbox', { name: 'Goal title' }).fill('Created once');
 	await screen.getByRole('button', { name: 'Create goal', exact: true }).click();
@@ -211,7 +211,7 @@ test('goal conflicts resync using the error code, not message text', async () =>
 	await screen.getByRole('textbox', { name: 'Goal title' }).fill('Changed title');
 	await screen.getByRole('button', { name: 'Save', exact: true }).click();
 	await expect.element(screen.getByRole('button', { name: 'Edit', exact: true })).toBeVisible();
-	expect(api.refresh).toHaveBeenCalledOnce();
+	expect(api.invalidate).toHaveBeenCalledExactlyOnceWith('app:goals');
 });
 
 test('inactive-only goals still expose edit, restore and delete controls', async () => {

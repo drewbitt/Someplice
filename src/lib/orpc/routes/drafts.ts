@@ -15,23 +15,25 @@ export const PUBLIC_DRAFT_COLUMNS = [
 	'updatedAt'
 ] as const;
 
+export const SubIntentionQualifierSchema = z
+	.string()
+	.regex(/^[a-z]{0,3}$/)
+	.nullable()
+	.optional()
+	.default(null)
+	.transform((v) => v || null);
+
 export const DraftItemInputSchema = z.object({
-	goalId: z.number().int().positive(),
-	orderNumber: z.number().int().positive(),
+	goalId: z.int().positive(),
+	orderNumber: z.int().positive(),
 	text: z.string().trim().min(1).max(1000),
-	subIntentionQualifier: z
-		.string()
-		.regex(/^[a-z]{0,3}$/)
-		.nullable()
-		.optional()
-		.default(null)
-		.transform((v) => v || null)
+	subIntentionQualifier: SubIntentionQualifierSchema
 });
 
 export const DraftRowSchema = z.object({
-	id: z.number().int().positive(),
-	goalId: z.number().int().positive(),
-	orderNumber: z.number().int().positive(),
+	id: z.int().positive(),
+	goalId: z.int().positive(),
+	orderNumber: z.int().positive(),
 	text: z.string(),
 	subIntentionQualifier: z.string().nullable(),
 	createdAt: z.string(),

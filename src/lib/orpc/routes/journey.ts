@@ -23,10 +23,10 @@ type JourneyClient = ReturnType<typeof createSubClient>;
 function completedWork(userId: UserId) {
 	return getDb()
 		.selectFrom('focus_sessions')
-		.where('userId', '=', userId)
-		.where('status', '=', 'completed')
-		.where('elapsedSeconds', '>', 0)
-		.where('kind', 'in', ['pomodoro', 'hourglass']);
+		.where('focus_sessions.userId', '=', userId)
+		.where('focus_sessions.status', '=', 'completed')
+		.where('focus_sessions.elapsedSeconds', '>', 0)
+		.where('focus_sessions.kind', 'in', ['pomodoro', 'hourglass']);
 }
 
 async function loadWindow(
@@ -41,16 +41,26 @@ async function loadWindow(
 		client.outcomes.list({ ...range, order: 'desc', orderBy: 'date' }),
 		client.priorities.listCompleted(range),
 		completedWork(userId)
-			.select(['id', 'day', 'intentionText', 'elapsedSeconds', 'kind'])
-			.where('day', '>=', startDate.toISOString().slice(0, 10))
-			.where('day', '<=', endDate.toISOString().slice(0, 10))
-			.orderBy('startedAt', 'desc')
-			.orderBy('id')
+			.leftJoin('intentions', 'intentions.id', 'focus_sessions.intentionId')
+			.select([
+				'focus_sessions.id',
+				'focus_sessions.day',
+				'focus_sessions.intentionText',
+				'focus_sessions.elapsedSeconds',
+				'focus_sessions.kind',
+				'intentions.goalId'
+			])
+			.where('focus_sessions.day', '>=', startDate.toISOString().slice(0, 10))
+			.where('focus_sessions.day', '<=', endDate.toISOString().slice(0, 10))
+			.orderBy('focus_sessions.startedAt', 'desc')
+			.orderBy('focus_sessions.id')
 			.execute()
 	]);
 	const focusByDate: JourneyWindow['focusByDate'] = {};
-	for (const { day, kind, ...session } of focusRows) {
-		if (kind !== 'break') (focusByDate[day] ??= []).push({ kind, ...session });
+	for (const { day, kind, goalId, ...session } of focusRows) {
+		if (kind !== 'break') {
+			(focusByDate[day] ??= []).push({ kind, goalId: goalId ?? null, ...session });
+		}
 	}
 	const [verdicts, goalsByDay] = await Promise.all([
 		client.outcomes.verdictsByOutcomeIds({

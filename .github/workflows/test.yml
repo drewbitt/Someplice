@@ -46,6 +46,9 @@ jobs:
       - name: Run Vitest Tests
         run: pnpm test:unit --run
 
+      - name: Test Alfred workflow
+        run: python3 -m unittest discover -s integrations/alfred -v
+
   db:
     runs-on: ubuntu-26.04
     env:

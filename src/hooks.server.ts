@@ -118,14 +118,22 @@ const handleRequest: Handle = async ({ event, resolve }) => {
 	return resolve(event);
 };
 
+const PUBLIC_DOC_PATHS = new Set([
+	'/llms.txt',
+	'/SKILL.md',
+	'/api/v1/docs',
+	'/api/v1/docs/',
+	'/api/v1/openapi.json'
+]);
+
 export const handle: Handle = async (input) => {
 	const response = await handleRequest(input);
 	const { pathname } = input.event.url;
-	const isPublicDoc =
-		pathname === '/llms.txt' || pathname === '/SKILL.md' || pathname.startsWith(apiV1Prefix);
+	const isPublicDoc = PUBLIC_DOC_PATHS.has(pathname);
 	const noStore =
 		!isPublicDoc &&
-		(isRpcPath(pathname) ||
+		(response.status === 403 ||
+			isRpcPath(pathname) ||
 			pathname === '/login' ||
 			pathname.startsWith('/auth/') ||
 			input.event.locals.user !== null);

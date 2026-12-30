@@ -1,12 +1,12 @@
-import { ORPCError } from '@orpc/server';
+import { call, ORPCError } from '@orpc/server';
 import { RPCHandler } from '@orpc/server/fetch';
 import { OpenAPIHandler } from '@orpc/openapi/fetch';
 import { OpenAPIReferencePlugin } from '@orpc/openapi/plugins';
-import { ZodToJsonSchemaConverter } from '@orpc/zod/zod4';
+import { experimental_ZodSmartCoercionPlugin, ZodToJsonSchemaConverter } from '@orpc/zod/zod4';
 import { getDb } from '#lib/db/db.js';
 import { authenticateBearerToken } from '#lib/server/auth/api-token.js';
 import { getPublicOrigin } from '#lib/server/auth/config.js';
-import { createV1Client, router } from './router.js';
+import { router } from './router.js';
 import {
 	DraftRowSchema,
 	FocusStateOutputSchema,
@@ -107,6 +107,7 @@ export const rpcHandler = new RPCHandler(router, { customJsonSerializers });
 
 export const openApiHandler = new OpenAPIHandler(v1, {
 	plugins: [
+		new experimental_ZodSmartCoercionPlugin(),
 		new OpenAPIReferencePlugin({
 			docsPath: '/docs',
 			specPath: '/openapi.json',
@@ -180,7 +181,8 @@ export async function handleApiV1Request(request: Request, url: URL): Promise<Re
 		});
 	}
 
-	const isPublicDoc = request.method === 'GET' && PUBLIC_V1_PATHS.has(url.pathname);
+	const isPublicDoc =
+		(request.method === 'GET' || request.method === 'HEAD') && PUBLIC_V1_PATHS.has(url.pathname);
 	const apiAuth = isPublicDoc
 		? null
 		: await authenticateBearerToken(getDb(), request.headers.get('authorization'));
@@ -206,7 +208,7 @@ export async function handleApiV1Request(request: Request, url: URL): Promise<Re
 			(format !== 'json' && accept.includes('text/plain') && !accept.includes('application/json'));
 		if (wantsText) {
 			try {
-				const snapshot = await createV1Client(context).today();
+				const snapshot = await call(v1.today, undefined, { context });
 				return applyResponseHeaders(
 					request,
 					new Response(formatTodayPlainText(snapshot), {
@@ -225,7 +227,11 @@ export async function handleApiV1Request(request: Request, url: URL): Promise<Re
 		}
 	}
 
-	const { matched, response } = await openApiHandler.handle(request, {
+	const handlerRequest =
+		isPublicDoc && request.method === 'HEAD'
+			? new Request(request.url, { method: 'GET', headers: request.headers })
+			: request;
+	const { matched, response } = await openApiHandler.handle(handlerRequest, {
 		prefix: '/api/v1',
 		context
 	});
@@ -234,5 +240,13 @@ export async function handleApiV1Request(request: Request, url: URL): Promise<Re
 		return jsonError(request, 'NOT_FOUND', 404, 'Endpoint not found.');
 	}
 
-	return applyResponseHeaders(request, response, isPublicDoc);
+	const finalResponse =
+		isPublicDoc && request.method === 'HEAD'
+			? new Response(null, {
+					status: response.status,
+					statusText: response.statusText,
+					headers: response.headers
+				})
+			: response;
+	return applyResponseHeaders(request, finalResponse, isPublicDoc);
 }

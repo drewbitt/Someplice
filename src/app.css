@@ -98,37 +98,39 @@
 	}
 }
 
-.goal-edit-input {
-	background: var(--color-base-100);
-	color: var(--color-base-content);
-	border-color: color-mix(in oklab, var(--color-base-content) 30%, transparent);
-}
+@layer components {
+	.goal-edit-input {
+		background: var(--color-base-100);
+		color: var(--color-base-content);
+		border-color: color-mix(in oklab, var(--color-base-content) 30%, transparent);
+	}
 
-.goal-edit-input:focus {
-	border-color: var(--color-primary);
-	outline: 2px solid var(--color-primary);
-	outline-offset: 2px;
-}
+	.goal-edit-input:focus {
+		border-color: var(--color-primary);
+		outline: 2px solid var(--color-primary);
+		outline-offset: 2px;
+	}
 
-.focus-progress {
-	--progress-bar-radius: 1e5px;
-	appearance: none;
-	border: 0 solid;
-	border-radius: var(--progress-bar-radius);
-	overflow: clip;
-	background: var(--color-base-300);
-}
+	.focus-progress {
+		--progress-bar-radius: 1e5px;
+		appearance: none;
+		border: 0 solid;
+		border-radius: var(--progress-bar-radius);
+		overflow: clip;
+		background: var(--color-base-300);
+	}
 
-.focus-progress::-webkit-progress-bar {
-	background: transparent;
-}
+	.focus-progress::-webkit-progress-bar {
+		background: transparent;
+	}
 
-.focus-progress::-webkit-progress-value {
-	background: var(--progress-bar-fill, var(--color-primary));
-	border-radius: var(--progress-bar-radius);
-}
+	.focus-progress::-webkit-progress-value {
+		background: var(--progress-bar-fill, var(--color-primary));
+		border-radius: var(--progress-bar-radius);
+	}
 
-.focus-progress::-moz-progress-bar {
-	background: var(--progress-bar-fill, var(--color-primary));
-	border-radius: var(--progress-bar-radius);
+	.focus-progress::-moz-progress-bar {
+		background: var(--progress-bar-fill, var(--color-primary));
+		border-radius: var(--progress-bar-radius);
+	}
 }

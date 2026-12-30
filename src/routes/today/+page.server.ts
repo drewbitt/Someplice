@@ -8,6 +8,7 @@ import { loadRecentIntentions } from '#lib/server/today.js';
 import { orpcLoad } from '#lib/orpc/load.js';
 
 export const load = (async (event) => {
+	event.depends('app:today');
 	const { timeZone, dayStartHour } = await resolveRequestDaySettings(event.locals, getDb());
 	const now = wallClockInZone(timeZone, new Date(), dayStartHour);
 	const startOfZoneDay = new Date(

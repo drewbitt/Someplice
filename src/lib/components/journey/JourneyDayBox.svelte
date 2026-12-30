@@ -19,6 +19,7 @@
 		goals,
 		date,
 		intentions,
+		allIntentions,
 		reviewed,
 		verdicts = [],
 		priorities = [],
@@ -31,6 +32,7 @@
 		goals: Goal[];
 		date: string;
 		intentions: Intention[];
+		allIntentions?: Intention[];
 		reviewed: boolean;
 		verdicts?: OutcomeVerdict[];
 		priorities?: Priority[];
@@ -86,7 +88,7 @@
 		</details>
 	{/if}
 	{#each milestones as milestone (milestone.priority.id)}
-		<p class="ml-5 font-semibold goal-text" style="--goal-color: {milestone.goal.color}">
+		<p class="ml-5 font-semibold goal-text" style:--goal-color={milestone.goal.color}>
 			★ {milestone.goal.orderNumber} completed top priority: {milestone.priority.text}
 		</p>
 	{/each}
@@ -105,6 +107,7 @@
 					<OutcomesBox
 						{goals}
 						{intentions}
+						{allIntentions}
 						{verdicts}
 						{priorities}
 						date={dateISO}

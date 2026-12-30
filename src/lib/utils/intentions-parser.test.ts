@@ -1,11 +1,13 @@
 import { describe, expect, it } from 'vite-plus/test';
 import type { Goal } from '#lib/orpc/types.js';
 import {
+	appendDraftLine,
 	classifyHighlightLine,
 	formatDraftsAsText,
 	highlightIntentions,
 	parseIntentionDraft,
-	parseIntentionLine
+	parseIntentionLine,
+	tokenizeIntentions
 } from './intentions-parser.js';
 
 const goals: Goal[] = [
@@ -137,6 +139,38 @@ describe('intentions-parser', () => {
 				)
 			).toBe('1) Run 5k\n2a) Write tests');
 			expect(formatDraftsAsText([], goals)).toBe('');
+		});
+	});
+
+	describe('appendDraftLine', () => {
+		it('replaces a trailing bare goal prefix instead of stacking blank prefix lines', () => {
+			expect(appendDraftLine('', '1) ')).toBe('1) ');
+			expect(appendDraftLine('1)', '2) ')).toBe('2) ');
+			expect(appendDraftLine('1)   ', '2) ')).toBe('2) ');
+			expect(appendDraftLine('1) Run\n2a) ', '3) ')).toBe('1) Run\n3) ');
+			expect(appendDraftLine('1) Run', '2) ')).toBe('1) Run\n2) ');
+		});
+	});
+
+	describe('tokenizeIntentions', () => {
+		it('classifies lines and strips unsafe CSS colors', () => {
+			const unsafeGoals: Goal[] = [
+				{
+					id: 1,
+					active: 1,
+					orderNumber: 1,
+					title: 'Unsafe',
+					description: null,
+					color: 'red;background:url(x)'
+				},
+				goals[1]
+			];
+			expect(tokenizeIntentions('1) Unsafe\n2) Work\n3) Unknown\nPlain', unsafeGoals)).toEqual([
+				{ kind: 'goal', text: '1) Unsafe' },
+				{ kind: 'goal', text: '2) Work', color: '#3b82f6' },
+				{ kind: 'unknown', text: '3) Unknown' },
+				{ kind: 'plain', text: 'Plain' }
+			]);
 		});
 	});
 

@@ -1,5 +1,6 @@
 import { assertOwnedGoals, authed } from '#lib/orpc/base.js';
 import { ORPCError } from '@orpc/server';
+import { sql } from 'kysely';
 import { getDb } from '#lib/db/db.js';
 import { z } from 'zod';
 import { PaginationSchema } from '../pagination.js';
@@ -28,14 +29,8 @@ export const outcomes = {
 					startDate: z.date().optional(),
 					endDate: z.date().optional(),
 					...PaginationSchema.shape,
-					order: z
-						.union([z.literal('asc'), z.literal('desc')])
-						.optional()
-						.default('asc'),
-					orderBy: z
-						.union([z.literal('id'), z.literal('date')])
-						.optional()
-						.default('id')
+					order: z.enum(['asc', 'desc']).optional().default('asc'),
+					orderBy: z.enum(['id', 'date']).optional().default('id')
 				})
 				.optional()
 		)
@@ -58,7 +53,7 @@ export const outcomes = {
 				.execute()
 		),
 	verdictsByOutcomeIds: authed
-		.input(z.object({ outcomeIds: z.array(z.number()) }))
+		.input(z.object({ outcomeIds: z.array(z.int().positive()) }))
 		.handler(({ context, input }) => {
 			if (input.outcomeIds.length === 0) {
 				return [];
@@ -147,11 +142,18 @@ export const outcomes = {
 					}
 
 					if (input.newIntentions.length > 0) {
+						const { maxOrder } = await trx
+							.selectFrom('intentions')
+							.select(sql<number>`COALESCE(MAX("orderNumber"), 0)`.as('maxOrder'))
+							.where('userId', '=', userId)
+							.where('day', '=', input.outcome.date)
+							.executeTakeFirstOrThrow();
 						await trx
 							.insertInto('intentions')
 							.values(
-								input.newIntentions.map((i) => ({
+								input.newIntentions.map((i, idx) => ({
 									...i,
+									orderNumber: maxOrder + idx + 1,
 									day: i.date.slice(0, 10),
 									userId
 								}))

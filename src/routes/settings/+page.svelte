@@ -201,7 +201,7 @@
 						rel="noopener"
 						class="text-primary underline-offset-2 hover:underline"
 					>
-						{doc.label}<span class="sr-only">(opens in new tab)</span>
+						{doc.label}{' '}<span class="sr-only">(opens in new tab)</span>
 					</a>
 				{/each}
 			</div>
@@ -344,7 +344,7 @@
 						<li
 							class="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-base-200/50 px-3.5 py-2.5 text-sm"
 						>
-							<div class="flex min-w-0 flex-col gap-0.5 break-words">
+							<div class="flex min-w-0 flex-col gap-0.5 wrap-break-word">
 								<div class="font-medium">
 									{token.name}
 									<code class="ml-1 text-xs text-base-content/70">{token.tokenPrefix}…</code>

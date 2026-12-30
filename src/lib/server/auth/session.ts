@@ -149,12 +149,24 @@ export async function ensureDefaultUser(db: Kysely<DB>): Promise<AuthUser> {
 		displayName: 'Default User',
 		role: 'admin'
 	};
+	const existingUsername = await db
+		.selectFrom('users')
+		.select('id')
+		.where('username', '=', defaults.username)
+		.executeTakeFirst();
+	const userToInsert = existingUsername ? { ...defaults, username: 'default-local' } : defaults;
 	await db
 		.insertInto('users')
-		.values({ ...defaults, createdAt: new Date().toISOString() })
-		.onConflict((oc) => oc.column('id').doNothing())
+		.values({ ...userToInsert, createdAt: new Date().toISOString() })
+		.onConflict((oc) => oc.doNothing())
 		.execute();
-	return defaults;
+	return (
+		(await db
+			.selectFrom('users')
+			.select(['id', 'username', 'displayName', 'role'])
+			.where('id', '=', DEFAULT_USER_ID)
+			.executeTakeFirst()) ?? userToInsert
+	);
 }
 
 const cookieBase = (isSecure: boolean) => ({

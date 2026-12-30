@@ -405,11 +405,64 @@ describe('intentions', () => {
 		expect(added[0].date.slice(0, 10)).toBe(expectedDay);
 	});
 
-	it('maps unique (date, orderNumber) collisions to a CONFLICT error', async () => {
-		await caller.intentions.updateIntentions({ intentions: [{ ...TEST_INTENTION, id: null }] });
-		await expect(
-			caller.intentions.updateIntentions({ intentions: [{ ...TEST_INTENTION, id: null }] })
-		).rejects.toMatchObject({ code: 'CONFLICT' });
+	it('appends new-only batches past existing orderNumbers instead of colliding', async () => {
+		const [first] = (await caller.intentions.updateIntentions({
+			intentions: [{ ...TEST_INTENTION, id: null, orderNumber: 1 }]
+		})) as Intention[];
+		const [second] = (await caller.intentions.updateIntentions({
+			intentions: [{ ...TEST_INTENTION, id: null, orderNumber: 1 }]
+		})) as Intention[];
+		expect(first.orderNumber).toBe(1);
+		expect(second.orderNumber).toBe(2);
+	});
+
+	it('moveToEnd moves a pending intention to the end, no-ops when last, and rejects non-pending or missing ids', async () => {
+		const i1 = { ...TEST_INTENTION, id: 1, orderNumber: 1, status: 'pending' as const };
+		const i2 = { ...TEST_INTENTION, id: 2, orderNumber: 2, status: 'pending' as const };
+		const i3 = { ...TEST_INTENTION, id: 3, orderNumber: 3, status: 'done' as const };
+		await seedIntentions(i1, i2, i3);
+
+		const moved = (await caller.intentions.moveToEnd({ id: 1 })) as Intention[];
+		expect(moved.map((row) => [row.id, row.orderNumber])).toEqual([
+			[2, 1],
+			[3, 2],
+			[1, 3]
+		]);
+
+		const unchanged = (await caller.intentions.moveToEnd({ id: 1 })) as Intention[];
+		expect(unchanged.map((row) => [row.id, row.orderNumber])).toEqual([
+			[2, 1],
+			[3, 2],
+			[1, 3]
+		]);
+
+		await expect(caller.intentions.moveToEnd({ id: 3 })).rejects.toMatchObject({
+			code: 'BAD_REQUEST'
+		});
+		await expect(caller.intentions.moveToEnd({ id: 999 })).rejects.toMatchObject({
+			code: 'NOT_FOUND'
+		});
+	});
+
+	it('updateIntentions avoids staging collision when input orderNumber overlaps old shift window', async () => {
+		const i1 = { ...TEST_INTENTION, id: 1, orderNumber: 1 };
+		const i2 = { ...TEST_INTENTION, id: 2, orderNumber: 2 };
+		const i3 = { ...TEST_INTENTION, id: 3, orderNumber: 3 };
+		await seedIntentions(i1, i2, i3);
+
+		await caller.intentions.updateIntentions({
+			intentions: [
+				{ ...i1, orderNumber: 2 },
+				{ ...i3, orderNumber: 5 }
+			]
+		});
+
+		const rows = (await caller.intentions.list(undefined)) as Intention[];
+		expect(rows.map((r) => [r.id, r.orderNumber])).toEqual([
+			[1, 2],
+			[3, 5],
+			[2, 6]
+		]);
 	});
 
 	it('updateIntentions swaps orderNumbers without tripping the unique index', async () => {

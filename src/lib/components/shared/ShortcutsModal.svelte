@@ -5,17 +5,20 @@
 
 	const headingId = $props.id();
 
-	const groups = [
+	const groups: Array<{
+		title: string;
+		items: Array<{ keys: string[]; label: string; separator?: '+' | 'then' }>;
+	}> = [
 		{
 			title: 'Global',
 			items: [
 				{ keys: ['?'], label: 'Show or hide keyboard shortcuts' },
-				{ keys: ['⌘ / Ctrl', 'J'], label: 'Toggle light / dark theme' },
-				{ keys: ['g', 't'], label: 'Go to Today' },
-				{ keys: ['g', 'f'], label: 'Go to Focus' },
-				{ keys: ['g', 'g'], label: 'Go to Goals' },
-				{ keys: ['g', 'j'], label: 'Go to Journey' },
-				{ keys: ['g', 's'], label: 'Go to Settings' }
+				{ keys: ['⌘ / Ctrl', 'J'], separator: '+', label: 'Toggle light / dark theme' },
+				{ keys: ['g', 't'], separator: 'then', label: 'Go to Today' },
+				{ keys: ['g', 'f'], separator: 'then', label: 'Go to Focus' },
+				{ keys: ['g', 'g'], separator: 'then', label: 'Go to Goals' },
+				{ keys: ['g', 'j'], separator: 'then', label: 'Go to Journey' },
+				{ keys: ['g', 's'], separator: 'then', label: 'Go to Settings' }
 			]
 		},
 		{
@@ -23,18 +26,17 @@
 			items: [
 				{ keys: ['t'], label: 'Start timer or pause / resume Hourglass' },
 				{ keys: ['v'], label: 'Show or hide completed intentions' },
-				{ keys: ['f'], label: 'Toggle Zen single-column mode' },
-				{ keys: ['Shift', 'I'], label: 'Toggle draft for tomorrow' },
-				{ keys: ['⌘ / Ctrl', 'Enter'], label: 'Submit intentions or draft editor' }
+				{ keys: ['Shift', 'I'], separator: '+', label: 'Toggle draft for tomorrow' },
+				{ keys: ['⌘ / Ctrl', 'Enter'], separator: '+', label: 'Submit intentions or draft editor' }
 			]
 		},
 		{
-			title: 'Outcomes Review (verdict button focused)',
+			title: 'Outcomes Review',
 			items: [
-				{ keys: ['y / e'], label: 'Mark goal enough and focus note' },
-				{ keys: ['n'], label: 'Mark goal not enough and focus note' },
-				{ keys: ['d'], label: 'Mark goal day off and focus note' },
-				{ keys: ['Enter'], label: 'Move to next goal (or Save button)' }
+				{ keys: ['y / e'], label: 'Mark goal enough (verdict button focused)' },
+				{ keys: ['n'], label: 'Mark goal not enough (verdict button focused)' },
+				{ keys: ['d'], label: 'Mark goal day off (verdict button focused)' },
+				{ keys: ['Enter'], label: 'Move to next goal or Save (note input focused)' }
 			]
 		}
 	];
@@ -67,7 +69,9 @@
 								<dd class="flex shrink-0 items-center gap-1">
 									{#each item.keys as key, index (index)}
 										{#if index > 0}
-											<span class="text-xs text-base-content/50">then</span>
+											<span class="text-xs text-base-content/50">
+												{item.separator ?? 'then'}
+											</span>
 										{/if}
 										<kbd class="kbd font-mono kbd-sm">{key}</kbd>
 									{/each}
