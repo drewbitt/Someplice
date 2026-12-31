@@ -1,5 +1,20 @@
 # Changelog
 
+## [0.8.0](https://github.com/drewbitt/Someplice/compare/v0.7.0...v0.8.0) (2026-12-31)
+
+
+### Features
+
+* add tomorrow drafts, OpenAPI v1 refinements, and upgraded Raycast/Alfred companions ([#355](https://github.com/drewbitt/Someplice/issues/355)) ([f01f25f](https://github.com/drewbitt/Someplice/commit/f01f25f123d0aa266026c0f316ecfff7beef3907))
+* expand API v1, add agent discovery, JSON export, and Raycast/Alfred companions ([#351](https://github.com/drewbitt/Someplice/issues/351)) ([8e5d2dc](https://github.com/drewbitt/Someplice/commit/8e5d2dc7f8b03f35b29e29b95ec3dfb29c1ff02a))
+* redesign Today, Focus, Goals, and Journey layouts and UX ([#361](https://github.com/drewbitt/Someplice/issues/361)) ([8ca5668](https://github.com/drewbitt/Someplice/commit/8ca5668de2a35c31a03c4595ba45e40052c2156f))
+
+
+### Bug Fixes
+
+* pre-0.8 hardening, query fixes, UI/a11y polish, and companion fixes ([#360](https://github.com/drewbitt/Someplice/issues/360)) ([18ea749](https://github.com/drewbitt/Someplice/commit/18ea749f87dc77e325d2e8f0e0f92d2fae1f38b6))
+* refine post-[#361](https://github.com/drewbitt/Someplice/issues/361) UX, backend hardening, Svelte 5 modernization, and companion fixes ([#362](https://github.com/drewbitt/Someplice/issues/362)) ([dc81b91](https://github.com/drewbitt/Someplice/commit/dc81b9149a909c320a78b3019fa0d45ba443db89))
+
 ## [0.7.0](https://github.com/drewbitt/Someplice/compare/v0.6.2...v0.7.0) (2026-12-27)
 
 
