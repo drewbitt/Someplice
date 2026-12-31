@@ -343,4 +343,45 @@ describe('outcomes', () => {
 			})
 		).rejects.toMatchObject({ code: 'BAD_REQUEST' });
 	});
+
+	it('saveReview assigns sequential orderNumbers server-side even when client values collide', async () => {
+		const date = '2026-10-15';
+		await db
+			.insertInto('intentions')
+			.values([
+				{ ...TEST_INTENTION, id: 2, orderNumber: 1, day: date, date: `${date}T12:00:00.000Z` },
+				{ ...TEST_INTENTION, id: 3, orderNumber: 2, day: date, date: `${date}T12:01:00.000Z` }
+			])
+			.execute();
+
+		await caller.outcomes.saveReview({
+			outcome: { date, reviewed: 1 },
+			newIntentions: [
+				{
+					...TEST_INTENTION,
+					orderNumber: 1,
+					text: 'Added under filtered view',
+					date: `${date}T12:02:00.000Z`
+				},
+				{
+					...TEST_INTENTION,
+					orderNumber: 1,
+					text: 'Second added item',
+					date: `${date}T12:03:00.000Z`
+				}
+			],
+			statuses: []
+		});
+
+		const rows = await db
+			.selectFrom('intentions')
+			.select(['orderNumber', 'text'])
+			.where('day', '=', date)
+			.orderBy('orderNumber', 'asc')
+			.execute();
+		expect(rows.slice(2)).toEqual([
+			{ orderNumber: 3, text: 'Added under filtered view' },
+			{ orderNumber: 4, text: 'Second added item' }
+		]);
+	});
 });

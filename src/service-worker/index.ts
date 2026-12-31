@@ -38,10 +38,10 @@ self.addEventListener('fetch', (event) => {
 		if (event.request.mode === 'navigate') event.respondWith(fetch(event.request));
 		return;
 	}
-	event.respondWith(cacheAsset(event.request, url.pathname));
+	event.respondWith(cacheAsset(event, event.request, url.pathname));
 });
 
-async function cacheAsset(request: Request, path: string) {
+async function cacheAsset(event: FetchEvent, request: Request, path: string) {
 	const cache = await caches.open(cacheName);
 	const cached = await cache.match(path);
 	if (cached) return cached;
@@ -49,7 +49,7 @@ async function cacheAsset(request: Request, path: string) {
 	const response = await fetch(request);
 	if (response.ok && response.status !== 206) {
 		// Keep responding even if the browser cannot store another asset.
-		await cache.put(path, response.clone()).catch(() => {});
+		event.waitUntil(cache.put(path, response.clone()).catch(() => {}));
 	}
 	return response;
 }

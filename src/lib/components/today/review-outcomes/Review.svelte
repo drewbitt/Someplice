@@ -20,7 +20,7 @@
 	import PriorityModal from '../../shared/PriorityModal.svelte';
 	import { wallClockInZone, goalsForJourneyDay } from '#lib/utils/index.js';
 	import { appDayStartHour, appTimeZone } from '#lib/stores/timezone.svelte.js';
-	import { refreshAll } from '$app/navigation';
+	import { invalidate } from '$app/navigation';
 	import { todayPageErrorStore } from '#lib/stores/errors.svelte.js';
 	import { untrack } from 'svelte';
 	import { SvelteMap } from 'svelte/reactivity';
@@ -81,7 +81,9 @@
 	let loaded = $state(untrack(() => hasPreloaded()));
 	let loadError = $state('');
 	let retry = $state(0);
-	let daysAgo = $state(untrack(() => (hasPreloaded() ? computeDaysAgo(intentionDate, today) : 0)));
+	let daysAgo = $derived(
+		intentionsOnLatestDate.length > 0 ? computeDaysAgo(intentionDate, today) : 0
+	);
 	let goalsOnDate = $state<Goal[]>(untrack(() => (hasPreloaded() ? (initialGoals ?? []) : [])));
 	let intentionsOnDate = $state<Intention[]>(
 		untrack(() => (hasPreloaded() ? intentionsOnLatestDate : []))
@@ -144,7 +146,6 @@
 			showPageLoadingSpinner = false;
 			goalsOnDate = [];
 			intentionsOnDate = [];
-			daysAgo = 0;
 			return;
 		}
 
@@ -161,7 +162,6 @@
 				lastInitialPriorities = initialPriorities;
 				prioritiesOnDate = initialPriorities ?? [];
 			}
-			daysAgo = computeDaysAgo(targetDate, today);
 			loadError = '';
 			showPageLoadingSpinner = false;
 			loaded = true;
@@ -171,7 +171,6 @@
 		void retry;
 		loaded = false;
 		loadError = '';
-		daysAgo = computeDaysAgo(targetDate, today);
 
 		let cancelled = false;
 		showPageLoadingSpinner = true;
@@ -194,9 +193,9 @@
 			} catch (error) {
 				if (cancelled) return;
 				loadError = 'Could not load this review. Please retry.';
-				if (error instanceof Error) {
-					todayPageErrorStore.setError(error.message);
-				}
+				todayPageErrorStore.setError(
+					error instanceof Error ? error.message : 'Could not load this review. Please retry.'
+				);
 			} finally {
 				if (!cancelled) {
 					showPageLoadingSpinner = false;
@@ -246,11 +245,11 @@
 			newIntentionsToInsert = [];
 			verdicts.clear();
 			statusOverrides.clear();
-			await refreshAll();
+			await invalidate('app:today');
 		} catch (error) {
-			if (error instanceof Error) {
-				todayPageErrorStore.setError(error.message);
-			}
+			todayPageErrorStore.setError(
+				error instanceof Error ? error.message : 'Could not save your review. Please try again.'
+			);
 		} finally {
 			saving = false;
 		}
@@ -324,7 +323,7 @@
 		{:else if loadError}
 			<div role="alert" class="alert alert-error">
 				<span>{loadError}</span>
-				<button class="btn" onclick={() => (retry += 1)}>Retry</button>
+				<button type="button" class="btn" onclick={() => (retry += 1)}>Retry</button>
 			</div>
 		{:else if loaded}
 			<div
@@ -352,8 +351,10 @@
 			</div>
 		{/if}
 	</section>
-	<div class="flex w-full justify-end gap-2">
+	<div class="flex w-full flex-wrap items-center justify-between gap-2">
+		<p class="text-xs text-base-content/60">y yes · n no · d day off · Enter next</p>
 		<button
+			type="button"
 			bind:this={saveButtonEl}
 			class="btn btn-primary"
 			disabled={saving || !loaded}

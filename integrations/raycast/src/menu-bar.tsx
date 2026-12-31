@@ -7,7 +7,7 @@ import {
   showHUD,
 } from "@raycast/api";
 import { usePromise } from "@raycast/utils";
-import { controlFocus, getBaseUrl, getToday, patchIntention } from "./api";
+import { controlFocus, getToday, patchIntention, safeGetBaseUrl } from "./api";
 import { goalPrefix } from "./utils";
 
 const NEXT_STARTS = [
@@ -17,7 +17,15 @@ const NEXT_STARTS = [
 
 export default function MenuBarCommand() {
   const { data, isLoading, error, revalidate } = usePromise(getToday);
-  const baseUrl = getBaseUrl();
+  const baseUrl = safeGetBaseUrl();
+
+  if (!baseUrl) {
+    return (
+      <MenuBarExtra icon={Icon.CheckCircle} title="SP!" tooltip="Someplice">
+        <MenuBarExtra.Item title="Invalid Someplice URL — check preferences" />
+      </MenuBarExtra>
+    );
+  }
 
   async function runAction(fn: () => Promise<unknown>) {
     try {

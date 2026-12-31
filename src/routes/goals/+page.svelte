@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { refreshAll } from '$app/navigation';
+	import { invalidate } from '$app/navigation';
 	import GoalBoxComponent from '#lib/components/goals/GoalBox.svelte';
 	import NewGoalBoxComponent from '#lib/components/goals/NewGoalBox.svelte';
 	import { goalPageErrorStore } from '#lib/stores/errors.svelte.js';
@@ -63,12 +63,11 @@
 		try {
 			goals = await orpc().goals.edit(changes);
 			closeEditor();
-			await refreshAll();
 		} catch (error) {
 			goalPageErrorStore.setError(error instanceof Error ? error.message : 'Failed to save goals');
 			if (error instanceof ORPCError && error.code === 'CONFLICT') {
 				closeEditor();
-				await refreshAll().catch(() => {});
+				await invalidate('app:goals').catch(() => {});
 			}
 		} finally {
 			saving = false;
@@ -114,13 +113,12 @@
 		saving = true;
 		try {
 			goals = await orpc().goals.reorder(ids);
-			await refreshAll();
 		} catch (error) {
 			goalPageErrorStore.setError(
 				error instanceof Error ? error.message : 'Could not reorder goals.'
 			);
 			if (error instanceof ORPCError && error.code === 'CONFLICT') {
-				await refreshAll().catch(() => {});
+				await invalidate('app:goals').catch(() => {});
 			}
 		} finally {
 			reorderPreview = undefined;
@@ -144,11 +142,17 @@
 							aria-hidden="true"
 							class="pointer-events-none absolute -top-1 right-0 z-10 badge badge-xs badge-secondary"
 						></span>
-						<button class="btn btn-ghost btn-sm" disabled={saving} onclick={closeEditor}>
+						<button
+							type="button"
+							class="btn btn-ghost btn-sm"
+							disabled={saving}
+							onclick={closeEditor}
+						>
 							Cancel
 						</button>
 					{/if}
 					<button
+						type="button"
 						class="btn btn-sm {editButtonActive ? 'btn-primary' : ''}"
 						disabled={
 							saving ||
@@ -170,6 +174,7 @@
 						></span>
 					{/if}
 					<button
+						type="button"
 						class="btn btn-ghost btn-sm"
 						disabled={creatingGoal || editButtonActive || noGoals}
 						onclick={handleRenumberButtonClick}
@@ -193,6 +198,7 @@
 			{#each displayedGoals as goal (goal.id)}
 				<GoalBoxComponent
 					{goal}
+					allGoals={editableGoals}
 					onEdit={(fields) => editGoal(goal.id, fields)}
 					currentlyEditing={editButtonActive}
 					priority={data.priorities.find((p) => p.goalId === goal.id)}
@@ -212,7 +218,7 @@
 			<div
 				role="list"
 				id="inactive-goals-list-container"
-				class="mt-3 grid gap-3 overflow-hidden md:grid-cols-2"
+				class={['mt-3 grid gap-3 overflow-hidden', editButtonActive ? '' : 'md:grid-cols-2']}
 			>
 				{#each inactiveGoals as goal (goal.id)}
 					<GoalBoxComponent {goal} currentlyEditing={editButtonActive} isInactiveGoal={true} />

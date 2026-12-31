@@ -1,8 +1,12 @@
 <script lang="ts">
-	import { onMount } from 'svelte';
+	import { onMount, tick } from 'svelte';
+	import type { Goal } from '#lib/orpc/types.js';
+	import { tokenizeIntentions } from '#lib/utils/intentions-parser.js';
+	import { isComposingEvent } from '#lib/utils/keyboard.js';
 	import './Editor.css';
 
 	let {
+		goals,
 		highlight,
 		value = $bindable(),
 		ariaLabel = 'Daily intentions',
@@ -11,7 +15,8 @@
 		ariaDescribedBy,
 		onSubmitShortcut
 	}: {
-		highlight: (value: string) => string;
+		goals?: Goal[];
+		highlight?: (value: string) => string;
 		value: string;
 		ariaLabel?: string;
 		autofocus?: boolean;
@@ -21,14 +26,17 @@
 	} = $props();
 
 	let input: HTMLTextAreaElement;
-	// During IME composition the value updates are intermediate; rewriting the
-	// overlay's innerHTML mid-composition corrupts the pending text.
+	let preEl = $state<HTMLPreElement>();
+	// During IME composition the value updates are intermediate; freezing the
+	// rendered overlay avoids disrupting pending composition text.
 	let composing = $state(false);
+	let frozenValue = $state<string | null>(null);
+	const displayValue = $derived(frozenValue ?? value);
+	const tokens = $derived(goals ? tokenizeIntentions(displayValue, goals) : []);
 
 	$effect(() => {
-		if (input && input.previousElementSibling && !composing) {
-			const highlighted = highlight(value);
-			input.previousElementSibling.innerHTML = highlighted;
+		if (!goals && highlight && preEl && !composing) {
+			preEl.innerHTML = highlight(value);
 		}
 	});
 
@@ -40,10 +48,18 @@
 		input?.focus();
 	}
 
+	export async function focusToEnd() {
+		await tick();
+		if (!input) return;
+		input.focus();
+		const end = input.value.length;
+		input.setSelectionRange(end, end);
+	}
+
 	function handleKeydown(event: KeyboardEvent) {
 		if (!onSubmitShortcut) return;
 		// Guard IME composition so confirming a candidate with Enter never submits.
-		if (event.isComposing || event.keyCode === 229) return;
+		if (isComposingEvent(event)) return;
 		if ((event.metaKey || event.ctrlKey) && event.key === 'Enter') {
 			event.preventDefault();
 			onSubmitShortcut();
@@ -54,8 +70,7 @@
 	// scrollTop or the overlay text drifts out of view past ~7 lines.
 	function handleScroll(event: Event) {
 		const textarea = event.currentTarget as HTMLTextAreaElement;
-		const pre = textarea.previousElementSibling as HTMLElement | null;
-		if (pre) pre.scrollTop = textarea.scrollTop;
+		if (preEl) preEl.scrollTop = textarea.scrollTop;
 	}
 
 	function handleInput(event: Event) {
@@ -67,10 +82,10 @@
 		const nextBreak = textarea.value.indexOf('\n', caret);
 		const lineEnd = nextBreak === -1 ? textarea.value.length : nextBreak;
 		const line = textarea.value.slice(lineStart, lineEnd);
-		if (/^\d $/.test(line)) {
+		if (/^[1-9] $/.test(line)) {
 			value =
 				textarea.value.slice(0, lineStart) +
-				line.replace(/(\d) $/, '$1) ') +
+				line.replace(/^([1-9]) $/, '$1) ') +
 				textarea.value.slice(lineEnd);
 			textarea.value = value;
 			textarea.setSelectionRange(caret + 1, caret + 1);
@@ -79,9 +94,13 @@
 </script>
 
 <div class="goal__editor text-base-content">
-	<pre class="goal__editor__pre" aria-hidden="true"></pre>
+	<pre
+		bind:this={preEl}
+		class="goal__editor__pre"
+		aria-hidden="true"
+	>{#if goals}{#each tokens as token, i (i)}{#if i > 0}{'\n'}{/if}{#if token.kind === 'goal'}<span class="goal__editor__span goal-text" style:--goal-color={token.color}>{token.text}</span>{:else if token.kind === 'unknown'}<span class="border-b-2 border-dashed border-blue-600">{token.text}</span>{:else}{token.text}{/if}{/each}{#if displayValue.endsWith('\n')}{' '}{/if}{/if}</pre>
 	<textarea
-		class="goal__editor__textarea rounded-field border border-base-content caret-base-content transition duration-200 ease-in-out"
+		class="goal__editor__textarea rounded-field border-2 border-base-content/30 caret-base-content transition duration-200 ease-in-out focus:border-primary"
 		aria-label={ariaLabel}
 		aria-invalid={ariaInvalid}
 		aria-describedby={ariaDescribedBy}
@@ -92,7 +111,13 @@
 		onkeydown={handleKeydown}
 		oninput={handleInput}
 		onscroll={handleScroll}
-		oncompositionstart={() => (composing = true)}
-		oncompositionend={() => (composing = false)}
+		oncompositionstart={() => {
+			composing = true;
+			frozenValue = value;
+		}}
+		oncompositionend={() => {
+			composing = false;
+			frozenValue = null;
+		}}
 	></textarea>
 </div>

@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { invalidate } from '$app/navigation';
 	import type { Goal, Priority } from '#lib/orpc/types.js';
 	import { todayPageErrorStore } from '#lib/stores/errors.svelte.js';
 	import PriorityModal from '../shared/PriorityModal.svelte';
@@ -89,6 +90,7 @@
 		bind:showModal
 		goal={selectedGoal}
 		priority={selectedPriority}
+		onSaved={() => invalidate('app:today')}
 		onError={(message) => todayPageErrorStore.setError(message)}
 	/>
 {/if}

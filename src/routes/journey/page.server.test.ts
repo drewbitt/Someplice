@@ -188,7 +188,13 @@ describe('Journey server load', () => {
 		expect(older.oldestLoadedDate).toBe('2026-10-03');
 		expect(older.window.focusByDate).toEqual({
 			'2026-10-03': [
-				{ id: 'saved', kind: 'hourglass', intentionText: 'Former intention', elapsedSeconds: 360 }
+				{
+					id: 'saved',
+					kind: 'hourglass',
+					goalId: null,
+					intentionText: 'Former intention',
+					elapsedSeconds: 360
+				}
 			]
 		});
 	});

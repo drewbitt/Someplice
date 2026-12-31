@@ -20,7 +20,11 @@ export function isCsrfSafe(request: Request, urlOrigin: string): boolean {
 	const allowed = new Set([urlOrigin.replace(/\/+$/, ''), getPublicOrigin(urlOrigin)]);
 	// @sveltejs/adapter-node v6 defaults event.url.origin to https://<host> when ORIGIN
 	// and PROTOCOL_HEADER are unset, even on plain-HTTP local/LAN deployments.
-	if (!process.env.ORIGIN?.trim() && !process.env.SOMEPLICE_PUBLIC_ORIGIN?.trim()) {
+	if (
+		!process.env.ORIGIN?.trim() &&
+		!process.env.SOMEPLICE_PUBLIC_ORIGIN?.trim() &&
+		!process.env.PROTOCOL_HEADER?.trim()
+	) {
 		const host = URL.parse(urlOrigin)?.host;
 		if (host) allowed.add(`http://${host}`);
 	}

@@ -12,13 +12,18 @@
 		<meta name="theme-color" content="#ffffff" />
 		<script>
 			// Apply the persisted theme before first paint to avoid a flash of the light theme.
-			const theme = localStorage.getItem('theme') || 'light';
+			let theme = 'light';
+			try {
+				theme = localStorage.getItem('theme') || 'light';
+			} catch {
+				// Ignore storage access errors (e.g., restricted privacy contexts).
+			}
 			document.documentElement.setAttribute('data-theme', theme);
 			document.querySelector('meta[name="color-scheme"]').setAttribute('content', theme);
 			// Keep browser chrome in sync with the page background (--color-base-100).
 			document
 				.querySelector('meta[name="theme-color"]')
-				.setAttribute('content', theme === 'dark' ? 'oklch(25.33% 0.016 252.42)' : '#ffffff');
+				.setAttribute('content', theme === 'dark' ? '#1d232a' : '#ffffff');
 		</script>
 		%sveltekit.head%
 	</head>

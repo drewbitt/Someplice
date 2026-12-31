@@ -11,9 +11,12 @@ const api = vi.hoisted(() => ({
 	savePreferences: vi.fn(),
 	start: vi.fn(),
 	adjust: vi.fn(),
-	control: vi.fn()
+	control: vi.fn(),
+	moveToEnd: vi.fn()
 }));
-vi.mock('#lib/orpc/client.js', () => ({ orpc: () => ({ focus: api }) }));
+vi.mock('#lib/orpc/client.js', () => ({
+	orpc: () => ({ focus: api, intentions: { moveToEnd: api.moveToEnd } })
+}));
 const invalidate = vi.hoisted(() => vi.fn());
 vi.mock('$app/navigation', () => ({ invalidate }));
 type Snapshot = RouterOutputs['focus']['state'];
@@ -344,5 +347,40 @@ test('FocusView quick-pick buttons select the top or a random intention', async 
 	await screen.getByRole('button', { name: 'Choose another', exact: true }).click();
 	vi.spyOn(Math, 'random').mockReturnValue(0.99);
 	await screen.getByRole('button', { name: 'Pick random', exact: true }).click();
+	await expect.element(screen.getByRole('heading', { name: 'Draft proposal' })).toBeVisible();
+});
+
+test('FocusView Move to end advances selection, Start stays primary after pomodoro, and Break options menu opens', async () => {
+	const donePomodoro: Session = {
+		...session('pomodoro'),
+		status: 'completed',
+		endedAt: Date.now()
+	};
+	api.state.mockResolvedValue({
+		...snapshot(null),
+		latest: donePomodoro,
+		totals: { pomodoros: 1, seconds: 1500 }
+	});
+	api.moveToEnd.mockResolvedValue([
+		{ id: 2, orderNumber: 1 },
+		{ id: 1, orderNumber: 2 }
+	]);
+	const screen = await render(FocusTimer, { today: true, focusView: true });
+	await screen.getByRole('button', { name: 'Next up', exact: true }).click();
+	await expect.element(screen.getByRole('heading', { name: 'Read a chapter' })).toBeVisible();
+	await expect
+		.element(screen.getByRole('button', { name: 'Start Pomodoro · 25m' }))
+		.toHaveClass('btn-primary');
+	await expect
+		.element(screen.getByRole('button', { name: 'Take break · 5m' }))
+		.not.toHaveClass('btn-primary');
+
+	await screen.getByText('Break options').click();
+	await expect
+		.element(screen.getByRole('button', { name: 'Start long break · 20m' }))
+		.toBeVisible();
+
+	await screen.getByRole('button', { name: 'Move to end', exact: true }).click();
+	await expect.poll(() => api.moveToEnd).toHaveBeenCalledExactlyOnceWith({ id: 1 });
 	await expect.element(screen.getByRole('heading', { name: 'Draft proposal' })).toBeVisible();
 });

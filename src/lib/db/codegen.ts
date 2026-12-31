@@ -15,6 +15,7 @@ const COLUMN_OVERRIDES: Record<string, string> = {
 	'focus_sessions.userId': 'UserId',
 	'goal_logs.type': GOAL_LOG_TYPES.map((type) => `'${type}'`).join(' | '),
 	'goals.userId': 'UserId',
+	'intention_drafts.userId': 'UserId',
 	'intentions.status': INTENTION_STATUSES.map((status) => `'${status}'`).join(' | '),
 	'intentions.userId': 'UserId',
 	'oauth_accounts.userId': 'UserId',

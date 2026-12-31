@@ -3,6 +3,7 @@
 	import '../app.css';
 	import theme from '#lib/stores/theme.js';
 	import { appDayStartHour, appTimeZone } from '#lib/stores/timezone.svelte.js';
+	import { dev } from '$app/env';
 	import { goto, refreshAll } from '$app/navigation';
 	import { orpc } from '#lib/orpc/client.js';
 	import { onDestroy, onMount } from 'svelte';
@@ -19,8 +20,7 @@
 	} from '#lib/utils/keyboard.js';
 
 	let { children, data } = $props();
-	const focusView = $derived(page.route.id === '/today/focus');
-	const today = $derived(page.route.id === '/today' || focusView);
+	const today = $derived(page.route.id === '/today' || page.route.id === '/today/focus');
 	const timer = createFocusTimer(
 		() => today,
 		() => page.data,
@@ -49,6 +49,13 @@
 		appDayStartHour.set(data.dayStartHour ?? 0);
 	});
 	onMount(() => {
+		if (!dev && 'serviceWorker' in navigator) {
+			// Register with .catch() so fast navigation in Firefox never emits an
+			// unhandled InvalidStateError rejection when the document unloads mid-register.
+			void navigator.serviceWorker
+				.register('/service-worker.js', { type: 'module' })
+				.catch(() => {});
+		}
 		if (!data.needsBrowserTimeZone) return;
 		orpc()
 			.settings.ensureTimeZone({
@@ -71,10 +78,7 @@
 			document.querySelector('meta[name="color-scheme"]')?.setAttribute('content', theme.current);
 			document
 				.querySelector('meta[name="theme-color"]')
-				?.setAttribute(
-					'content',
-					theme.current === 'dark' ? 'oklch(25.33% 0.016 252.42)' : '#ffffff'
-				);
+				?.setAttribute('content', theme.current === 'dark' ? '#1d232a' : '#ffffff');
 		}
 	});
 
@@ -91,8 +95,15 @@
 	};
 
 	function handleGlobalKeydown(event: KeyboardEvent) {
-		if (!data.user || event.repeat || isComposingEvent(event) || isEditableTarget(event.target))
+		if (
+			!data.user ||
+			event.defaultPrevented ||
+			event.repeat ||
+			isComposingEvent(event) ||
+			isEditableTarget(event.target)
+		) {
 			return;
+		}
 		if (!isPlainKey(event)) {
 			clearGChord();
 			return;
@@ -125,23 +136,7 @@
 			return;
 		}
 		clearGChord();
-		if (key === 't' && !event.shiftKey && today) {
-			if (timer.pending) return;
-			if (!timer.active && timer.details) {
-				const targetId = timer.selectedIntentionId(focusView);
-				if (focusView && targetId == null) return;
-				event.preventDefault();
-				void timer.start(timer.mode, timer.workMinutes, targetId);
-			} else if (timer.active?.kind === 'hourglass') {
-				event.preventDefault();
-				void timer.control(timer.active.status === 'paused' ? 'resume' : 'pause');
-			}
-		}
 	}
-
-	const containerClass = $derived(
-		focusView ? 'mx-auto max-w-4xl' : today ? 'mx-auto max-w-6xl' : ''
-	);
 </script>
 
 <svelte:window onkeydown={handleGlobalKeydown} />
@@ -161,53 +156,19 @@
 		<HeaderContent {toggleTheme} onOpenShortcuts={() => (showShortcuts = true)} />
 	</header>
 	<main id="main" class="mx-auto max-w-screen-2xl p-4">
-		<div class={containerClass}>
-			<p role="status" class="sr-only">{timer.announcement}</p>
-			{#if today}
-				<div
-					class="mb-4 flex flex-wrap items-center justify-between gap-x-4 gap-y-2 border-b border-base-300 pb-2"
-				>
-					<nav aria-label="Today views" class="flex shrink-0 gap-2">
-						<a
-							href="/today"
-							aria-current={!focusView ? 'page' : undefined}
-							class="border-b-2 border-transparent px-3 py-1.5 text-sm font-semibold aria-[current=page]:border-primary"
-						>
-							Plan
-						</a>
-						<a
-							href="/today?view=focus"
-							aria-current={focusView ? 'page' : undefined}
-							class="border-b-2 border-transparent px-3 py-1.5 text-sm font-semibold aria-[current=page]:border-primary"
-						>
-							Focus
-						</a>
-					</nav>
-					{#if !focusView}
-						<svelte:boundary>
-							<FocusTimer {timer} {today} inline />
-							{#snippet failed(_error, reset)}
-								<div role="alert" class="alert justify-between py-1.5 text-sm alert-error">
-									<span>Focus timer encountered an error.</span>
-									<button type="button" class="btn btn-ghost btn-xs" onclick={reset}>Retry</button>
-								</div>
-							{/snippet}
-						</svelte:boundary>
-					{/if}
-				</div>
-			{:else if timer.active}
-				<svelte:boundary>
-					<FocusTimer {timer} {today} />
-					{#snippet failed(_error, reset)}
-						<div role="alert" class="mb-3 alert justify-between text-sm alert-error">
-							<span>Focus timer encountered an error.</span>
-							<button type="button" class="btn btn-ghost btn-xs" onclick={reset}>Retry</button>
-						</div>
-					{/snippet}
-				</svelte:boundary>
-			{/if}
-			{@render children()}
-		</div>
+		<p role="status" class="sr-only">{timer.announcement}</p>
+		{#if !today && timer.active}
+			<svelte:boundary>
+				<FocusTimer {timer} {today} />
+				{#snippet failed(_error, reset)}
+					<div role="alert" class="mb-3 alert justify-between text-sm alert-error">
+						<span>Focus timer encountered an error.</span>
+						<button type="button" class="btn btn-ghost btn-xs" onclick={reset}>Retry</button>
+					</div>
+				{/snippet}
+			</svelte:boundary>
+		{/if}
+		{@render children()}
 	</main>
 	{#if data.user}
 		<ShortcutsModal bind:open={showShortcuts} />

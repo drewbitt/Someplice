@@ -42,6 +42,7 @@ export interface TodayResponse {
 }
 
 interface FocusSession {
+  id?: string;
   kind: FocusKind;
   status: string;
   intentionText: string | null;
@@ -85,6 +86,14 @@ function normalizeBaseUrl(raw: string): string {
 
 export function getBaseUrl(): string {
   return normalizeBaseUrl(getPreferenceValues<Preferences>().baseUrl);
+}
+
+export function safeGetBaseUrl(): string | undefined {
+  try {
+    return getBaseUrl();
+  } catch {
+    return undefined;
+  }
 }
 
 function scopeHintFor(status: number, path: string): string {

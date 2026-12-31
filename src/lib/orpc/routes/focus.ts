@@ -438,16 +438,11 @@ export const focus = {
 				return snapshot(db, userId, Date.now());
 			});
 	}),
-	start: authed.input(StartTimer).handler(async ({ context, input }) => {
-		try {
-			return await getDb()
-				.transaction()
-				.execute((db) => startFocusInTx(db, context.user.id, input));
-		} catch (error) {
-			if (isUniqueViolation(error)) throw conflict();
-			throw error;
-		}
-	}),
+	start: authed.input(StartTimer).handler(({ context, input }) =>
+		getDb()
+			.transaction()
+			.execute((db) => startFocusInTx(db, context.user.id, input))
+	),
 	assign: authed
 		.input(
 			z.object({

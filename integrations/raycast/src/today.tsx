@@ -19,11 +19,11 @@ import {
   controlFocus,
   createIntention,
   deleteIntention,
-  getBaseUrl,
   getDrafts,
   getToday,
   patchIntention,
   replaceDrafts,
+  safeGetBaseUrl,
 } from "./api";
 import { ActiveTimerSection } from "./components/ActiveTimerSection";
 import { failToast, goalPrefix, makeActionRunner } from "./utils";
@@ -208,7 +208,10 @@ function EditDraftsForm({
 }
 
 const loadTodayView = () =>
-  Promise.all([getToday(), getDrafts()]).then(([today, drafts]) => ({
+  Promise.all([
+    getToday(),
+    getDrafts().catch(() => ({ drafts: [], text: "" })),
+  ]).then(([today, drafts]) => ({
     today,
     drafts,
   }));
@@ -217,8 +220,20 @@ export default function TodayCommand() {
   const { data, isLoading, error, revalidate, mutate } =
     usePromise(loadTodayView);
   const [filter, setFilter] = useState("all");
-  const baseUrl = getBaseUrl();
+  const baseUrl = safeGetBaseUrl();
   const runAction = makeActionRunner(revalidate);
+
+  if (!baseUrl) {
+    return (
+      <List>
+        <List.EmptyView
+          icon={Icon.ExclamationMark}
+          title="Invalid Someplice URL"
+          description="Someplice URL must start with http:// or https:// in Raycast preferences."
+        />
+      </List>
+    );
+  }
 
   async function mutateIntentions(
     label: string,

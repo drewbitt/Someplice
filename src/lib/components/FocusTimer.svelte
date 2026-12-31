@@ -273,7 +273,9 @@
 					</p>
 				{:else if timerState && !active}
 					<div
-						class="flex max-w-48 min-w-0 flex-col items-end text-right text-xs text-base-content/75 max-[520px]:max-w-full max-[520px]:basis-full max-[520px]:items-start max-[520px]:text-left sm:max-w-64 sm:text-sm"
+						class="flex max-w-48 min-w-0 flex-col items-end text-right text-xs text-base-content/75 sm:max-w-64 sm:text-sm {inline
+							? 'max-[520px]:hidden'
+							: 'max-[520px]:max-w-full max-[520px]:basis-full max-[520px]:items-start max-[520px]:text-left'}"
 					>
 						<p id="{headingId}-work-target" class="max-w-full truncate" title={planStartTarget}>
 							{planStartTarget}
@@ -412,7 +414,7 @@
 		<label class="flex cursor-pointer items-center gap-2 text-sm">
 			<input
 				type="checkbox"
-				class="checkbox checkbox-sm"
+				class="checkbox rounded-xs checkbox-sm"
 				bind:checked={draftSettings.preferences.soundEnabled}
 			/>
 			Sound on completion

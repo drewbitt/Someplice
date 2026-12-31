@@ -11,7 +11,7 @@ Most to-do apps optimize for exhaustiveness: tasks pile up, go stale, and turn i
 - **Goals as fundamental.** Every intention you write for the day is tied to an active goal (`1) ...`), with a single top priority per goal kept in view—so your day stays connected to the directions you actually care about.
 - **Every day starts fresh.** Unfinished items don't automatically pile onto tomorrow's list—`NotDones` lets you consciously pull recent items forward (or let them go), and optional tomorrow drafts only prefill the box without auto-committing.
 - **Reflect on outcomes.** Pair daily intentions with [Pomodoro and Hourglass timers](docs/focus-timer.md), then close the day by recording what you actually did and asking for each goal: *was this enough today?* Journey adds a 21-day verdict matrix and clickable goal filters.
-- **Keyboard-first and calm.** Wide screens pair Today's list or editor with a contextual rail (or press `f` for Zen single-column mode); press `?` anywhere for shortcuts (`g` chords, `t` timer, `v` hide done, `Shift+I` tomorrow draft, and `y`/`e`/`n`/`d` + `Enter` in review).
+- **Keyboard-first and calm.** Single-column Today layout with Top Priorities kept in view; press `?` anywhere for shortcuts (`g` chords, `t` timer, `v` hide done, `Shift+I` tomorrow draft, and `y`/`e`/`n`/`d` + `Enter` in review).
 - **Self-hosted and simple.** Single SQLite file, zero external services, portable JSON backups, and optional OIDC (Pocket ID, Authelia, Authentik, Keycloak, etc.).
 - **OpenAPI 3.1 first.** Scoped Bearer tokens, `/llms.txt`, `/SKILL.md`, and local [Raycast](integrations/raycast/README.md) and [Alfred 5](integrations/alfred/README.md) companions—see [docs/agent-integration.md](docs/agent-integration.md).
 

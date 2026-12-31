@@ -1,7 +1,6 @@
 <script lang="ts">
 	import { page } from '$app/state';
 	import logo from '#lib/assets/someplice-compressed-logo-2023-01-21.svg';
-	import theme from '#lib/stores/theme.js';
 	import { isComposingEvent } from '#lib/utils/keyboard.js';
 	import { onMount } from 'svelte';
 	import Keyboard from 'virtual:icons/lucide/keyboard';
@@ -34,7 +33,6 @@
 		}
 	}
 
-	let isDark = $derived(theme.current === 'dark');
 	let navLinks = $derived([
 		{
 			href: '/today',
@@ -119,11 +117,8 @@
 			aria-label="Toggle theme"
 			title={mod ? `Toggle theme (${mod} + J)` : 'Toggle theme'}
 		>
-			{#if isDark}
-				<Sun class="size-5" aria-hidden="true" />
-			{:else}
-				<Moon class="size-5" aria-hidden="true" />
-			{/if}
+			<Sun class="hidden size-5 dark:block" aria-hidden="true" />
+			<Moon class="block size-5 dark:hidden" aria-hidden="true" />
 		</button>
 	</div>
 </nav>

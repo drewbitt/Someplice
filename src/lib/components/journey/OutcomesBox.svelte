@@ -24,6 +24,7 @@
 	let {
 		goals,
 		intentions,
+		allIntentions,
 		verdicts = [],
 		priorities = [],
 		date: dateProp,
@@ -34,6 +35,7 @@
 	}: {
 		goals: Goal[];
 		intentions: Intention[];
+		allIntentions?: Intention[];
 		verdicts?: OutcomeVerdict[];
 		priorities?: Priority[];
 		date?: string;
@@ -46,13 +48,23 @@
 	let saving = $state(false);
 	let showPriorityModal = $state(false);
 	let priorityModalGoal = $state<Goal | null>(null);
+	let outcomesListEl = $state<HTMLFieldSetElement>();
+	let saveButtonEl = $state<HTMLButtonElement>();
 
-	let date = $derived(intentions[intentions.length - 1]?.date ?? dateProp ?? '');
+	let orderSource = $derived(allIntentions ?? intentions);
+	let date = $derived(orderSource[orderSource.length - 1]?.date ?? dateProp ?? '');
 	let dateWithoutTime = $derived(date.split('T')[0]);
-	let newIntentionsToInsert: Omit<Intention, 'id'>[] = [];
+	let newIntentionsToInsert = $state<Omit<Intention, 'id'>[]>([]);
 	let maxOrderNumber = $derived(
-		Math.max(...intentions.map((intention) => intention.orderNumber), 0)
+		Math.max(...orderSource.map((intention) => intention.orderNumber), 0)
 	);
+
+	function advanceFromGoal(index: number) {
+		const nextBox = outcomesListEl?.querySelectorAll(':scope > [role="listitem"]')[index + 1];
+		const nextButton = nextBox?.querySelector<HTMLButtonElement>('[data-verdict-yes]');
+		if (nextButton) nextButton.focus();
+		else saveButtonEl?.focus();
+	}
 
 	let storedVerdictMap = $derived(
 		new Map<number, { verdict: VerdictValue; note: string | null }>(
@@ -130,9 +142,9 @@
 			statusOverrides.clear();
 			await onDayChanged();
 		} catch (error) {
-			if (error instanceof Error) {
-				journeyPageErrorStore.setError(error.message);
-			}
+			journeyPageErrorStore.setError(
+				error instanceof Error ? error.message : 'Failed to save outcomes.'
+			);
 		} finally {
 			saving = false;
 		}
@@ -159,12 +171,13 @@
 </script>
 
 <fieldset
+	bind:this={outcomesListEl}
 	disabled={saving}
 	class="mx-4 grid gap-4 sm:mx-5"
 	id={`journey-outcomes-box-${dateWithoutTime}`}
 	aria-label="List of Outcomes for the day"
 >
-	{#each goals as goal (goal.id)}
+	{#each goals as goal, index (goal.id)}
 		<ReviewGoalBox
 			{goal}
 			intentions={displayIntentions}
@@ -179,11 +192,18 @@
 			onNotTodayToggled={handleNotTodayToggled}
 			onVerdictChanged={handleVerdictChanged}
 			onNewPriority={handleNewPriority}
+			onAdvanceNextGoal={() => advanceFromGoal(index)}
 		/>
 	{/each}
 	{#if showSaveButton}
 		<div class="flex w-full justify-end">
-			<button class="btn btn-primary btn-sm" disabled={saving} onclick={handleSaveReview}>
+			<button
+				bind:this={saveButtonEl}
+				type="button"
+				class="btn btn-primary btn-sm"
+				disabled={saving}
+				onclick={handleSaveReview}
+			>
 				Save
 			</button>
 		</div>

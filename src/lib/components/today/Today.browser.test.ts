@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, expect, test, vi } from 'vite-plus/test';
+import { tick } from 'svelte';
 import { render } from 'vitest-browser-svelte';
 import { userEvent } from 'vite-plus/test/browser';
 import type { DraftRow } from '#lib/orpc/routes/drafts.js';
@@ -8,6 +9,8 @@ import NotDonesPanel from './NotDonesPanel.svelte';
 import ActionsDisplay from './ActionsDisplay.svelte';
 import IntentionsModal from './IntentionsModal.svelte';
 import Review from './review-outcomes/Review.svelte';
+import PriorityModal from '../shared/PriorityModal.svelte';
+import TomorrowDraftPanel from './TomorrowDraftPanel.svelte';
 import { appTimeZone } from '#lib/stores/timezone.svelte.js';
 import TodayPage from '../../../routes/today/+page.svelte';
 import { todaysIntentions } from '#lib/stores/todaysIntentions.js';
@@ -98,7 +101,7 @@ test.each([false, true])(
 		const refreshedIntentions = additional
 			? [intention, { ...intention, id: 2, orderNumber: 2, text: 'Saved in another tab' }]
 			: [intention];
-		api.refresh.mockImplementation(() =>
+		api.invalidate.mockImplementation(() =>
 			screen.rerender({ data: { ...data, intentions: refreshedIntentions } })
 		);
 		api.updateIntentions.mockRejectedValueOnce(
@@ -286,9 +289,17 @@ test('draft recovery stays deduplicated and saveable after refreshed empty serve
 test('returning to the tab refreshes page data once without a separate history request', async () => {
 	const request = Promise.withResolvers<void>();
 	api.refresh.mockReturnValue(request.promise);
+	let hidden = false;
+	vi.spyOn(document, 'hidden', 'get').mockImplementation(() => hidden);
 	await render(TodayPage, { data: todayData() });
+	hidden = true;
 	document.dispatchEvent(new Event('visibilitychange'));
+	await tick();
+	hidden = false;
 	document.dispatchEvent(new Event('visibilitychange'));
+	await tick();
+	document.dispatchEvent(new Event('visibilitychange'));
+	await tick();
 	expect(api.refresh).toHaveBeenCalledTimes(1);
 	request.resolve();
 	await request.promise;
@@ -310,7 +321,7 @@ test.each(['pending', 'not_today'] as const)(
 			ids: [intention.id],
 			status: status === 'not_today' ? 'pending' : 'not_today'
 		});
-		expect(api.refresh).toHaveBeenCalledOnce();
+		expect(api.invalidate).toHaveBeenCalledExactlyOnceWith('app:today');
 	}
 );
 
@@ -661,8 +672,7 @@ test('Hide done shows All completed banner when every intention is done', async 
 		.toBeVisible();
 });
 
-test('Today hotkeys v and f toggle hide completed and Zen mode', async () => {
-	localStorage.removeItem('someplice:zenMode');
+test('Today hotkey v toggles hide completed only when doneCount > 0', async () => {
 	const doneItem: Intention = {
 		...intention,
 		id: 1,
@@ -685,14 +695,17 @@ test('Today hotkeys v and f toggle hide completed and Zen mode', async () => {
 	await expect
 		.element(screen.getByRole('button', { name: '1) Finished', exact: true }))
 		.toBeVisible();
-
-	await expect.element(screen.getByRole('complementary', { name: 'Today context' })).toBeVisible();
-	window.dispatchEvent(new KeyboardEvent('keydown', { key: 'f', bubbles: true }));
 	await expect
 		.element(screen.getByRole('complementary', { name: 'Today context' }))
 		.not.toBeInTheDocument();
-	await expect.poll(() => localStorage.getItem('someplice:zenMode')).toBe('1');
-	localStorage.removeItem('someplice:zenMode');
+
+	await screen.rerender({
+		data: todayData({ today: '2026-10-20', intentions: [pendingItem] })
+	});
+	window.dispatchEvent(new KeyboardEvent('keydown', { key: 'v', bubbles: true }));
+	await expect
+		.element(screen.getByRole('button', { name: '1) Open task', exact: true }))
+		.toBeVisible();
 });
 
 test('Outcomes review supports y/n/d verdict shortcuts and Enter to advance', async () => {
@@ -721,4 +734,88 @@ test('Outcomes review supports y/n/d verdict shortcuts and Enter to advance', as
 		.toHaveAttribute('aria-pressed', 'true');
 	await userEvent.keyboard('{Enter}');
 	await expect.element(screen.getByRole('button', { name: 'Save', exact: true })).toHaveFocus();
+});
+
+test('PriorityModal preserves in-progress edits across parent rerender while open', async () => {
+	const initialPriority = {
+		id: 1,
+		goalId: 1,
+		text: 'Original priority',
+		createdAt: intention.date,
+		checkInDate: null,
+		completedAt: null,
+		description: null,
+		reflection: null
+	};
+	const screen = await render(PriorityModal, {
+		showModal: true,
+		goal,
+		priority: initialPriority
+	});
+	const input = screen.getByLabelText('Top priority');
+	await expect.element(input).toHaveValue('Original priority');
+	await input.fill('Edited draft');
+	await screen.rerender({
+		showModal: true,
+		goal,
+		priority: { ...initialPriority, text: 'Server update' }
+	});
+	await expect.element(input).toHaveValue('Edited draft');
+});
+
+test('TomorrowDraftPanel preserves archived-goal drafts on save', async () => {
+	const archivedGoal = { ...goal, id: 2, active: 0, orderNumber: 0, title: 'Archived' };
+	const screen = await render(TomorrowDraftPanel, {
+		goals: [goal, archivedGoal],
+		drafts: [
+			savedDraftRow({
+				id: 1,
+				goalId: 1,
+				orderNumber: 1,
+				text: 'Active draft',
+				subIntentionQualifier: null
+			}),
+			savedDraftRow({
+				id: 2,
+				goalId: 2,
+				orderNumber: 2,
+				text: 'Archived draft',
+				subIntentionQualifier: 'a'
+			})
+		],
+		tomorrowWeekday: 'Thursday',
+		onHide: vi.fn()
+	});
+	const editor = screen.getByRole('textbox', { name: 'Draft intentions for tomorrow' });
+	await expect.element(editor).toHaveValue('1) Active draft');
+	await editor.fill('1) Updated active');
+	await screen.getByRole('button', { name: 'Save draft', exact: true }).click();
+	await expect.poll(() => api.replaceDrafts).toHaveBeenCalledOnce();
+	expect(api.replaceDrafts).toHaveBeenCalledWith({
+		items: [
+			{ goalId: 1, orderNumber: 1, text: 'Updated active', subIntentionQualifier: null },
+			{ goalId: 2, orderNumber: 2, text: 'Archived draft', subIntentionQualifier: 'a' }
+		]
+	});
+	expect(api.invalidate).toHaveBeenCalledWith('app:today');
+});
+
+test('ReviewGoalBox allows typing y/n/d inside note input and moves focus to verdict button on Escape', async () => {
+	const screen = await render(Review, {
+		today: '2026-10-20',
+		intentionsOnLatestDate: [intention],
+		initialGoals: [goal],
+		initialPriorities: [],
+		setHasOutstandingOutcome: vi.fn()
+	});
+	const yesBtn = screen.getByRole('button', { name: 'yes', exact: true });
+	yesBtn.element().focus();
+	await userEvent.keyboard('y');
+	const note = screen.getByPlaceholder('say more…');
+	await expect.element(note).toHaveFocus();
+	await userEvent.type(note, 'yend');
+	await expect.element(note).toHaveValue('yend');
+	await expect.element(yesBtn).toHaveAttribute('aria-pressed', 'true');
+	await userEvent.keyboard('{Escape}');
+	await expect.element(yesBtn).toHaveFocus();
 });

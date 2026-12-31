@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { untrack } from 'svelte';
 	import { refreshAll } from '$app/navigation';
 	import { modalDialog } from '#lib/attachments/modal-dialog.js';
 	import { orpc } from '#lib/orpc/client.js';
@@ -25,18 +26,26 @@
 	let description = $state('');
 	let reflection = $state('');
 	let modalError = $state('');
+	let saving = $state(false);
+	let wasOpen = false;
 
 	$effect(() => {
-		if (showModal) {
-			text = priority?.text ?? '';
-			checkInDate = priority?.checkInDate ?? '';
-			description = priority?.description ?? '';
-			reflection = '';
-			modalError = '';
+		const isOpen = showModal;
+		if (isOpen && !wasOpen) {
+			untrack(() => {
+				text = priority?.text ?? '';
+				checkInDate = priority?.checkInDate ?? '';
+				description = priority?.description ?? '';
+				reflection = '';
+				modalError = '';
+			});
 		}
+		wasOpen = isOpen;
 	});
 
 	const submit = async (request: () => Promise<unknown>) => {
+		if (saving) return;
+		saving = true;
 		modalError = '';
 		try {
 			await request();
@@ -46,6 +55,8 @@
 			appLogger.error('Error saving priority', error);
 			modalError = error instanceof Error ? error.message : 'Could not update priority.';
 			if (error instanceof Error) onError?.(modalError);
+		} finally {
+			saving = false;
 		}
 	};
 
@@ -113,14 +124,14 @@
 				/>
 			</label>
 			<textarea
-				class="textarea w-full"
+				class="textarea field-sizing-content max-h-48 min-h-20 w-full"
 				placeholder="Description: what's the highest priority thing for the next week or month for this goal?"
 				aria-label="Priority description"
 				bind:value={description}
 			></textarea>
 			{#if priority?.id}
 				<textarea
-					class="textarea w-full"
+					class="textarea field-sizing-content max-h-48 min-h-20 w-full"
 					placeholder="Reflection (optional)"
 					aria-label="Priority reflection"
 					bind:value={reflection}
@@ -129,11 +140,29 @@
 		</form>
 		<div class="modal-action">
 			{#if priority?.id}
-				<button class="btn mr-auto btn-ghost text-error" onclick={handleClear}>Clear</button>
-				<button class="btn btn-soft" onclick={handleComplete}>Complete</button>
+				<button
+					type="button"
+					class="btn mr-auto btn-ghost text-error"
+					disabled={saving}
+					onclick={handleClear}
+				>
+					Clear
+				</button>
+				<button type="button" class="btn btn-soft" disabled={saving} onclick={handleComplete}>
+					Complete
+				</button>
 			{/if}
-			<button class="btn btn-ghost" onclick={() => (showModal = false)}>Cancel</button>
-			<button class="btn btn-primary" disabled={!text.trim()} onclick={handleSave}>Save</button>
+			<button type="button" class="btn btn-ghost" onclick={() => (showModal = false)}>
+				Cancel
+			</button>
+			<button
+				type="button"
+				class="btn btn-primary"
+				disabled={saving || !text.trim()}
+				onclick={handleSave}
+			>
+				Save
+			</button>
 		</div>
 	</div>
 	<form method="dialog" class="modal-backdrop">

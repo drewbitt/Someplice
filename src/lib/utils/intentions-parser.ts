@@ -85,9 +85,17 @@ export function formatDraftsAsText(
 	return lines.join('\n');
 }
 
+const TRAILING_BARE_PREFIX_RE = /^\d+[a-z]*\)\s*$/;
+
 export function appendDraftLine(current: string, line: string): string {
 	const trimmed = current.trimEnd();
-	return trimmed ? `${trimmed}\n${line}` : line;
+	if (!trimmed) return line;
+	const lines = trimmed.split('\n');
+	if (TRAILING_BARE_PREFIX_RE.test(lines[lines.length - 1])) {
+		lines[lines.length - 1] = line;
+		return lines.join('\n');
+	}
+	return `${trimmed}\n${line}`;
 }
 
 // Everything interpolated into highlight output lands in an innerHTML write, so escape
@@ -96,19 +104,35 @@ const escapeHtml = (text: string) =>
 	text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 const SAFE_CSS_COLOR = /^#[0-9a-fA-F]{3,8}$|^[a-zA-Z]+$|^[a-zA-Z]+\([^"'<>;{}\\]{1,64}\)$/;
 
+export type IntentionLineToken =
+	| { kind: 'goal'; text: string; color?: string }
+	| { kind: 'unknown'; text: string }
+	| { kind: 'plain'; text: string };
+
+export function tokenizeIntentions(value: string, goals: Goal[]): IntentionLineToken[] {
+	return value.split('\n').map((line) => {
+		const result = classifyHighlightLine(line, goals);
+		if (result.kind === 'goal') {
+			return SAFE_CSS_COLOR.test(result.goal.color)
+				? { kind: 'goal', text: line, color: result.goal.color }
+				: { kind: 'goal', text: line };
+		}
+		if (result.kind === 'unknown') {
+			return { kind: 'unknown', text: line };
+		}
+		return { kind: 'plain', text: line };
+	});
+}
+
 export function highlightIntentions(value: string, goals: Goal[]): string {
-	return value
-		.split('\n')
-		.map((line) => {
-			const escaped = escapeHtml(line);
-			const result = classifyHighlightLine(line, goals);
-			if (result.kind === 'goal') {
-				const style = SAFE_CSS_COLOR.test(result.goal.color)
-					? ` style="--goal-color: ${result.goal.color}"`
-					: '';
+	return tokenizeIntentions(value, goals)
+		.map((token) => {
+			const escaped = escapeHtml(token.text);
+			if (token.kind === 'goal') {
+				const style = token.color ? ` style="--goal-color: ${token.color}"` : '';
 				return `<span class="goal__editor__span goal-text"${style}>${escaped}</span>`;
 			}
-			if (result.kind === 'unknown') {
+			if (token.kind === 'unknown') {
 				return `<span class="border-b-2 border-dashed border-blue-600">${escaped}</span>`;
 			}
 			return escaped;

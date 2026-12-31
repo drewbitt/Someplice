@@ -8,14 +8,15 @@ import { customJsonSerializers } from './serializers.js';
 let browserClient: RouterClient<Router> | undefined;
 
 export function orpc(): RouterClient<Router> {
-	if (browser && browserClient) return browserClient;
+	if (!browser) {
+		throw new Error('orpc() is browser-only; use orpcLoad or createServerClient on the server.');
+	}
+	if (browserClient) return browserClient;
 
 	const link = new RPCLink({
-		url: browser ? `${window.location.origin}/api/rpc` : 'http://localhost:5173/api/rpc',
+		url: `${window.location.origin}/api/rpc`,
 		customJsonSerializers
 	});
-	const client: RouterClient<Router> = createORPCClient(link);
-
-	if (browser) browserClient = client;
-	return client;
+	browserClient = createORPCClient(link);
+	return browserClient;
 }

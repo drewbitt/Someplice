@@ -1,7 +1,7 @@
 <script lang="ts">
 	import type { Component } from 'svelte';
 	import type { SVGAttributes } from 'svelte/elements';
-	import { refreshAll } from '$app/navigation';
+	import { invalidate } from '$app/navigation';
 	import { modalDialog } from '#lib/attachments/modal-dialog.js';
 	import type { Goal, Intention } from '#lib/orpc/types.js';
 	import { orpc } from '#lib/orpc/client.js';
@@ -57,7 +57,7 @@
 		try {
 			await request(intention.id);
 			opened = false;
-			await refreshAll();
+			await invalidate('app:today');
 		} catch (error) {
 			modalError = error instanceof Error ? error.message : fallback;
 			todayPageErrorStore.setError(modalError);

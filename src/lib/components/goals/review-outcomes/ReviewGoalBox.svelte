@@ -62,7 +62,6 @@
 
 	function handleNewOutcomeTextChanged(detail: { value: string; index: number }) {
 		newOutcomeTexts[detail.index] = detail.value;
-		newOutcomeTexts = newOutcomeTexts.slice(); // create a new reference to trigger reactivity
 		onUpdateNewOutcomeTexts?.({ goalId: goal.id, texts: newOutcomeTexts });
 	}
 
@@ -102,6 +101,15 @@
 
 	function handleNoteKeydown(event: KeyboardEvent) {
 		if (isComposingEvent(event)) return;
+		if (event.key === 'Escape') {
+			event.preventDefault();
+			const group = (event.currentTarget as HTMLElement).closest('[role="group"]');
+			const target =
+				group?.querySelector<HTMLButtonElement>('button[aria-pressed="true"]') ??
+				group?.querySelector<HTMLButtonElement>('[data-verdict-yes]');
+			target?.focus();
+			return;
+		}
 		if (event.key === 'Enter' && onAdvanceNextGoal) {
 			event.preventDefault();
 			onAdvanceNextGoal();
@@ -124,10 +132,10 @@
 <div role="listitem" aria-label="Review Goal Box" class="flex w-full max-w-full min-w-0 flex-col">
 	<div class="goal-review-item-content flex w-full min-w-0 flex-col">
 		{#if showTitle}
-			<div id="goal-review-item-info" class="min-w-0">
+			<div class="min-w-0">
 				<span class="flex min-w-0">
 					<span
-						style="--goal-color: {goal.color}"
+						style:--goal-color={goal.color}
 						class="shrink-0 goal-surface px-1.5 font-mono text-2xl leading-none font-bold goal-tint-text"
 					>
 						{goal.orderNumber}
@@ -147,7 +155,7 @@
 		>
 			<div
 				class="flex min-w-0 justify-end font-semibold wrap-anywhere goal-text"
-				style="--goal-color: {goal.color}"
+				style:--goal-color={goal.color}
 			>
 				{#if priority}
 					<span>
@@ -156,7 +164,11 @@
 						{/if}
 					</span>
 				{:else}
-					<button class="hover:underline" onclick={() => onNewPriority?.({ goalId: goal.id })}>
+					<button
+						type="button"
+						class="hover:underline"
+						onclick={() => onNewPriority?.({ goalId: goal.id })}
+					>
 						{goal.orderNumber} : + new top priority
 					</button>
 				{/if}
@@ -179,14 +191,14 @@
 								value={intention.id}
 								checked={intention.status === 'done'}
 								class="checkbox mr-2 shrink-0 rounded-xs checkbox-md"
-								onclick={() => handleCheckboxClick(intention.id)}
+								onchange={() => handleCheckboxClick(intention.id)}
 							/>
 							<label
 								for="intention-{intention.id}"
 								class="text-lg leading-6 font-semibold goal-text {intention.status === 'not_today'
 									? 'italic opacity-60'
 									: ''}"
-								style="--goal-color: {goal.color}"
+								style:--goal-color={goal.color}
 							>
 								{#if intention.status === 'not_today'}
 									-{goal.orderNumber}{intention.subIntentionQualifier ?? ''})
@@ -194,6 +206,7 @@
 							</label>
 							{#if onNotTodayToggled}
 								<button
+									type="button"
 									class="ml-1 flex opacity-60 transition-opacity hover:opacity-100 focus-visible:opacity-100"
 									title={intention.status === 'not_today' ? 'Mark pending' : 'Not today'}
 									aria-label={
@@ -225,6 +238,7 @@
 				/>
 			{/each}
 			<button
+				type="button"
 				class="flex justify-self-start pe-1 pb-1 transition-colors duration-300"
 				title="Add another outcome not already listed"
 				aria-label="Add another outcome not already listed"

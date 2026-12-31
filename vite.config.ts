@@ -74,6 +74,7 @@ export default defineConfig({
 			sveltekit({
 				adapter: nodeAdapter(),
 				output: { linkHeaderPreload: true },
+				serviceWorker: { register: false },
 				// /api/v1/* uses Bearer tokens (including bodyless DELETE/POST from CLI, Alfred, and Raycast).
 				// hooks.server.ts enforces Fetch-Metadata + Origin CSRF checks on all non-/api/v1/* mutations.
 				csrf: { trustedOrigins: ['*'] }

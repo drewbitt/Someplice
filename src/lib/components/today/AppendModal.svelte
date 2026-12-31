@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { refreshAll } from '$app/navigation';
+	import { invalidate } from '$app/navigation';
 	import { modalDialog } from '#lib/attachments/modal-dialog.js';
 	import { todayPageErrorStore } from '#lib/stores/errors.svelte.js';
 	import { orpc } from '#lib/orpc/client.js';
@@ -31,7 +31,7 @@
 		try {
 			await orpc().intentions.appendText({ id: intention.id, text });
 			closeAppendModal();
-			await refreshAll();
+			await invalidate('app:today');
 		} catch (error) {
 			const message = error instanceof Error ? error.message : 'Error saving intention';
 			modalError = message;

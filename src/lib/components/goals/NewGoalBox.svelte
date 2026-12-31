@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { refreshAll } from '$app/navigation';
+	import { invalidate } from '$app/navigation';
 	import { tick } from 'svelte';
 	import { orpc } from '#lib/orpc/client.js';
 	import type { Goal } from '#lib/orpc/types.js';
@@ -65,7 +65,7 @@
 		// Once created, close the draft even if refreshing fails: retrying the
 		// mutation after a successful write would create a duplicate goal.
 		try {
-			await refreshAll();
+			await invalidate('app:goals');
 		} catch {
 			goalPageErrorStore.setError('Your goal was created. Reload the page to see it.');
 		} finally {
@@ -117,7 +117,7 @@
 				<span class="mb-1 block text-sm font-semibold">Description (optional)</span>
 				<textarea
 					bind:value={description}
-					class="goal-edit-input w-full rounded-md border px-3 py-2"
+					class="goal-edit-input field-sizing-content max-h-48 min-h-16 w-full rounded-md border px-3 py-2"
 					placeholder="What would progress look like?"
 					maxlength="500"
 					rows="2"
@@ -125,7 +125,7 @@
 			</label>
 			<div class="flex items-center gap-2">
 				<span class="text-sm font-semibold">Color</span>
-				<GoalColorPalette bind:goalColor />
+				<GoalColorPalette bind:goalColor {goals} />
 			</div>
 		</fieldset>
 		{#if error}<p role="alert" class="text-error">{error}</p>{/if}

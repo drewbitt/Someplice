@@ -24,6 +24,7 @@
 		{goal.orderNumber})
 	</span>
 	<input
+		aria-label="New outcome"
 		placeholder="What did you do?"
 		value={newOutcomeText}
 		oninput={handleInputChange}

@@ -11,7 +11,7 @@ import {
 	MAX_DAY_START_HOUR,
 	setUserSetting
 } from '#lib/db/queries.js';
-import { elapsedSeconds, FOCUS_KINDS, MAX_FOCUS_MINUTES } from '#lib/focus.js';
+import { elapsedSeconds, FOCUS_KINDS, FOCUS_STATUSES, MAX_FOCUS_MINUTES } from '#lib/focus.js';
 import { v1Authed, scoped } from '../base.js';
 import type { Context } from '../context.js';
 import { INTENTION_STATUSES, VERDICTS } from '../enums.js';
@@ -203,7 +203,7 @@ function toPublicJourneyWindow(window: JourneyWindow) {
 const FocusSessionOutputSchema = z.object({
 	id: z.string(),
 	kind: z.enum(FOCUS_KINDS),
-	status: z.string(),
+	status: z.enum(FOCUS_STATUSES),
 	day: z.string(),
 	intentionId: z.number().int().nullable(),
 	intentionText: z.string().nullable(),
@@ -291,7 +291,7 @@ export const TodayOutputSchema = z.object({
 	timer: z
 		.object({
 			kind: z.enum(FOCUS_KINDS),
-			status: z.string(),
+			status: z.enum(['running', 'paused']),
 			startedOn: z.string(),
 			intentionId: z.number().int().nullable(),
 			intentionText: z.string().nullable(),
@@ -417,7 +417,7 @@ const draftsOut = (drafts: DraftRow[], goals: Parameters<typeof formatDraftsAsTe
 	text: formatDraftsAsText(drafts, goals)
 });
 const DayParamSchema = z.object({ date: z.iso.date() });
-const IdParamSchema = z.object({ id: z.coerce.number().int().positive() });
+const IdParamSchema = z.object({ id: z.int().positive() });
 
 export const v1 = {
 	me: v1Authed
@@ -492,7 +492,7 @@ export const v1 = {
 								'lastStartedAt'
 							])
 							.where('userId', '=', userId)
-							.where('status', 'in', ['running', 'paused'])
+							.where(sql<boolean>`status IN ('running', 'paused')`)
 							.executeTakeFirst(),
 						db
 							.selectFrom('intentions')
@@ -529,7 +529,7 @@ export const v1 = {
 					const outstandingReviewDate = hasOutstandingReview ? latestPriorDay!.day : null;
 					const remaining = active ? active.plannedSeconds - elapsedSeconds(active, now) : 0;
 					const timer =
-						active && remaining > 0
+						active && (active.status === 'running' || active.status === 'paused') && remaining > 0
 							? {
 									kind: active.kind,
 									status: active.status,
@@ -581,7 +581,9 @@ export const v1 = {
 						day,
 						goals: goalList,
 						intentions: intentionList,
-						nextAction: intentionList.find((i) => i.status === 'pending') ?? null,
+						nextAction:
+							intentionList.find((i) => i.status === 'pending' && activeGoalOrder.has(i.goalId)) ??
+							null,
 						timer,
 						hasOutstandingReview,
 						outstandingReviewDate,
@@ -597,7 +599,7 @@ export const v1 = {
 			path: '/goals',
 			summary: 'List goals with their active priority'
 		})
-		.input(z.object({ active: z.stringbool().optional().default(true) }).optional())
+		.input(z.object({ active: z.boolean().optional().default(true) }).optional())
 		.output(z.object({ goals: z.array(GoalWithPrioritySchema) }))
 		.handler(async ({ context, input }) => {
 			const active = input?.active === false ? 0 : 1;
@@ -1308,7 +1310,7 @@ export const v1 = {
 				.object({
 					startDate: z.iso.date().optional(),
 					endDate: z.iso.date().optional(),
-					limit: z.coerce.number().int().min(1).max(100).optional().default(15)
+					limit: z.int().min(1).max(100).optional().default(15)
 				})
 				.optional()
 		)
@@ -1452,11 +1454,10 @@ export const v1 = {
 		})
 		.input(
 			z
-				.object({
+				.strictObject({
 					timeZone: z.string().trim().min(1).optional(),
-					dayStartHour: z.number().int().min(0).max(MAX_DAY_START_HOUR).optional()
+					dayStartHour: z.int().min(0).max(MAX_DAY_START_HOUR).optional()
 				})
-				.strict()
 				.refine((v) => v.timeZone !== undefined || v.dayStartHour !== undefined, {
 					message: 'Provide at least one setting to update.'
 				})

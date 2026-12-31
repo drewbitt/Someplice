@@ -79,6 +79,8 @@ async function persistIntentionOrder(
 	);
 }
 
+const PersistedId = z.int().positive();
+
 export const intentions = {
 	list: authed
 		.input(
@@ -87,14 +89,11 @@ export const intentions = {
 					startDate: z.date().optional(),
 					endDate: z.date().optional(),
 					...PaginationSchema.shape,
-					order: z
-						.union([z.literal('asc'), z.literal('desc')])
-						.optional()
-						.default('asc')
+					order: z.enum(['asc', 'desc']).optional().default('asc')
 				})
 				.refine((data) => Boolean(data.startDate) === Boolean(data.endDate), {
 					message: 'Both startDate and endDate must be provided together.',
-					path: ['startDate', 'endDate']
+					path: ['endDate']
 				})
 				.optional()
 		)
@@ -386,6 +385,44 @@ export const intentions = {
 				});
 		}),
 
+	moveToEnd: authed.input(z.object({ id: PersistedId })).handler(async ({ context, input }) => {
+		const userId = context.user.id;
+		return await getDb()
+			.transaction()
+			.execute(async (trx) => {
+				const target = await trx
+					.selectFrom('intentions')
+					.select(['id', 'day', 'status'])
+					.where('id', '=', input.id)
+					.where('userId', '=', userId)
+					.executeTakeFirstOrThrow();
+				if (target.status !== 'pending') {
+					throw new ORPCError('BAD_REQUEST', {
+						message: 'Only pending intentions can be moved to the end.'
+					});
+				}
+				const rows = await trx
+					.selectFrom('intentions')
+					.select(intentionColumns)
+					.where('userId', '=', userId)
+					.where('day', '=', target.day)
+					.orderBy('orderNumber', 'asc')
+					.execute();
+				if (rows.length <= 1 || rows.at(-1)?.id === target.id) return rows;
+				const reordered = [
+					...rows.filter((row) => row.id !== target.id),
+					rows.find((row) => row.id === target.id)!
+				];
+				await persistIntentionOrder(
+					trx,
+					userId,
+					target.day,
+					reordered.map((row) => row.id!)
+				);
+				return reordered.map((row, index) => ({ ...row, orderNumber: index + 1 }));
+			});
+	}),
+
 	updateIntentions: authed
 		.input(
 			z.object({
@@ -443,17 +480,26 @@ export const intentions = {
 					}
 
 					const reorderedDates = new Set<string>();
+					const effectiveOrder = new Map<object, number>();
 					for (const [dateKey, rows] of inputByDate) {
-						const inputIds = rows
-							.filter((intention) => intention.id !== null)
-							.map((intention) => intention.id as number);
-						if (inputIds.length === 0) continue;
 						const existing = await trx
 							.selectFrom('intentions')
 							.select(['id', 'orderNumber'])
 							.where('userId', '=', userId)
 							.where('day', '=', dateKey)
 							.execute();
+						const maxDbOrder = Math.max(0, ...existing.map((row) => row.orderNumber));
+						const inputIds = rows
+							.filter((intention) => intention.id !== null)
+							.map((intention) => intention.id as number);
+						if (inputIds.length === 0) {
+							if (maxDbOrder > 0 && rows.some((row) => row.orderNumber <= maxDbOrder)) {
+								rows.forEach((row, idx) => {
+									effectiveOrder.set(row, maxDbOrder + idx + 1);
+								});
+							}
+							continue;
+						}
 						const inputIdSet = new Set(inputIds);
 						const submittedIds = existing
 							.filter((row) => row.id !== null && inputIdSet.has(row.id))
@@ -468,10 +514,12 @@ export const intentions = {
 							omittedOrderNumbers.has(intention.orderNumber)
 						);
 						if (reordersOmitted) reorderedDates.add(dateKey);
+						const maxInputOrder = Math.max(0, ...rows.map((r) => r.orderNumber));
+						const shift = Math.max(maxDbOrder, maxInputOrder) + 1;
 						await trx
 							.updateTable('intentions')
 							.set({
-								orderNumber: sql`"orderNumber" + ((SELECT COALESCE(MAX("orderNumber"), 0) FROM "intentions" WHERE "userId" = ${userId} AND "day" = ${dateKey}) + 1)`
+								orderNumber: sql`"orderNumber" + ${shift}`
 							})
 							.where('userId', '=', userId)
 							.$if(reordersOmitted, (qb) => qb.where('day', '=', dateKey))
@@ -486,6 +534,7 @@ export const intentions = {
 								const date = i.id === null ? newRowDate! : i.date;
 								return {
 									...i,
+									orderNumber: effectiveOrder.get(i) ?? i.orderNumber,
 									date,
 									day: date.slice(0, 10),
 									userId
@@ -509,7 +558,9 @@ export const intentions = {
 					const persistedIds = new Set(results.map((row) => row.id));
 					for (const dateKey of reorderedDates) {
 						const rows = inputByDate.get(dateKey)!;
-						const maxInputOrderNumber = Math.max(...rows.map((intention) => intention.orderNumber));
+						const maxInputOrderNumber = Math.max(
+							...rows.map((intention) => effectiveOrder.get(intention) ?? intention.orderNumber)
+						);
 						let leftoverQuery = trx
 							.selectFrom('intentions')
 							.select(['id', 'orderNumber'])

@@ -1,6 +1,5 @@
 <script lang="ts">
-	import { untrack } from 'svelte';
-	import { refreshAll } from '$app/navigation';
+	import { invalidate } from '$app/navigation';
 	import { orpc } from '#lib/orpc/client.js';
 	import type { DraftRow } from '#lib/orpc/routes/drafts.js';
 	import type { Goal } from '#lib/orpc/types.js';
@@ -8,7 +7,6 @@
 	import {
 		appendDraftLine,
 		formatDraftsAsText,
-		highlightIntentions,
 		parseIntentionDraft
 	} from '#lib/utils/intentions-parser.js';
 	import CircleX from 'virtual:icons/lucide/x-circle';
@@ -29,42 +27,29 @@
 
 	const errorId = $props.id();
 	const savedDraftText = $derived(formatDraftsAsText(drafts, goals));
-	const archivedDraftCount = $derived.by(() => {
+	const archivedDrafts = $derived.by(() => {
 		const activeGoalIds = new Set(
 			goals.filter((g) => g.active === 1 && g.orderNumber > 0 && g.id !== null).map((g) => g.id!)
 		);
-		return drafts.filter((d) => !activeGoalIds.has(d.goalId)).length;
+		return drafts.filter((d) => !activeGoalIds.has(d.goalId));
 	});
+	const archivedDraftCount = $derived(archivedDrafts.length);
 
-	let lastSyncedSavedText = '';
-	let initialized = false;
-	let draftText = $state('');
+	let pendingSaved = $state.raw<{ drafts: DraftRow[]; text: string } | null>(null);
+	const effectiveSavedText = $derived(
+		pendingSaved && pendingSaved.drafts === drafts ? pendingSaved.text : savedDraftText
+	);
+	let dirtyText = $state<string | null>(null);
+	const draftText = $derived(dirtyText ?? effectiveSavedText);
 	let editorRef = $state<ReturnType<typeof Editor>>();
 	let errorMessage = $state('');
 	let feedback = $state('');
 	let saving = $state(false);
 
 	const insertGoalPrefix = (goal: Goal) => {
-		draftText = appendDraftLine(draftText, `${goal.orderNumber}) `);
-		editorRef?.focus();
+		dirtyText = appendDraftLine(draftText, `${goal.orderNumber}) `);
+		void editorRef?.focusToEnd();
 	};
-
-	$effect(() => {
-		const incoming = savedDraftText;
-		if (!initialized) {
-			initialized = true;
-			lastSyncedSavedText = incoming;
-			draftText = incoming;
-			return;
-		}
-		if (incoming !== lastSyncedSavedText) {
-			const wasClean = untrack(() => draftText) === lastSyncedSavedText;
-			lastSyncedSavedText = incoming;
-			if (wasClean) draftText = incoming;
-		}
-	});
-
-	const highlight = (value: string) => highlightIntentions(value, goals);
 
 	const handleSave = async () => {
 		if (saving) return;
@@ -75,25 +60,36 @@
 				'Please check that your draft intentions are formatted correctly and have valid goal numbers.';
 			return;
 		}
-		if (rows.length > 50) {
+		const activeItems = rows.map((row, idx) => ({
+			goalId: row.goalId,
+			orderNumber: idx + 1,
+			text: row.text,
+			subIntentionQualifier: row.subIntentionQualifier
+		}));
+		const preservedItems = archivedDrafts.map((draft, idx) => ({
+			goalId: draft.goalId,
+			orderNumber: activeItems.length + idx + 1,
+			text: draft.text,
+			subIntentionQualifier: draft.subIntentionQualifier
+		}));
+		const items = [...activeItems, ...preservedItems];
+		if (items.length > 50) {
 			errorMessage = 'You can save up to 50 draft intentions.';
 			return;
 		}
 		errorMessage = '';
 		saving = true;
 		try {
-			const items = rows.map((row, idx) => ({
-				goalId: row.goalId,
-				orderNumber: idx + 1,
-				text: row.text,
-				subIntentionQualifier: row.subIntentionQualifier
-			}));
-			const updated = await orpc().drafts.replaceAll({ items });
-			const nextText = formatDraftsAsText(updated, goals);
-			lastSyncedSavedText = nextText;
-			draftText = nextText;
-			feedback = items.length === 0 ? 'Tomorrow draft cleared.' : 'Draft saved for tomorrow.';
-			await refreshAll();
+			await orpc().drafts.replaceAll({ items });
+			pendingSaved = { drafts, text: formatDraftsAsText(activeItems, goals) };
+			dirtyText = null;
+			feedback =
+				activeItems.length === 0
+					? preservedItems.length > 0
+						? 'Active draft intentions cleared; archived drafts kept.'
+						: 'Tomorrow draft cleared.'
+					: 'Draft saved for tomorrow.';
+			await invalidate('app:today');
 		} catch (error) {
 			appLogger.error('Error saving tomorrow draft', error);
 			errorMessage = 'Failed to save draft for tomorrow.';
@@ -109,10 +105,10 @@
 		saving = true;
 		try {
 			await orpc().drafts.clear();
-			lastSyncedSavedText = '';
-			draftText = '';
+			pendingSaved = { drafts, text: '' };
+			dirtyText = null;
 			feedback = 'Tomorrow draft cleared.';
-			await refreshAll();
+			await invalidate('app:today');
 		} catch (error) {
 			appLogger.error('Error clearing tomorrow draft', error);
 			errorMessage = 'Failed to clear draft for tomorrow.';
@@ -144,7 +140,7 @@
 		</div>
 		<button type="button" class="btn shrink-0 btn-ghost btn-sm" onclick={onHide}>Hide</button>
 	</div>
-	<GoalBadges {goals} onSelect={insertGoalPrefix} />
+	<GoalBadges {goals} label="Insert goal prefix" onSelect={insertGoalPrefix} />
 	{#if errorMessage}
 		<div id={errorId} role="alert" class="alert border-error alert-error">
 			<CircleX class="size-5 shrink-0 stroke-current" aria-hidden="true" />
@@ -153,8 +149,8 @@
 	{/if}
 	<Editor
 		bind:this={editorRef}
-		{highlight}
-		bind:value={draftText}
+		{goals}
+		bind:value={() => draftText, (next) => (dirtyText = next)}
 		ariaLabel="Draft intentions for tomorrow"
 		autofocus={true}
 		ariaInvalid={Boolean(errorMessage)}

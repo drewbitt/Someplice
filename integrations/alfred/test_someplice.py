@@ -295,10 +295,22 @@ class SomepliceAlfredTest(unittest.TestCase):
         self.assertIn("Enter to stop & save", timer_item["subtitle"])
         self.assertIn("Review due: 2026-12-26", titles)
         intention_item = next(item for item in out["items"] if item["title"] == "[ ] 1a) Review PR")
-        cmd_arg = json.loads(intention_item["mods"]["cmd"]["arg"])
+        self.assertNotIn("cmd", intention_item["mods"])
+        self.assertNotIn("shift", intention_item["mods"])
+        self.assertNotIn("Pomodoro", intention_item["subtitle"])
+
+        orig_today = STATIC_ROUTES[("GET", "/api/v1/today")]
+        STATIC_ROUTES[("GET", "/api/v1/today")] = (200, {**orig_today[1], "timer": None})
+        try:
+            idle_out = json.loads(someplice.cmd_today())
+        finally:
+            STATIC_ROUTES[("GET", "/api/v1/today")] = orig_today
+        idle_intention = next(item for item in idle_out["items"] if item["title"] == "[ ] 1a) Review PR")
+        cmd_arg = json.loads(idle_intention["mods"]["cmd"]["arg"])
         self.assertNotIn("minutes", cmd_arg)
-        shift_arg = json.loads(intention_item["mods"]["shift"]["arg"])
+        shift_arg = json.loads(idle_intention["mods"]["shift"]["arg"])
         self.assertEqual(shift_arg["kind"], "hourglass")
+
         notdone_item = next(
             item for item in out["items"] if item["title"] == "↩ 1))) Old task ⟶ old strategy"
         )
@@ -308,7 +320,7 @@ class SomepliceAlfredTest(unittest.TestCase):
 
     def test_add_preview_and_batch_shorthand(self) -> None:
         empty_preview = json.loads(someplice.cmd_add_preview(""))
-        self.assertEqual(empty_preview["cache"], {"seconds": 60, "loosereload": True})
+        self.assertNotIn("cache", empty_preview)
         self.assertEqual(empty_preview["items"][0]["autocomplete"], "1) ")
         self.assertFalse(empty_preview["items"][0]["valid"])
 

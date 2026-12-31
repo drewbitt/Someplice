@@ -1,15 +1,18 @@
 <script lang="ts">
+	import type { Goal } from '#lib/orpc/types.js';
 	import GoalColorPalette from './GoalColorPalette.svelte';
 
 	let {
 		goalColor = $bindable(),
 		goalId,
+		allGoals,
 		currentlyEditing,
 		title = $bindable(),
 		isInactiveGoal = false
 	}: {
 		goalColor: string;
 		goalId: number | null;
+		allGoals?: Pick<Goal, 'id' | 'color'>[];
 		currentlyEditing: boolean;
 		title: string;
 		isInactiveGoal?: boolean;
@@ -27,16 +30,16 @@
 				class="goal-edit-input min-h-11 w-full rounded-md border px-3 py-2 text-lg"
 			/>
 		</div>
-		<div id="goal-box-title-color-picker" class="flex items-center">
+		<div class="flex items-center">
 			<span class="pe-2 text-sm">Color</span>
-			<GoalColorPalette bind:goalColor {goalId} />
+			<GoalColorPalette bind:goalColor {goalId} goals={allGoals} />
 		</div>
 	</div>
 {:else}
 	<div class="goal-box-title w-full">
 		<p
-			class="text-2xl leading-tight break-words goal-contrast sm:text-3xl"
-			style="--goal-color: {goalColor}"
+			class="text-2xl leading-tight wrap-break-word goal-contrast sm:text-3xl"
+			style:--goal-color={goalColor}
 			{title}
 		>
 			{title}
