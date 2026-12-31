@@ -1,6 +1,6 @@
 <script lang="ts">
 	import { invalidate, refreshAll } from '$app/navigation';
-	import { IsDocumentVisible, IsMounted, useInterval } from 'runed';
+	import { IsDocumentVisible, IsMounted } from 'runed';
 	import ActionsTextInput from '#lib/components/today/ActionsTextInput.svelte';
 	import ActionsDisplay from '#lib/components/today/ActionsDisplay.svelte';
 	import GoalBadges from '#lib/components/today/GoalBadges.svelte';
@@ -143,8 +143,6 @@
 		}
 	};
 
-	useInterval(60_000, { callback: () => void checkDay() });
-
 	let seenHidden = false;
 	$effect(() => {
 		if (!mounted.current) return;
@@ -166,6 +164,8 @@
 			}
 		}
 		void checkDay(false);
+		const dayTimer = setInterval(() => void checkDay(), 60_000);
+		return () => clearInterval(dayTimer);
 	});
 
 	const setUserDraft = (value: string) => {
